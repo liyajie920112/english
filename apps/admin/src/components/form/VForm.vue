@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { toTypedSchema } from '@vee-validate/zod';
 import { useForm } from 'vee-validate';
-import { computed, provide } from 'vue';
+import { computed, provide, watch } from 'vue';
 
 const props = withDefaults(
   defineProps<{
@@ -19,6 +19,14 @@ const form = useForm({
   validationSchema: computed(() => toTypedSchema(props.schema as never)),
   initialValues: props.initialValues,
 });
+
+watch(
+  () => props.initialValues,
+  (values) => {
+    form.resetForm({ values });
+  },
+  { deep: true },
+);
 
 const requiredMap = computed<Record<string, boolean>>(() => {
   const schemaObj = props.schema as any;

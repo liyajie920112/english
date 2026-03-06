@@ -100,7 +100,7 @@ onMounted(load);
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="createDialogVisible" title="新增用户" width="520px">
+    <el-dialog v-model="createDialogVisible" title="新增用户" width="520px" :close-on-click-modal="false" :close-on-press-escape="false">
       <VForm ref="createFormRef" :schema="createUserSchema" :initial-values="{ name: '', email: '' }">
         <VInput name="name" label="用户名" placeholder="请输入用户名" required />
         <VInput name="email" label="邮箱" placeholder="请输入邮箱" required />
@@ -111,7 +111,7 @@ onMounted(load);
       </template>
     </el-dialog>
 
-    <el-dialog v-model="editDialogVisible" title="编辑用户" width="520px">
+    <el-dialog v-model="editDialogVisible" title="编辑用户" width="520px" :close-on-click-modal="false" :close-on-press-escape="false">
       <VForm ref="editFormRef" :schema="updateUserSchema" :initial-values="{ name: '', email: '' }">
         <VInput name="name" label="用户名" placeholder="请输入用户名" required />
         <VInput name="email" label="邮箱" placeholder="请输入邮箱" required />

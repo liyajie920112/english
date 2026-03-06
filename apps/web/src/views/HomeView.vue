@@ -117,7 +117,7 @@ const filteredCourses = computed(() =>
 }
 
 .tab-item.active {
-  border-bottom-color: #7c3aed;
+  border-bottom-color: var(--accent);
   color: #111827;
   font-weight: 600;
 }
@@ -202,7 +202,7 @@ const filteredCourses = computed(() =>
   border-radius: 8px;
   padding: 8px 12px;
   cursor: pointer;
-  background: linear-gradient(120deg, #7c3aed, #6d28d9);
+  background: linear-gradient(120deg, var(--accent), var(--accent-strong));
   color: white;
 }
 </style>

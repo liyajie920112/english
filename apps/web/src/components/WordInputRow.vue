@@ -6,6 +6,9 @@ const props = defineProps<{
   modelValue: string[];
   activeIndex: number;
   wrongIndexes: number[];
+  readonlyIndexes: number[];
+  enabled: boolean;
+  wrongShakeNonce: number;
 }>();
 
 const emit = defineEmits<{
@@ -15,6 +18,7 @@ const emit = defineEmits<{
   (e: 'spaceWord', index: number): void;
   (e: 'backspaceEmpty', index: number): void;
   (e: 'activateWord', index: number): void;
+  (e: 'requestStart'): void;
 }>();
 
 const hiddenInputRef = ref<HTMLInputElement | null>(null);
@@ -64,11 +68,23 @@ function syncDraftFromActive() {
 }
 
 function updateActiveWordValue(value: string) {
-  if (props.activeIndex < 0) return;
+  if (!props.enabled || props.activeIndex < 0 || props.readonlyIndexes.includes(props.activeIndex)) return;
   const draft = [...props.modelValue];
   draft[props.activeIndex] = value;
   emit('update:modelValue', draft);
   emit('inputWord', props.activeIndex);
+}
+
+function findNextEditableIndex(startIndex: number, direction: 'prev' | 'next') {
+  const step = direction === 'next' ? 1 : -1;
+  let index = startIndex + step;
+  while (index >= 0 && index < props.words.length) {
+    if (!props.readonlyIndexes.includes(index)) {
+      return index;
+    }
+    index += step;
+  }
+  return startIndex;
 }
 
 function focusWord(index: number) {
@@ -103,6 +119,22 @@ function onHiddenInput(event: Event) {
 }
 
 function onHiddenKeydown(event: KeyboardEvent) {
+  if (!props.enabled) {
+    if (event.key === 'Enter' && !event.isComposing && !isComposing.value) {
+      event.preventDefault();
+      emit('requestStart');
+    } else if (
+      event.key.length === 1 ||
+      event.key === 'Backspace' ||
+      event.key === 'ArrowLeft' ||
+      event.key === 'ArrowRight' ||
+      event.key === 'Tab'
+    ) {
+      event.preventDefault();
+    }
+    return;
+  }
+
   if (event.key === 'Tab') {
     event.preventDefault();
     return;
@@ -110,7 +142,7 @@ function onHiddenKeydown(event: KeyboardEvent) {
 
   if (event.key === 'ArrowLeft') {
     event.preventDefault();
-    const prevIndex = Math.max(props.activeIndex - 1, 0);
+    const prevIndex = findNextEditableIndex(props.activeIndex, 'prev');
     if (prevIndex !== props.activeIndex) {
       emit('activateWord', prevIndex);
       focusWord(prevIndex);
@@ -120,7 +152,7 @@ function onHiddenKeydown(event: KeyboardEvent) {
 
   if (event.key === 'ArrowRight') {
     event.preventDefault();
-    const nextIndex = Math.min(props.activeIndex + 1, Math.max(props.words.length - 1, 0));
+    const nextIndex = findNextEditableIndex(props.activeIndex, 'next');
     if (nextIndex !== props.activeIndex) {
       emit('activateWord', nextIndex);
       focusWord(nextIndex);
@@ -136,6 +168,10 @@ function onHiddenKeydown(event: KeyboardEvent) {
 
   const isPrintableKey =
     event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+  if (props.readonlyIndexes.includes(props.activeIndex) && isPrintableKey) {
+    event.preventDefault();
+    return;
+  }
   if (!isComposing.value && isPrintableKey) {
     moveHiddenCaretToEnd();
   }
@@ -195,6 +231,8 @@ function onHiddenBeforeInput(event: InputEvent) {
 
 function onWordMouseDown(index: number, event: MouseEvent) {
   event.preventDefault();
+  if (!props.enabled) return;
+  if (props.readonlyIndexes.includes(index)) return;
   emit('activateWord', index);
   focusWord(index);
 }
@@ -252,7 +290,7 @@ onMounted(() => {
   <div class="practice-word-grid" @click="focusActiveWord">
     <div
       v-for="(word, index) in words"
-      :key="`${word}-${index}`"
+      :key="`${word}-${index}-${wrongIndexes.includes(index) ? wrongShakeNonce : 0}`"
       class="word-cell"
       @mousedown.stop="onWordMouseDown(index, $event)"
     >
@@ -263,6 +301,8 @@ onMounted(() => {
             'word-input': true,
             active: index === activeIndex,
             wrong: wrongIndexes.includes(index),
+            readonly: readonlyIndexes.includes(index),
+            shaking: wrongIndexes.includes(index),
           }"
         >
           {{ displayWord(modelValue[index]) }}
@@ -311,15 +351,15 @@ onMounted(() => {
 .word-input {
   appearance: none;
   border: 0;
-  border-radius: 0;
-  border-bottom: 3px solid #111111;
+  border-radius: 0 0 2px 2px;
+  border-bottom: 2px solid #111111;
   background: transparent;
   caret-color: transparent;
   text-align: center;
   line-height: 1.2;
   font-size: clamp(20px, 3.2vw, 40px);
   font-weight: 500;
-  color: #7c3aed;
+  color: var(--accent);
   outline: none;
   padding: 4px 0 6px;
   transition: border-color 0.15s ease;
@@ -332,12 +372,22 @@ onMounted(() => {
 }
 
 .word-input.active {
-  border-bottom-color: #7c3aed;
+  border-bottom-color: var(--accent);
 }
 
 .word-input.wrong {
-  border-bottom-color: #dc2626;
-  color: #dc2626;
+  border-bottom-color: #ef4444;
+  color: #ef4444;
+}
+
+.word-input.readonly {
+  cursor: default;
+  user-select: none;
+  opacity: 0.78;
+}
+
+.word-input.shaking {
+  animation: word-shake 0.34s ease;
 }
 
 .word-punctuation {
@@ -354,6 +404,29 @@ onMounted(() => {
   height: 1px;
   opacity: 0;
   pointer-events: none;
+}
+
+@keyframes word-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  20% {
+    transform: translateX(-5px);
+  }
+
+  40% {
+    transform: translateX(4px);
+  }
+
+  60% {
+    transform: translateX(-3px);
+  }
+
+  80% {
+    transform: translateX(2px);
+  }
 }
 
 @media (max-width: 768px) {

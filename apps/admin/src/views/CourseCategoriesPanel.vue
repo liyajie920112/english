@@ -134,7 +134,7 @@ onMounted(load);
       </el-tree>
     </div>
 
-    <el-dialog v-model="createDialogVisible" title="新增分类" width="540px">
+    <el-dialog v-model="createDialogVisible" title="新增分类" width="540px" :close-on-click-modal="false" :close-on-press-escape="false">
       <VForm
         ref="createFormRef"
         :schema="createCourseCategorySchema"
@@ -152,7 +152,7 @@ onMounted(load);
       </template>
     </el-dialog>
 
-    <el-dialog v-model="editDialogVisible" title="编辑分类" width="540px">
+    <el-dialog v-model="editDialogVisible" title="编辑分类" width="540px" :close-on-click-modal="false" :close-on-press-escape="false">
       <VForm
         ref="editFormRef"
         :schema="updateCourseCategorySchema"

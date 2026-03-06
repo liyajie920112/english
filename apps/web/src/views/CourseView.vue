@@ -158,7 +158,7 @@ function backToMarket() {
 
 .primary {
   border: 0;
-  background: linear-gradient(120deg, #8b5cf6, #6d28d9);
+  background: linear-gradient(120deg, var(--accent), var(--accent-strong));
   color: #fff;
 }
 
@@ -203,8 +203,8 @@ function backToMarket() {
 .chip {
   border-radius: 999px;
   border: 1px solid #e9d5ff;
-  background: #faf5ff;
-  color: #7c3aed;
+  background: color-mix(in srgb, var(--accent) 10%, #fff);
+  color: var(--accent-strong);
   padding: 5px 10px;
   font-size: 12px;
   font-weight: 600;
@@ -220,12 +220,12 @@ function backToMarket() {
   height: 10px;
   border-radius: 999px;
   overflow: hidden;
-  background: #ede9fe;
+  background: color-mix(in srgb, var(--accent) 16%, #fff);
 }
 
 .progress-value {
   height: 100%;
-  background: linear-gradient(120deg, #8b5cf6, #7c3aed);
+  background: linear-gradient(120deg, var(--accent), var(--accent-strong));
 }
 
 .progress-row small {
@@ -240,7 +240,7 @@ function backToMarket() {
   border: 0;
   border-radius: 10px;
   padding: 10px 16px;
-  background: linear-gradient(120deg, #8b5cf6, #6d28d9);
+  background: linear-gradient(120deg, var(--accent), var(--accent-strong));
   color: #fff;
   cursor: pointer;
 }
@@ -324,8 +324,8 @@ function backToMarket() {
   border: 0;
   border-radius: 9px;
   padding: 7px 12px;
-  background: #ede9fe;
-  color: #6d28d9;
+  background: color-mix(in srgb, var(--accent) 14%, #fff);
+  color: var(--accent-strong);
   font-weight: 600;
   cursor: pointer;
 }

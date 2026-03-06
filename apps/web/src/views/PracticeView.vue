@@ -5,6 +5,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { getChapterSentences, getCourse, getCourses } from '../api/content';
 import type { Chapter, Sentence, SentenceWordMeta } from '../api/types';
 import WordInputRow from '../components/WordInputRow.vue';
+import PracticeAnswerCard from '../components/PracticeAnswerCard.vue';
+import { disposeTtsAudioUrls, getTtsAudioUrl } from '../composables/useTtsCache';
 
 const route = useRoute();
 const router = useRouter();
@@ -17,6 +19,8 @@ const sentenceIndex = ref(0);
 const inputWords = ref<string[]>([]);
 const activeWordIndex = ref(0);
 const wrongWordIndexes = ref<number[]>([]);
+const correctWordIndexes = ref<number[]>([]);
+const wrongShakeNonce = ref(0);
 const showAnswer = ref(false);
 const solvedCurrentSentence = ref(false);
 const score = ref(0);
@@ -24,6 +28,7 @@ const completedSentenceIndexes = ref<Set<number>>(new Set());
 const answerRevealedAt = ref(0);
 const elapsedSeconds = ref(0);
 const phoneticMode = ref<'us' | 'uk'>('us');
+const answerPreviewVisible = ref(false);
 const summaryVisible = ref(false);
 const summaryShownAt = ref(0);
 const totalChecks = ref(0);
@@ -38,11 +43,12 @@ const lessonChapters = ref<Chapter[]>([]);
 const navCourseId = ref(0);
 let audioPlayer: HTMLAudioElement | null = null;
 let timer: number | undefined;
-const preloadedTtsMap = new Map<number, HTMLAudioElement>();
+const preloadedTtsMap = new Map<number, string>();
 const typingFxPool: HTMLAudioElement[] = [];
 const errorFx = new Audio('/sounds/error.mp3');
 const rightFx = new Audio('/sounds/right.mp3');
 const rowRef = ref<InstanceType<typeof WordInputRow> | null>(null);
+let playRequestId = 0;
 
 const currentSentence = computed(() => sentences.value[sentenceIndex.value] || null);
 const completedCount = computed(() => completedSentenceIndexes.value.size);
@@ -50,7 +56,8 @@ const progressPercent = computed(() => {
   const total = sentences.value.length;
   if (!total) return 0;
   if (summaryVisible.value) return 100;
-  return (sentenceIndex.value / total) * 100;
+  const completedVisualCount = sentenceIndex.value + (showAnswer.value ? 1 : 0);
+  return (completedVisualCount / total) * 100;
 });
 const firstHitRate = computed(() => {
   const total = sentences.value.length;
@@ -77,7 +84,7 @@ const replayRate = computed(() => {
   return Math.round((manualReplayCount.value / base) * 100);
 });
 const ringMetrics = computed(() => [
-  { label: '完成率', percent: completionRate.value, display: `${completionRate.value}%`, color: '#8b5cf6' },
+  { label: '完成率', percent: completionRate.value, display: `${completionRate.value}%`, color: '#f78631' },
   { label: '一次命中率', percent: firstHitRate.value, display: `${firstHitRate.value}%`, color: '#f59e0b' },
   { label: '整体正确率', percent: overallAccuracyRate.value, display: `${overallAccuracyRate.value}%`, color: '#22c55e' },
   { label: '重听占比', percent: replayRate.value, display: `${replayRate.value}%`, color: '#ef4444' },
@@ -100,6 +107,19 @@ const answerTokens = computed(() => {
       return { word, punctuation };
     });
 });
+const answerDisplayItems = computed(() =>
+  answerTokens.value.map((token, idx) => {
+    const meta = findWordMeta(token.word);
+    return {
+      word: token.word,
+      punctuation: token.punctuation,
+      phonetic: getPhonetic(token.word),
+      pos: meta?.pos || '',
+      meaning: meta?.meaning || '',
+      underlineColor: answerColor(idx),
+    };
+  }),
+);
 
 const wordMetaMap = computed<Record<string, SentenceWordMeta>>(() => {
   const map: Record<string, SentenceWordMeta> = {};
@@ -152,7 +172,9 @@ function resetForSentence() {
   inputWords.value = Array.from({ length: words.value.length }, () => '');
   activeWordIndex.value = 0;
   wrongWordIndexes.value = [];
+  correctWordIndexes.value = [];
   showAnswer.value = false;
+  answerPreviewVisible.value = false;
   solvedCurrentSentence.value = false;
   phoneticMode.value = 'us';
   nextTick(() => rowRef.value?.focusWord(0));
@@ -220,17 +242,25 @@ async function loadPracticeChapterData(id: number) {
   resetPractice();
 }
 
-function playSentence() {
+async function playSentence() {
   if (!currentSentence.value || !audioUnlocked.value) return;
   const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
-  const ttsUrl = `${apiBase}/tts?text=${encodeURIComponent(currentSentence.value.englishText)}`;
-  const cached = preloadedTtsMap.get(sentenceIndex.value);
-  if (cached) {
-    audioPlayer = cached;
-  } else {
-    audioPlayer = new Audio(ttsUrl);
-    audioPlayer.preload = 'auto';
+  const requestId = ++playRequestId;
+  const fallbackUrl = `${apiBase}/tts?text=${encodeURIComponent(currentSentence.value.englishText)}`;
+  const cachedUrl = preloadedTtsMap.get(sentenceIndex.value);
+  let audioUrl = cachedUrl || fallbackUrl;
+  if (!cachedUrl) {
+    try {
+      audioUrl = await getTtsAudioUrl(apiBase, currentSentence.value.englishText);
+    } catch {
+      audioUrl = fallbackUrl;
+    }
   }
+  if (requestId !== playRequestId) return;
+  preloadedTtsMap.set(sentenceIndex.value, audioUrl);
+  audioPlayer?.pause();
+  audioPlayer = new Audio(audioUrl);
+  audioPlayer.preload = 'auto';
   audioPlayer.pause();
   audioPlayer.currentTime = 0;
   void audioPlayer.play().catch(() => {
@@ -240,30 +270,56 @@ function playSentence() {
 
 function replaySentence() {
   manualReplayCount.value += 1;
-  playSentence();
+  void playSentence();
 }
 
-function preloadSentenceTts(index: number) {
+async function preloadSentenceTts(index: number) {
   if (!audioUnlocked.value) return;
   const sentence = sentences.value[index];
   if (!sentence) return;
   if (preloadedTtsMap.has(index)) return;
   const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
-  const ttsUrl = `${apiBase}/tts?text=${encodeURIComponent(sentence.englishText)}`;
-  const preloadAudio = new Audio(ttsUrl);
-  preloadAudio.preload = 'auto';
-  preloadAudio.load();
-  preloadedTtsMap.set(index, preloadAudio);
+  try {
+    const audioUrl = await getTtsAudioUrl(apiBase, sentence.englishText);
+    preloadedTtsMap.set(index, audioUrl);
+  } catch {
+    // Ignore preload failures and fall back to normal playback later.
+  }
 }
 
 function startPracticeAudio() {
+  if (audioUnlocked.value) return;
   audioUnlocked.value = true;
-  playSentence();
-  preloadSentenceTts(sentenceIndex.value + 1);
+  void playSentence();
+  void preloadSentenceTts(sentenceIndex.value + 1);
   const focusIndex = Math.max(activeWordIndex.value, 0);
   nextTick(() => rowRef.value?.focusWord(focusIndex));
   setTimeout(() => rowRef.value?.focusWord(focusIndex), 0);
   setTimeout(() => rowRef.value?.focusWord(focusIndex), 120);
+}
+
+function toggleAnswerPreview() {
+  if (!audioUnlocked.value || !currentSentence.value || showAnswer.value) return;
+  answerPreviewVisible.value = !answerPreviewVisible.value;
+}
+
+function restoreTypingFocus() {
+  if (!audioUnlocked.value || showAnswer.value || summaryVisible.value) return;
+  nextTick(() => rowRef.value?.focusWord(activeWordIndex.value));
+}
+
+function onGlobalPointerdown(event: PointerEvent) {
+  if (summaryVisible.value || !audioUnlocked.value) return;
+
+  if (answerPreviewVisible.value) {
+    answerPreviewVisible.value = false;
+  }
+
+  const target = event.target as HTMLElement | null;
+  const interactive = target?.closest('button, a, input, textarea, select, [role="button"]');
+  if (!interactive) {
+    restoreTypingFocus();
+  }
 }
 
 function playKeyTapFx() {
@@ -314,7 +370,12 @@ function checkWord(index: number) {
     .filter((index) => index !== -1);
 
   if (wrongIndexes.length) {
+    const wrongSet = new Set(wrongIndexes);
+    correctWordIndexes.value = words.value
+      .map((_, wordIndex) => wordIndex)
+      .filter((wordIndex) => !wrongSet.has(wordIndex));
     wrongWordIndexes.value = wrongIndexes;
+    wrongShakeNonce.value += 1;
     currentStreak.value = 0;
     playErrorFx();
     const firstWrongIndex = wrongIndexes[0];
@@ -323,6 +384,7 @@ function checkWord(index: number) {
     return;
   }
 
+  correctWordIndexes.value = [];
   wrongWordIndexes.value = [];
   showAnswer.value = true;
   answerRevealedAt.value = Date.now();
@@ -351,6 +413,25 @@ function handleSpaceWord(index: number) {
     nextSentence();
     return;
   }
+  if (correctWordIndexes.value.length > 0 && wrongWordIndexes.value.length === 0) {
+    checkWord(index);
+    return;
+  }
+  if (wrongWordIndexes.value.length) {
+    const sortedWrongIndexes = [...wrongWordIndexes.value].sort((a, b) => a - b);
+    const currentWrongPos = sortedWrongIndexes.indexOf(index);
+    if (currentWrongPos === sortedWrongIndexes.length - 1) {
+      checkWord(index);
+      return;
+    }
+    const nextWrongIndex = sortedWrongIndexes.find((item) => item > index) ?? sortedWrongIndexes[0];
+    const nextWords = [...inputWords.value];
+    nextWords[nextWrongIndex] = '';
+    inputWords.value = nextWords;
+    activeWordIndex.value = nextWrongIndex;
+    rowRef.value?.focusWord(nextWrongIndex);
+    return;
+  }
   if (index >= words.value.length - 1) {
     checkWord(index);
     return;
@@ -363,6 +444,7 @@ function handleSpaceWord(index: number) {
 
 function handleBackspaceEmpty(index: number) {
   if (showAnswer.value || index <= 0) return;
+  playKeyTapFx();
   const prevIndex = index - 1;
   activeWordIndex.value = prevIndex;
   rowRef.value?.focusWordWithOptions(prevIndex, { select: false, toEnd: true });
@@ -411,6 +493,20 @@ function formatTime(seconds: number) {
 }
 
 function onGlobalKeydown(event: KeyboardEvent) {
+  if (event.ctrlKey && event.key === ';') {
+    event.preventDefault();
+    toggleAnswerPreview();
+    return;
+  }
+
+  if (!audioUnlocked.value) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      startPracticeAudio();
+    }
+    return;
+  }
+
   if (summaryVisible.value) {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -438,15 +534,15 @@ function onGlobalKeydown(event: KeyboardEvent) {
 }
 
 function answerColor(index: number) {
-  const palette = ['#8b5cf6', '#64748b', '#22c55e', '#ef4444', '#eab308', '#0ea5e9'];
+  const palette = ['#f78631', '#64748b', '#22c55e', '#ef4444', '#eab308', '#0ea5e9'];
   return palette[index % palette.length];
 }
 
 watch(sentenceIndex, () => {
   resetForSentence();
   if (audioUnlocked.value) {
-    playSentence();
-    preloadSentenceTts(sentenceIndex.value + 1);
+    void playSentence();
+    void preloadSentenceTts(sentenceIndex.value + 1);
   }
 });
 
@@ -480,6 +576,7 @@ onMounted(async () => {
   setTimeout(() => rowRef.value?.focusWord(0), 0);
   setTimeout(() => rowRef.value?.focusWord(0), 120);
   window.addEventListener('keydown', onGlobalKeydown);
+  window.addEventListener('pointerdown', onGlobalPointerdown);
   timer = window.setInterval(() => {
     if (summaryVisible.value) return;
     elapsedSeconds.value += 1;
@@ -493,6 +590,7 @@ watch(chapterId, async (value, oldValue) => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
+  window.removeEventListener('pointerdown', onGlobalPointerdown);
   if (timer) window.clearInterval(timer);
   if (audioPlayer) {
     audioPlayer.pause();
@@ -500,6 +598,7 @@ onBeforeUnmount(() => {
   }
   preloadedTtsMap.clear();
   typingFxPool.length = 0;
+  disposeTtsAudioUrls();
 });
 </script>
 
@@ -519,6 +618,18 @@ onBeforeUnmount(() => {
     <div class="top-progress">
       <div class="top-progress-bar" :style="{ width: `${progressPercent}%` }" />
     </div>
+    <Transition name="answer-preview">
+      <div v-if="answerPreviewVisible && currentSentence && !showAnswer" class="answer-preview-float">
+        <PracticeAnswerCard
+          variant="preview"
+          :items="answerDisplayItems"
+          :chinese-text="currentSentence.chineseText || '暂无中文释义'"
+          :phonetic-mode="phoneticMode"
+          @update:phonetic-mode="phoneticMode = $event"
+          @replay="replaySentence"
+        />
+      </div>
+    </Transition>
 
     <section v-if="currentSentence" class="practice-stage">
       <p v-if="!showAnswer" class="practice-hint">
@@ -531,54 +642,25 @@ onBeforeUnmount(() => {
         :words="words"
         :active-index="activeWordIndex"
         :wrong-indexes="wrongWordIndexes"
+        :readonly-indexes="correctWordIndexes"
+        :enabled="audioUnlocked"
+        :wrong-shake-nonce="wrongShakeNonce"
         @input-word="handleInputWord"
         @submit-word="checkWord"
         @space-word="handleSpaceWord"
         @backspace-empty="handleBackspaceEmpty"
         @activate-word="handleActivateWord"
+        @request-start="startPracticeAudio"
       />
-      <section v-if="showAnswer" class="answer-showcase">
-        <div class="phonetic-switch">
-          <button
-            type="button"
-            :class="['dialect-btn', { active: phoneticMode === 'us' }]"
-            @click="phoneticMode = 'us'"
-          >
-            美式
-          </button>
-          <button
-            type="button"
-            :class="['dialect-btn', { active: phoneticMode === 'uk' }]"
-            @click="phoneticMode = 'uk'"
-          >
-            英式
-          </button>
-        </div>
-        <div class="answer-words">
-          <article
-            v-for="(token, idx) in answerTokens"
-            :key="`${token.word}-${idx}`"
-            class="answer-word-card"
-          >
-            <p v-if="getPhonetic(token.word)" class="answer-phonetic">/{{ getPhonetic(token.word) }}/</p>
-            <p class="answer-word-line">
-              <span>{{ token.word }}</span>
-              <span v-if="token.punctuation">{{ token.punctuation }}</span>
-            </p>
-            <span class="answer-word-underline" :style="{ backgroundColor: answerColor(idx) }" />
-            <span v-if="findWordMeta(token.word)?.pos" class="answer-pos">{{ findWordMeta(token.word)?.pos }}</span>
-            <p v-if="findWordMeta(token.word)?.meaning" class="answer-meaning">
-              {{ findWordMeta(token.word)?.meaning }}
-            </p>
-          </article>
-        </div>
-        <div class="answer-bottom">
-          <p class="answer-chinese">{{ currentSentence.chineseText || '暂无中文释义' }}</p>
-          <button type="button" class="answer-replay-btn" @click="replaySentence" title="朗读整句">
-            🔊
-          </button>
-        </div>
-      </section>
+      <PracticeAnswerCard
+        v-if="showAnswer"
+        variant="inline"
+        :items="answerDisplayItems"
+        :chinese-text="currentSentence.chineseText || '暂无中文释义'"
+        :phonetic-mode="phoneticMode"
+        @update:phonetic-mode="phoneticMode = $event"
+        @replay="replaySentence"
+      />
       <div v-if="!audioUnlocked" class="start-overlay">
         <button type="button" class="start-btn" @click="startPracticeAudio">开始练习</button>
         <p>点击后自动播放句子发音，后续切句会自动朗读</p>
@@ -596,6 +678,9 @@ onBeforeUnmount(() => {
       <button type="button" class="hint-btn" @click="replaySentence">
         <kbd>Ctrl</kbd><kbd>'</kbd><span>播放发音</span>
       </button>
+      <button type="button" class="hint-btn" @click="toggleAnswerPreview">
+        <kbd>Ctrl</kbd><kbd>;</kbd><span>显示答案</span>
+      </button>
       <button type="button" class="hint-btn" @click="checkWord(activeWordIndex)">
         <kbd>Enter</kbd><span>检查整句</span>
       </button>
@@ -609,16 +694,6 @@ onBeforeUnmount(() => {
         <kbd>→</kbd><span>下一句</span>
       </button>
     </footer>
-
-    <button
-      v-if="sentenceIndex < sentences.length - 1"
-      class="next-fab"
-      type="button"
-      :disabled="!showAnswer"
-      @click="nextSentence"
-    >
-      ›
-    </button>
 
     <div v-if="summaryVisible" class="summary-mask">
       <section class="summary-modal">
@@ -759,8 +834,34 @@ onBeforeUnmount(() => {
 
 .top-progress-bar {
   height: 100%;
-  background: linear-gradient(90deg, #8b5cf6, #7c3aed);
+  background: linear-gradient(90deg, var(--accent), var(--accent-strong));
   transition: width 0.35s ease;
+}
+
+.answer-preview-float {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(680px, calc(100vw - 48px));
+  z-index: 44;
+}
+
+.answer-preview-enter-active,
+.answer-preview-leave-active {
+  transition: transform 0.32s ease, opacity 0.32s ease;
+}
+
+.answer-preview-enter-from,
+.answer-preview-leave-to {
+  transform: translateX(-50%) translateY(-110%);
+  opacity: 0;
+}
+
+.answer-preview-enter-to,
+.answer-preview-leave-from {
+  transform: translateX(-50%) translateY(0);
+  opacity: 1;
 }
 
 .practice-stage {
@@ -808,9 +909,9 @@ onBeforeUnmount(() => {
 }
 
 .dialect-btn.active {
-  background: #ede9fe;
-  border-color: #c4b5fd;
-  color: #6d28d9;
+  background: color-mix(in srgb, var(--accent) 14%, #fff);
+  border-color: color-mix(in srgb, var(--accent) 32%, #fff);
+  color: var(--accent-strong);
   font-weight: 600;
 }
 
@@ -878,8 +979,8 @@ onBeforeUnmount(() => {
   margin: 2px 0 0;
   text-align: center;
   color: #475569;
-  font-size: clamp(20px, 2.2vw, 34px);
-  font-weight: 600;
+  font-size: clamp(16px, 1.6vw, 24px);
+  font-weight: 500;
 }
 
 .answer-bottom {
@@ -910,7 +1011,7 @@ onBeforeUnmount(() => {
 
 
 .start-overlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
   display: flex;
   flex-direction: column;
@@ -919,6 +1020,8 @@ onBeforeUnmount(() => {
   gap: 10px;
   background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(2px);
+  z-index: 50;
+  padding: 24px;
 }
 
 .start-btn {
@@ -928,7 +1031,7 @@ onBeforeUnmount(() => {
   font-size: 18px;
   font-weight: 600;
   color: #ffffff;
-  background: linear-gradient(125deg, #8b5cf6, #6d28d9);
+  background: linear-gradient(125deg, var(--accent), var(--accent-strong));
   cursor: pointer;
 }
 
@@ -979,26 +1082,6 @@ kbd {
   padding: 2px 7px;
   font-size: 12px;
   line-height: 1.1;
-}
-
-.next-fab {
-  position: fixed;
-  right: 24px;
-  bottom: 20px;
-  width: 60px;
-  height: 60px;
-  border: 0;
-  border-radius: 999px;
-  background: linear-gradient(130deg, #8b5cf6, #6d28d9);
-  color: white;
-  font-size: 42px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.next-fab:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
 .summary-mask {
@@ -1067,7 +1150,7 @@ kbd {
 
 .grade-left strong {
   font-size: 88px;
-  color: #3b82f6;
+  color: var(--accent);
   line-height: 1;
 }
 
@@ -1153,7 +1236,7 @@ kbd {
 
 .ring-progress {
   --percent: 0;
-  --ring-color: #8b5cf6;
+  --ring-color: #f78631;
   width: 114px;
   height: 114px;
   margin: 0 auto;
@@ -1212,7 +1295,7 @@ kbd {
 
 .summary-actions .primary {
   border: 0;
-  background: linear-gradient(125deg, #3b82f6, #2563eb);
+  background: linear-gradient(125deg, var(--accent), var(--accent-strong));
   color: #fff;
 }
 
@@ -1227,12 +1310,6 @@ kbd {
 
   .shortcut-bar {
     gap: 10px;
-  }
-
-  .next-fab {
-    width: 52px;
-    height: 52px;
-    font-size: 34px;
   }
 
   .summary-head h2 {

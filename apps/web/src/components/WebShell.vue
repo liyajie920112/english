@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { useTheme, type ThemeMode } from '../composables/useTheme';
 
 const props = withDefaults(
   defineProps<{
-    activeMenu?: 'market' | 'mine' | 'analysis' | 'archive' | 'arena';
+    activeMenu?: 'market' | 'mine' | 'analysis' | 'archive' | 'arena' | 'settings';
   }>(),
   {
     activeMenu: 'market',
@@ -14,22 +13,11 @@ const props = withDefaults(
 
 const router = useRouter();
 const logoSrc = '/logo/xiaoniao-logo.png';
-const { themeMode, setThemeMode } = useTheme();
 
 function onLogoError(event: Event) {
   const img = event.target as HTMLImageElement | null;
   if (!img || img.src.endsWith('/logo/xiaoniao-logo.svg')) return;
   img.src = '/logo/xiaoniao-logo.svg';
-}
-
-const themeOptions: Array<{ label: string; value: ThemeMode }> = [
-  { label: '明亮', value: 'light' },
-  { label: '暗黑', value: 'dark' },
-  { label: '跟随系统', value: 'system' },
-];
-
-function onThemeChange(mode: ThemeMode) {
-  setThemeMode(mode);
 }
 
 const menuItems = computed(() => [
@@ -38,6 +26,7 @@ const menuItems = computed(() => [
   { key: 'analysis', label: '成长分析' },
   { key: 'market', label: '课程包商城', route: '/' },
   { key: 'editor', label: '编辑端' },
+  { key: 'settings', label: '设置', route: '/settings' },
 ]);
 
 function onMenuClick(item: { key: string; route?: string }) {
@@ -69,21 +58,6 @@ function onMenuClick(item: { key: string; route?: string }) {
           {{ item.label }}
         </button>
       </nav>
-
-      <section class="theme-box">
-        <p>主题模式</p>
-        <div class="theme-options">
-          <button
-            v-for="item in themeOptions"
-            :key="item.value"
-            type="button"
-            :class="['theme-btn', { active: themeMode === item.value }]"
-            @click="onThemeChange(item.value)"
-          >
-            {{ item.label }}
-          </button>
-        </div>
-      </section>
     </aside>
 
     <section class="shell-content">
@@ -160,41 +134,6 @@ function onMenuClick(item: { key: string; route?: string }) {
 
 .shell-content {
   padding: 16px;
-}
-
-.theme-box {
-  margin-top: 18px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface-1);
-}
-
-.theme-box p {
-  margin: 0 0 8px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.theme-options {
-  display: grid;
-  gap: 7px;
-}
-
-.theme-btn {
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-soft);
-  border-radius: 9px;
-  padding: 7px 9px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.theme-btn.active {
-  border-color: var(--accent);
-  color: var(--text);
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
 }
 
 @media (max-width: 980px) {

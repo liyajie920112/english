@@ -147,7 +147,7 @@ onMounted(async () => {
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="createDialogVisible" title="新增章节" width="600px">
+    <el-dialog v-model="createDialogVisible" title="新增章节" width="600px" :close-on-click-modal="false" :close-on-press-escape="false">
       <VForm
         ref="createFormRef"
         :schema="createChapterSchema"
@@ -166,7 +166,7 @@ onMounted(async () => {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="editDialogVisible" title="编辑章节" width="600px">
+    <el-dialog v-model="editDialogVisible" title="编辑章节" width="600px" :close-on-click-modal="false" :close-on-press-escape="false">
       <VForm
         ref="editFormRef"
         :schema="updateChapterSchema"

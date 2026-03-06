@@ -2,7 +2,7 @@
 import { createSentenceSchema, updateSentenceSchema } from '@english/schemas';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { AxiosError } from 'axios';
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import { aiApi, chapterApi, sentenceApi } from '../api/content';
 import type { Chapter, Sentence, SentenceWordMeta } from '../api/types';
 import VForm from '../components/form/VForm.vue';
@@ -13,6 +13,7 @@ import VSelect from '../components/form/VSelect.vue';
 interface FormExpose {
   submit: <T = Record<string, unknown>>() => Promise<T>;
   reset: (values?: Record<string, unknown>) => void;
+  setValues: (values: Record<string, unknown>) => void;
   setFieldValue: (name: string, value: unknown) => void;
   values: Record<string, unknown>;
 }
@@ -28,6 +29,14 @@ const createFormRef = ref<FormExpose | null>(null);
 const editFormRef = ref<FormExpose | null>(null);
 const generatingCreate = ref(false);
 const generatingEdit = ref(false);
+const editInitialValues = ref({
+  englishText: '',
+  chineseText: '',
+  audioUrl: '',
+  wordMetaJson: '',
+  order: 1,
+  chapterId: undefined as number | undefined,
+});
 
 const chapterOptions = computed(() => chapters.value.map((c) => ({ label: c.title, value: c.id })));
 
@@ -165,17 +174,20 @@ async function submitCreate() {
   }
 }
 
-function openEdit(row: Sentence) {
+async function openEdit(row: Sentence) {
   editingId.value = row.id;
-  editFormRef.value?.reset({
+  editInitialValues.value = {
     englishText: row.englishText,
     chineseText: row.chineseText || '',
     audioUrl: row.audioUrl || '',
     wordMetaJson: stringifyWordMeta(row.wordMeta),
     order: row.order,
     chapterId: row.chapterId,
-  });
+  };
   editDialogVisible.value = true;
+  await nextTick();
+  editFormRef.value?.reset(editInitialValues.value);
+  editFormRef.value?.setValues(editInitialValues.value);
 }
 
 async function generateForEdit() {
@@ -284,7 +296,7 @@ onMounted(async () => {
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="createDialogVisible" title="新增句子" width="700px">
+    <el-dialog v-model="createDialogVisible" title="新增句子" width="700px" :close-on-click-modal="false" :close-on-press-escape="false">
       <VForm
         ref="createFormRef"
         :schema="createSentenceSchema"
@@ -314,11 +326,12 @@ onMounted(async () => {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="editDialogVisible" title="编辑句子" width="700px">
+    <el-dialog v-model="editDialogVisible" title="编辑句子" width="700px" :close-on-click-modal="false" :close-on-press-escape="false" destroy-on-close>
       <VForm
+        :key="String(editingId ?? 'new')"
         ref="editFormRef"
         :schema="updateSentenceSchema"
-        :initial-values="{ englishText: '', chineseText: '', audioUrl: '', wordMetaJson: '', order: 1, chapterId: undefined }"
+        :initial-values="editInitialValues"
       >
         <VInput name="englishText" label="英文句子" type="textarea" placeholder="请输入英文句子" :rows="3" required />
         <div class="ai-actions">

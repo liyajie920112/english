@@ -140,7 +140,7 @@ onMounted(load);
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="createDialogVisible" title="新增课程" width="560px">
+    <el-dialog v-model="createDialogVisible" title="新增课程" width="560px" :close-on-click-modal="false" :close-on-press-escape="false">
       <VForm
         ref="createFormRef"
         :schema="createCourseSchema"
@@ -156,7 +156,7 @@ onMounted(load);
       </template>
     </el-dialog>
 
-    <el-dialog v-model="editDialogVisible" title="编辑课程" width="560px">
+    <el-dialog v-model="editDialogVisible" title="编辑课程" width="560px" :close-on-click-modal="false" :close-on-press-escape="false">
       <VForm
         ref="editFormRef"
         :schema="updateCourseSchema"

@@ -1,0 +1,317 @@
+<script setup lang="ts">
+interface AnswerCardItem {
+  word: string;
+  punctuation: string;
+  phonetic: string;
+  pos: string;
+  meaning: string;
+  underlineColor: string;
+}
+
+const props = defineProps<{
+  items: AnswerCardItem[];
+  chineseText: string;
+  phoneticMode: 'us' | 'uk';
+  variant?: 'inline' | 'preview';
+}>();
+
+const emit = defineEmits<{
+  (e: 'update:phoneticMode', value: 'us' | 'uk'): void;
+  (e: 'replay'): void;
+}>();
+
+function formatPhonetic(value: string) {
+  const text = value.trim();
+  if (!text) return '';
+  if (text.startsWith('/') && text.endsWith('/')) return text;
+  return `/${text}/`;
+}
+</script>
+
+<template>
+  <section :class="['answer-showcase', { preview: props.variant === 'preview' }]">
+    <div class="phonetic-switch">
+      <button
+        type="button"
+        :class="['dialect-btn', { active: props.phoneticMode === 'us' }]"
+        @click="emit('update:phoneticMode', 'us')"
+      >
+        美式
+      </button>
+      <button
+        type="button"
+        :class="['dialect-btn', { active: props.phoneticMode === 'uk' }]"
+        @click="emit('update:phoneticMode', 'uk')"
+      >
+        英式
+      </button>
+    </div>
+    <div class="answer-words">
+      <article
+        v-for="(token, idx) in props.items"
+        :key="`${token.word}-${idx}`"
+        class="answer-word-card"
+      >
+        <p v-if="token.phonetic" class="answer-phonetic">{{ formatPhonetic(token.phonetic) }}</p>
+        <p class="answer-word-line">
+          <span>{{ token.word }}</span>
+          <span v-if="token.punctuation">{{ token.punctuation }}</span>
+        </p>
+        <span class="answer-word-underline" :style="{ backgroundColor: token.underlineColor }" />
+        <span v-if="token.pos" class="answer-pos">{{ token.pos }}</span>
+        <p v-if="token.meaning" class="answer-meaning">{{ token.meaning }}</p>
+      </article>
+    </div>
+    <div class="answer-bottom">
+      <p class="answer-chinese">{{ props.chineseText || '暂无中文释义' }}</p>
+      <button type="button" class="answer-replay-btn" title="朗读整句" @click="emit('replay')">
+        🔊
+      </button>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.answer-showcase {
+  width: 100%;
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 12% 10%, rgba(247, 134, 49, 0.12), transparent 28%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(248, 250, 252, 0.94) 100%);
+  border: 1px solid rgba(216, 223, 234, 0.8);
+  padding: 14px 16px 13px;
+  display: grid;
+  gap: 10px;
+  box-shadow:
+    0 24px 50px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(18px);
+}
+
+.answer-showcase.preview {
+  border-radius: 18px;
+  padding: 12px 14px 11px;
+  gap: 8px;
+}
+
+.phonetic-switch {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.dialect-btn {
+  border: 1px solid #d4d4d8;
+  background: #f8fafc;
+  color: #334155;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.dialect-btn:hover {
+  transform: translateY(-1px);
+}
+
+.dialect-btn.active {
+  background: color-mix(in srgb, var(--accent) 14%, #fff);
+  border-color: color-mix(in srgb, var(--accent) 32%, #fff);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.answer-words {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+.answer-word-card {
+  min-width: 72px;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+}
+
+.answer-showcase.preview .answer-word-card {
+  min-width: 56px;
+  gap: 4px;
+}
+
+.answer-phonetic {
+  margin: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(241, 245, 249, 0.92);
+  color: #64748b;
+  font-size: clamp(11px, 1vw, 15px);
+  line-height: 1;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.answer-word-line {
+  margin: 0;
+  font-size: clamp(22px, 2.6vw, 38px);
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.02;
+  letter-spacing: -0.01em;
+}
+
+.answer-showcase.preview .answer-word-line {
+  font-size: clamp(16px, 1.7vw, 24px);
+}
+
+.answer-word-underline {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  min-width: 46px;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
+}
+
+.answer-showcase.preview .answer-word-underline {
+  height: 3px;
+  min-width: 34px;
+}
+
+.answer-pos {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #d8dee8;
+  border-radius: 999px;
+  min-height: 26px;
+  padding: 0 8px;
+  color: #4b5563;
+  background: rgba(248, 250, 252, 0.92);
+  font-size: clamp(11px, 1vw, 14px);
+  font-weight: 600;
+}
+
+.answer-meaning {
+  margin: 0;
+  color: #475569;
+  font-size: clamp(12px, 1.2vw, 18px);
+  font-weight: 600;
+}
+
+.answer-showcase.preview .answer-meaning,
+.answer-showcase.preview .answer-chinese {
+  font-size: clamp(11px, 0.95vw, 14px);
+}
+
+.answer-showcase.preview .answer-pos,
+.answer-showcase.preview .answer-phonetic {
+  font-size: clamp(10px, 0.85vw, 12px);
+  min-height: 22px;
+}
+
+.answer-showcase.preview .answer-bottom {
+  padding-top: 0;
+}
+
+.answer-showcase.preview .answer-replay-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.answer-bottom {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.answer-chinese {
+  margin: 0;
+  text-align: center;
+  color: #475569;
+  font-size: clamp(14px, 1.2vw, 18px);
+  font-weight: 500;
+}
+
+.answer-replay-btn {
+  border: 1px solid #d6dbea;
+  background: #f8fafc;
+  color: #4b5563;
+  border-radius: 999px;
+  width: 30px;
+  height: 30px;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.answer-replay-btn:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 32%, #fff);
+  color: var(--accent-strong);
+}
+
+:global(:root[data-theme='dark']) .answer-showcase {
+  background:
+    radial-gradient(circle at 12% 10%, rgba(247, 134, 49, 0.14), transparent 28%),
+    linear-gradient(180deg, rgba(24, 36, 56, 0.95) 0%, rgba(18, 31, 49, 0.96) 100%);
+  border-color: rgba(155, 176, 201, 0.18);
+  box-shadow:
+    0 24px 54px rgba(4, 9, 18, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+:global(:root[data-theme='dark']) .dialect-btn,
+:global(:root[data-theme='dark']) .answer-replay-btn,
+:global(:root[data-theme='dark']) .answer-pos,
+:global(:root[data-theme='dark']) .answer-phonetic {
+  background: #22314a;
+  border-color: rgba(155, 176, 201, 0.2);
+  color: #dbe7fb;
+}
+
+:global(:root[data-theme='dark']) .dialect-btn.active {
+  background: rgba(247, 134, 49, 0.18);
+  border-color: rgba(247, 134, 49, 0.38);
+  color: #fff1e5;
+}
+
+:global(:root[data-theme='dark']) .answer-word-line {
+  color: #f4f8ff;
+}
+
+:global(:root[data-theme='dark']) .answer-meaning {
+  color: #b7c6de;
+}
+
+:global(:root[data-theme='dark']) .answer-chinese {
+  color: #96a9c0;
+}
+
+:global(:root[data-theme='dark']) .answer-word-underline {
+  box-shadow: none;
+}
+
+@media (max-width: 900px) {
+  .answer-showcase {
+    padding: 12px 12px 11px;
+    border-radius: 18px;
+  }
+
+  .answer-words {
+    gap: 10px 12px;
+  }
+
+  .answer-word-card {
+    min-width: 62px;
+  }
+
+  .answer-bottom {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+</style>

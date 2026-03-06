@@ -1,0 +1,364 @@
+<script setup lang="ts">
+import { nextTick, onMounted, ref, watch } from 'vue';
+
+const props = defineProps<{
+  words: string[];
+  modelValue: string[];
+  activeIndex: number;
+  wrongIndexes: number[];
+}>();
+
+const emit = defineEmits<{
+  (e: 'update:modelValue', value: string[]): void;
+  (e: 'inputWord', index: number): void;
+  (e: 'submitWord', index: number): void;
+  (e: 'spaceWord', index: number): void;
+  (e: 'backspaceEmpty', index: number): void;
+  (e: 'activateWord', index: number): void;
+}>();
+
+const hiddenInputRef = ref<HTMLInputElement | null>(null);
+const isComposing = ref(false);
+const currentDraft = ref('');
+const replaceArmed = ref(false);
+
+function moveHiddenCaretToEnd() {
+  const input = hiddenInputRef.value;
+  if (!input) return;
+  const len = input.value.length;
+  input.setSelectionRange(len, len);
+}
+
+function syncHiddenInputValue(value: string) {
+  const input = hiddenInputRef.value;
+  if (!input) return;
+  if (input.value !== value) {
+    input.value = value;
+  }
+  moveHiddenCaretToEnd();
+}
+
+function extractTrailingPunctuation(word: string) {
+  const match = word.match(/[.,!?]+$/);
+  return match ? match[0] : '';
+}
+
+function wordBase(word: string) {
+  return word.replace(/[.,!?]+$/g, '');
+}
+
+function wordBaseLength(word: string) {
+  return wordBase(word).length;
+}
+
+function displayWord(value: string | undefined) {
+  return value && value.length > 0 ? value : '\u00A0';
+}
+
+function syncDraftFromActive() {
+  if (props.activeIndex < 0) {
+    currentDraft.value = '';
+    return;
+  }
+  currentDraft.value = props.modelValue[props.activeIndex] || '';
+}
+
+function updateActiveWordValue(value: string) {
+  if (props.activeIndex < 0) return;
+  const draft = [...props.modelValue];
+  draft[props.activeIndex] = value;
+  emit('update:modelValue', draft);
+  emit('inputWord', props.activeIndex);
+}
+
+function focusWord(index: number) {
+  nextTick(() => {
+    currentDraft.value = props.modelValue[index] || '';
+    const input = hiddenInputRef.value;
+    if (!input) return;
+    syncHiddenInputValue(currentDraft.value);
+    input.focus({ preventScroll: true });
+    requestAnimationFrame(() => moveHiddenCaretToEnd());
+    setTimeout(() => {
+      input.focus({ preventScroll: true });
+      moveHiddenCaretToEnd();
+    }, 0);
+  });
+}
+
+function focusWordWithOptions(
+  index: number,
+  _options: { select?: boolean; toEnd?: boolean } = {},
+) {
+  focusWord(index);
+}
+
+function onHiddenInput(event: Event) {
+  const value = (event.target as HTMLInputElement).value;
+  currentDraft.value = value;
+  updateActiveWordValue(value);
+  if (!isComposing.value) {
+    nextTick(() => moveHiddenCaretToEnd());
+  }
+}
+
+function onHiddenKeydown(event: KeyboardEvent) {
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    return;
+  }
+
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    const prevIndex = Math.max(props.activeIndex - 1, 0);
+    if (prevIndex !== props.activeIndex) {
+      emit('activateWord', prevIndex);
+      focusWord(prevIndex);
+    }
+    return;
+  }
+
+  if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    const nextIndex = Math.min(props.activeIndex + 1, Math.max(props.words.length - 1, 0));
+    if (nextIndex !== props.activeIndex) {
+      emit('activateWord', nextIndex);
+      focusWord(nextIndex);
+    }
+    return;
+  }
+
+  if (event.key === 'Backspace' && currentDraft.value.length === 0) {
+    event.preventDefault();
+    emit('backspaceEmpty', props.activeIndex);
+    return;
+  }
+
+  const isPrintableKey =
+    event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+  if (!isComposing.value && isPrintableKey) {
+    moveHiddenCaretToEnd();
+  }
+
+  const shouldReplaceWrongWord =
+    replaceArmed.value &&
+    props.wrongIndexes.includes(props.activeIndex) &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    event.key.length === 1 &&
+    !event.isComposing &&
+    !isComposing.value;
+  if (shouldReplaceWrongWord) {
+    currentDraft.value = '';
+    updateActiveWordValue('');
+    syncHiddenInputValue('');
+    replaceArmed.value = false;
+  }
+
+  if (event.key === ' ' || event.code === 'Space') {
+    if (event.isComposing || isComposing.value) return;
+    event.preventDefault();
+    emit('spaceWord', props.activeIndex);
+    setTimeout(() => moveHiddenCaretToEnd(), 0);
+    return;
+  }
+
+  if (event.key === 'Enter') {
+    if (event.isComposing || isComposing.value) return;
+    event.preventDefault();
+    emit('submitWord', props.activeIndex);
+  }
+}
+
+function onCompositionStart() {
+  isComposing.value = true;
+  moveHiddenCaretToEnd();
+}
+
+function onCompositionEnd(event: CompositionEvent) {
+  isComposing.value = false;
+  const input = event.target as HTMLInputElement;
+  const value = input?.value ?? '';
+  currentDraft.value = value;
+  updateActiveWordValue(value);
+  syncHiddenInputValue(value);
+}
+
+function onHiddenBeforeInput(event: InputEvent) {
+  if (isComposing.value) return;
+  const type = event.inputType || '';
+  if (type.startsWith('insert')) {
+    moveHiddenCaretToEnd();
+  }
+}
+
+function onWordMouseDown(index: number, event: MouseEvent) {
+  event.preventDefault();
+  emit('activateWord', index);
+  focusWord(index);
+}
+
+function focusActiveWord() {
+  if (props.activeIndex < 0) return;
+  focusWord(props.activeIndex);
+}
+
+defineExpose({ focusWord, focusWordWithOptions });
+
+watch(
+  () => props.activeIndex,
+  () => {
+    syncDraftFromActive();
+    replaceArmed.value = props.wrongIndexes.includes(props.activeIndex);
+    focusActiveWord();
+  },
+  { immediate: true },
+);
+
+watch(
+  () => props.wrongIndexes,
+  () => {
+    replaceArmed.value = props.wrongIndexes.includes(props.activeIndex);
+  },
+  { deep: true },
+);
+
+watch(
+  () => props.modelValue[props.activeIndex],
+  (value) => {
+    const nextValue = value || '';
+    if (nextValue !== currentDraft.value) {
+      currentDraft.value = nextValue;
+      if (!isComposing.value) {
+        syncHiddenInputValue(nextValue);
+      }
+    }
+    if (nextValue.length > 0) {
+      replaceArmed.value = false;
+    }
+  },
+);
+
+onMounted(() => {
+  syncDraftFromActive();
+  focusActiveWord();
+  setTimeout(() => focusActiveWord(), 0);
+  setTimeout(() => focusActiveWord(), 120);
+});
+</script>
+
+<template>
+  <div class="practice-word-grid" @click="focusActiveWord">
+    <div
+      v-for="(word, index) in words"
+      :key="`${word}-${index}`"
+      class="word-cell"
+      @mousedown.stop="onWordMouseDown(index, $event)"
+    >
+      <div class="word-input-wrap">
+        <span
+          :style="{ width: `${Math.max(wordBaseLength(word), (modelValue[index] || '').trim().length, 2) + 1.8}ch` }"
+          :class="{
+            'word-input': true,
+            active: index === activeIndex,
+            wrong: wrongIndexes.includes(index),
+          }"
+        >
+          {{ displayWord(modelValue[index]) }}
+        </span>
+        <span v-if="extractTrailingPunctuation(word)" class="word-punctuation">
+          {{ extractTrailingPunctuation(word) }}
+        </span>
+      </div>
+    </div>
+    <input
+      ref="hiddenInputRef"
+      class="hidden-editor-input"
+      type="text"
+      autofocus
+      autocomplete="off"
+      @input="onHiddenInput"
+      @beforeinput="onHiddenBeforeInput"
+      @keydown="onHiddenKeydown"
+      @compositionstart="onCompositionStart"
+      @compositionend="onCompositionEnd"
+    />
+  </div>
+</template>
+
+<style scoped>
+.practice-word-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 10px;
+  justify-content: center;
+  max-width: 1280px;
+}
+
+.word-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.word-input-wrap {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.word-input {
+  appearance: none;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 3px solid #111111;
+  background: transparent;
+  caret-color: transparent;
+  text-align: center;
+  line-height: 1.2;
+  font-size: clamp(20px, 3.2vw, 40px);
+  font-weight: 500;
+  color: #7c3aed;
+  outline: none;
+  padding: 4px 0 6px;
+  transition: border-color 0.15s ease;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  white-space: nowrap;
+  box-sizing: border-box;
+  height: calc(1.2em + 12px);
+}
+
+.word-input.active {
+  border-bottom-color: #7c3aed;
+}
+
+.word-input.wrong {
+  border-bottom-color: #dc2626;
+  color: #dc2626;
+}
+
+.word-punctuation {
+  font-size: clamp(20px, 3.2vw, 40px);
+  line-height: 1;
+  color: #111827;
+  user-select: none;
+}
+
+.hidden-editor-input {
+  position: fixed;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 768px) {
+  .practice-word-grid {
+    gap: 10px 8px;
+  }
+}
+</style>

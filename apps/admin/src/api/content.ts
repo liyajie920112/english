@@ -1,0 +1,54 @@
+import { http } from './http';
+import type { Chapter, Course, CourseCategory, Sentence, User } from './types';
+
+export const userApi = {
+  list: async () => (await http.get<User[]>('/users')).data,
+  create: async (payload: Partial<User>) => (await http.post('/users', payload)).data,
+  update: async (id: number, payload: Partial<User>) => (await http.patch(`/users/${id}`, payload)).data,
+  remove: async (id: number) => (await http.delete(`/users/${id}`)).data,
+};
+
+export const courseApi = {
+  list: async () => (await http.get<Course[]>('/courses')).data,
+  create: async (payload: Partial<Course>) => (await http.post('/courses', payload)).data,
+  update: async (id: number, payload: Partial<Course>) => (await http.patch(`/courses/${id}`, payload)).data,
+  remove: async (id: number) => (await http.delete(`/courses/${id}`)).data,
+};
+
+export const courseCategoryApi = {
+  list: async () => (await http.get<CourseCategory[]>('/course-categories')).data,
+  tree: async () => (await http.get<CourseCategory[]>('/course-categories/tree')).data,
+  create: async (payload: Partial<CourseCategory>) => (await http.post('/course-categories', payload)).data,
+  update: async (id: number, payload: Partial<CourseCategory>) => (await http.patch(`/course-categories/${id}`, payload)).data,
+  remove: async (id: number) => (await http.delete(`/course-categories/${id}`)).data,
+};
+
+export const chapterApi = {
+  list: async (courseId?: number) => (await http.get<Chapter[]>('/chapters', { params: { courseId } })).data,
+  create: async (payload: Partial<Chapter>) => (await http.post('/chapters', payload)).data,
+  update: async (id: number, payload: Partial<Chapter>) => (await http.patch(`/chapters/${id}`, payload)).data,
+  remove: async (id: number) => (await http.delete(`/chapters/${id}`)).data,
+};
+
+export const sentenceApi = {
+  list: async (chapterId?: number) => (await http.get<Sentence[]>('/sentences', { params: { chapterId } })).data,
+  create: async (payload: Partial<Sentence>) => (await http.post('/sentences', payload)).data,
+  update: async (id: number, payload: Partial<Sentence>) => (await http.patch(`/sentences/${id}`, payload)).data,
+  remove: async (id: number) => (await http.delete(`/sentences/${id}`)).data,
+};
+
+export const aiApi = {
+  generateWordMeta: async (englishText: string) =>
+    (
+      await http.post<{
+        chineseText: string;
+        wordMeta: Array<{
+          word: string;
+          usPhonetic?: string;
+          ukPhonetic?: string;
+          pos?: string;
+          meaning?: string;
+        }>;
+      }>('/ai/word-meta', { englishText })
+    ).data,
+};

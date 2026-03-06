@@ -1,0 +1,122 @@
+:root {
+  --text: #0f172a;
+  --text-soft: #334155;
+  --muted: #64748b;
+  --bg-body: #f3f4f6;
+  --shell-bg: #f4f5f7;
+  --shell-sidebar-bg: #f0f1f3;
+  --surface-1: #ffffff;
+  --surface-2: #f8fafc;
+  --border: #e5e7eb;
+  --menu-active-bg: #e5e7eb;
+  --accent: #7c3aed;
+  --accent-strong: #6d28d9;
+  --shadow-soft: 0 10px 25px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme='dark'] {
+  --text: #e5e7eb;
+  --text-soft: #cbd5e1;
+  --muted: #94a3b8;
+  --bg-body: #0b1220;
+  --shell-bg: #0f172a;
+  --shell-sidebar-bg: #111827;
+  --surface-1: #111827;
+  --surface-2: #1f2937;
+  --border: #334155;
+  --menu-active-bg: #1e293b;
+  --accent: #a78bfa;
+  --accent-strong: #8b5cf6;
+  --shadow-soft: 0 12px 30px rgba(2, 6, 23, 0.45);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: 'Avenir Next', 'PingFang SC', sans-serif;
+  color: var(--text);
+  background: var(--bg-body);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+:root[data-theme='dark'] .web-shell {
+  background: var(--shell-bg);
+}
+
+:root[data-theme='dark'] .shell-content {
+  background: var(--shell-bg);
+}
+
+:root[data-theme='dark'] .main-top,
+:root[data-theme='dark'] .content,
+:root[data-theme='dark'] .course-card,
+:root[data-theme='dark'] .page-head,
+:root[data-theme='dark'] .overview-card,
+:root[data-theme='dark'] .outline-card,
+:root[data-theme='dark'] .chapter-card,
+:root[data-theme='dark'] .answer-showcase,
+:root[data-theme='dark'] .summary-modal,
+:root[data-theme='dark'] .theme-box {
+  background: var(--surface-1) !important;
+  border-color: var(--border) !important;
+  box-shadow: var(--shadow-soft);
+}
+
+:root[data-theme='dark'] .search-wrap input,
+:root[data-theme='dark'] .ghost,
+:root[data-theme='dark'] .summary-links button,
+:root[data-theme='dark'] .hint-btn,
+:root[data-theme='dark'] .dialect-btn,
+:root[data-theme='dark'] .answer-replay-btn,
+:root[data-theme='dark'] .summary-actions .ghost {
+  background: var(--surface-2) !important;
+  border-color: var(--border) !important;
+  color: var(--text-soft) !important;
+}
+
+:root[data-theme='dark'] .tab-item,
+:root[data-theme='dark'] .tab-btn,
+:root[data-theme='dark'] .section-head p,
+:root[data-theme='dark'] .status,
+:root[data-theme='dark'] .overview-main p,
+:root[data-theme='dark'] .chapter-card p,
+:root[data-theme='dark'] .chapter-meta,
+:root[data-theme='dark'] .empty-reviews,
+:root[data-theme='dark'] .topbar-right,
+:root[data-theme='dark'] .topbar-left span {
+  color: var(--muted) !important;
+}
+
+:root[data-theme='dark'] .topbar-left strong,
+:root[data-theme='dark'] .practice-hint,
+:root[data-theme='dark'] .answer-word-line,
+:root[data-theme='dark'] .summary-head h2,
+:root[data-theme='dark'] .grade-right strong,
+:root[data-theme='dark'] .summary-stats strong,
+:root[data-theme='dark'] .ring-progress strong,
+:root[data-theme='dark'] .section-head h2,
+:root[data-theme='dark'] .card-body h3,
+:root[data-theme='dark'] .back-btn,
+:root[data-theme='dark'] .chapter-card h3 {
+  color: var(--text) !important;
+}
+
+:root[data-theme='dark'] .practice-screen {
+  background: radial-gradient(circle at 15% 18%, #0f172a 0%, #0b1220 38%, #060d1a 100%) !important;
+}

@@ -1,0 +1,15 @@
+import { createRouter, createWebHistory } from 'vue-router';
+import HomeView from '../views/HomeView.vue';
+import CourseView from '../views/CourseView.vue';
+import PracticeView from '../views/PracticeView.vue';
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', name: 'home', component: HomeView },
+    { path: '/course/:courseId', name: 'course', component: CourseView },
+    { path: '/practice/:chapterId', name: 'practice', component: PracticeView },
+  ],
+});
+
+export default router;

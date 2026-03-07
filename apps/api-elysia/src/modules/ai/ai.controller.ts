@@ -1,0 +1,23 @@
+import { idParamSchema, type IdParam } from '@english/schemas';
+import { Elysia } from 'elysia';
+import { parseOrThrow } from '../../lib/http';
+import type { AiService } from './ai.service';
+import {
+  generateBySentenceBodySchema,
+  generateWordMetaBodySchema,
+} from './ai.service';
+
+export function aiController(service: AiService) {
+  return new Elysia({ name: 'ai.controller' }).group('/ai', (app) =>
+    app
+      .post('/word-meta', ({ body }) => {
+        const parsed = parseOrThrow(generateWordMetaBodySchema, body);
+        return service.generateWordMeta(parsed.englishText);
+      })
+      .post('/sentences/:id/word-meta', ({ params, body }) => {
+        const { id } = parseOrThrow<IdParam>(idParamSchema, params);
+        const parsed = parseOrThrow(generateBySentenceBodySchema, body);
+        return service.generateWordMetaForSentence(id, parsed.save ?? true);
+      }),
+  );
+}

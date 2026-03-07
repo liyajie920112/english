@@ -1,0 +1,180 @@
+import { z } from '@english/schemas';
+import type { Prisma } from '@prisma/client';
+import OpenAI from 'openai';
+import { env } from '../../lib/env';
+import { HttpError } from '../../lib/http';
+import { prisma } from '../../lib/prisma';
+
+export interface WordMetaItem {
+  word: string;
+  usPhonetic?: string;
+  ukPhonetic?: string;
+  pos?: string;
+  meaning?: string;
+}
+
+export interface SentenceAiResult {
+  chineseText: string;
+  wordMeta: WordMetaItem[];
+}
+
+export const generateWordMetaBodySchema = z.object({
+  englishText: z.string().trim().min(1, { message: '英文句子不能为空' }).max(500),
+});
+
+export const generateBySentenceBodySchema = z.object({
+  save: z.boolean().optional(),
+});
+
+let client: OpenAI | null = null;
+
+function getClient() {
+  if (!env.openaiApiKey) {
+    throw new HttpError(400, 'OPENAI_API_KEY未配置');
+  }
+
+  if (!client) {
+    client = new OpenAI({
+      apiKey: env.openaiApiKey,
+      baseURL: env.openaiBaseUrl,
+    });
+  }
+
+  return client;
+}
+
+export class AiService {
+  private normalizeWordMeta(parsed: unknown): WordMetaItem[] {
+    if (!Array.isArray(parsed)) {
+      throw new HttpError(502, 'AI返回格式错误，wordMeta必须为数组');
+    }
+
+    return parsed.map((item, index) => {
+      if (!item || typeof item !== 'object') {
+        throw new HttpError(502, `AI返回第${index + 1}项格式错误`);
+      }
+
+      const row = item as Record<string, unknown>;
+      const word = String(row.word || '').trim();
+      if (!word) {
+        throw new HttpError(502, `AI返回第${index + 1}项缺少word`);
+      }
+
+      return {
+        word,
+        usPhonetic: String(row.usPhonetic || '').trim() || undefined,
+        ukPhonetic: String(row.ukPhonetic || '').trim() || undefined,
+        pos: String(row.pos || '').trim() || undefined,
+        meaning: String(row.meaning || '').trim() || undefined,
+      } satisfies WordMetaItem;
+    });
+  }
+
+  private parseAiResult(content: string): SentenceAiResult {
+    const cleaned = content.trim();
+    const unwrapped = cleaned
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(unwrapped);
+    } catch {
+      throw new HttpError(502, 'AI返回格式错误，无法解析JSON');
+    }
+
+    if (Array.isArray(parsed)) {
+      return {
+        chineseText: '',
+        wordMeta: this.normalizeWordMeta(parsed),
+      };
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      throw new HttpError(502, 'AI返回格式错误，预期为对象');
+    }
+
+    const row = parsed as Record<string, unknown>;
+    return {
+      chineseText: String(row.chineseText || '').trim(),
+      wordMeta: this.normalizeWordMeta(row.wordMeta),
+    };
+  }
+
+  private createPrompt(text: string) {
+    return [
+      '你是英语教学数据标注助手。',
+      '请对输入英文句子生成中文释义与逐词标注，返回严格JSON对象，不要返回任何解释文本。',
+      'JSON结构为: {"chineseText":"","wordMeta":[{"word":"","usPhonetic":"","ukPhonetic":"","pos":"","meaning":""}]}',
+      '要求:',
+      '0) 必须返回合法JSON对象，且包含chineseText和wordMeta字段。',
+      '1) word必须与句子分词一致，不包含标点。',
+      '2) usPhonetic和ukPhonetic要根据当前单词在句子中的读法给出，不确定可留空字符串。',
+      '3) pos用中文简短词性，如 名词/动词/形容词/副词/代词/介词/冠词/情态动词。',
+      '4) meaning给中文词义，简短准确。',
+      '5) chineseText必须是整句中文释义。',
+      '6) 输出必须是JSON对象，不要markdown代码块。',
+      `英文句子: ${text}`,
+    ].join('\n');
+  }
+
+  async generateWordMeta(englishText: string) {
+    let content = '';
+
+    try {
+      const completion = await getClient().chat.completions.create({
+        model: env.openaiModel,
+        messages: [
+          { role: 'system', content: '你是严格输出JSON的NLP助手。' },
+          { role: 'user', content: this.createPrompt(englishText) },
+        ],
+        frequency_penalty: 0,
+        max_tokens: 4096,
+        presence_penalty: 0,
+        response_format: { type: 'json_object' },
+        temperature: 1.3,
+        top_p: 1,
+        stream: false,
+      } as any);
+
+      content = completion.choices?.[0]?.message?.content?.trim() || '';
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown error';
+      throw new HttpError(502, `OpenAI SDK请求失败: ${message}`);
+    }
+
+    if (!content) {
+      throw new HttpError(502, '模型未返回内容');
+    }
+
+    return this.parseAiResult(content);
+  }
+
+  async generateWordMetaForSentence(sentenceId: number, save = true) {
+    const sentence = await prisma.sentence.findUnique({ where: { id: sentenceId } });
+    if (!sentence) {
+      throw new HttpError(404, '句子不存在');
+    }
+
+    const aiResult = await this.generateWordMeta(sentence.englishText);
+
+    if (save) {
+      await prisma.sentence.update({
+        where: { id: sentenceId },
+        data: {
+          chineseText: aiResult.chineseText || sentence.chineseText,
+          wordMeta: aiResult.wordMeta as unknown as Prisma.InputJsonValue,
+        },
+      });
+    }
+
+    return {
+      sentenceId,
+      saved: save,
+      chineseText: aiResult.chineseText,
+      wordMeta: aiResult.wordMeta,
+    };
+  }
+}

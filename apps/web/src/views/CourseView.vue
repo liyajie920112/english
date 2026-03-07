@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Icon } from '@iconify/vue';
 import { courseIdParamSchema } from '@english/schemas';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -22,7 +23,7 @@ onMounted(async () => {
 });
 
 function startPractice(chapterId: number) {
-  router.push({ name: 'practice', params: { chapterId } });
+  router.push({ name: 'practice', params: { chapterId }, query: { courseId: String(courseId.value) } });
 }
 
 function backToMarket() {
@@ -32,339 +33,121 @@ function backToMarket() {
 
 <template>
   <WebShell active-menu="market">
-    <div class="course-page">
-      <header class="page-head">
-        <button type="button" class="back-btn" @click="backToMarket">← 课程详情</button>
-        <div class="head-actions">
-          <button type="button" class="ghost">全部</button>
-          <button type="button" class="ghost">正序</button>
-          <button type="button" class="primary">推荐好友</button>
+    <div class="mx-auto flex w-full max-w-[1480px] flex-col gap-4">
+      <header class="sticky top-3 z-20 flex items-center justify-between gap-3 border-b border-base-300/70 bg-base-200/88 px-2 py-2 backdrop-blur md:px-3">
+        <div class="flex items-center gap-2 md:gap-3">
+          <button type="button" class="btn btn-ghost btn-sm gap-1 rounded-full normal-case" @click="backToMarket">
+            <Icon icon="solar:alt-arrow-left-linear" class="text-lg" />
+            <span>返回</span>
+          </button>
+          <div class="flex items-center gap-2">
+            <p class="text-lg font-black tracking-tight md:text-xl">课程详情</p>
+            <span class="badge badge-outline rounded-full text-xs">{{ course?.chapters?.length || 0 }} 个章节</span>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" class="btn btn-ghost btn-sm rounded-full">全部</button>
+          <button type="button" class="btn btn-ghost btn-sm rounded-full">正序</button>
+          <button type="button" class="btn btn-primary btn-sm rounded-full">
+            <Icon icon="solar:share-linear" class="text-base" />
+            <span>推荐好友</span>
+          </button>
         </div>
       </header>
 
-      <section class="overview-card">
-        <div class="cover-block">
-          <span>课程封面</span>
-        </div>
-        <div class="overview-main">
-          <h1>{{ course?.title || '课程详情' }}</h1>
-          <p>{{ course?.description || '按章节完成句子听写和发音训练。' }}</p>
-          <div class="chips">
-            <span class="chip">精选</span>
-            <span class="chip">可练习</span>
-          </div>
-          <div class="progress-row">
-            <div class="progress-track">
-              <div class="progress-value" :style="{ width: course?.chapters?.length ? '12%' : '0%' }" />
+      <section class="px-2 py-1 md:px-3">
+        <div class="grid gap-6 xl:grid-cols-[240px_minmax(0,1fr)_220px] xl:items-start">
+          <div class="rounded-[1.35rem] bg-gradient-to-br from-primary/15 via-base-100 to-base-100 p-3">
+            <div class="flex h-44 items-end rounded-[1.1rem] bg-gradient-to-br from-primary/30 via-base-100 to-secondary/70 p-4">
+              <div>
+                <p class="text-[11px] uppercase tracking-[0.28em] text-primary/80">Course Cover</p>
+                <p class="mt-2 text-2xl font-black leading-tight text-base-content">{{ course?.title || '课程详情' }}</p>
+              </div>
             </div>
-            <small>{{ course?.chapters?.length || 0 }} 章</small>
           </div>
-        </div>
-        <div class="overview-side">
-          <button
-            v-if="course?.chapters?.length"
-            type="button"
-            class="continue-btn"
-            @click="startPractice(course.chapters[0].id)"
-          >
-            继续学习
-          </button>
+
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="badge badge-primary badge-outline rounded-full text-xs">精选</span>
+              <span class="badge badge-success badge-outline rounded-full text-xs">可练习</span>
+              <span class="badge badge-outline rounded-full text-xs">{{ course?.chapters?.length || 0 }} 个章节</span>
+            </div>
+            <h2 class="mt-3 text-2xl font-black tracking-tight md:text-3xl">{{ course?.title || '课程详情' }}</h2>
+            <p class="mt-3 max-w-4xl text-sm leading-7 text-base-content/68 md:text-base">
+              {{ course?.description || '按章节完成句子听写和发音训练。' }}
+            </p>
+            <div class="mt-5 grid gap-3 md:grid-cols-3">
+              <div class="bg-base-100/55 p-3">
+                <p class="text-xs text-base-content/55">学习进度</p>
+                <progress class="progress progress-primary mt-3 h-2 w-full" :value="course?.chapters?.length ? 12 : 0" max="100"></progress>
+                <p class="mt-2 text-xs leading-6 text-base-content/60">已准备好从第一章进入练习。</p>
+              </div>
+              <div class="bg-base-100/55 p-3">
+                <p class="text-xs text-base-content/55">练习方式</p>
+                <p class="mt-2 text-base font-bold">句子听写 + 发音回放</p>
+              </div>
+              <div class="bg-base-100/55 p-3">
+                <p class="text-xs text-base-content/55">适合人群</p>
+                <p class="mt-2 text-base font-bold">章节化循序练习</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-base-100/55 p-3">
+            <p class="text-[11px] uppercase tracking-[0.3em] text-base-content/40">Continue</p>
+            <p class="mt-2 text-lg font-black">进入本课练习</p>
+            <p class="mt-2 text-sm leading-6 text-base-content/65">默认从第一章开始，也可以在下方章节卡片中选择任意章节进入。</p>
+            <button
+              v-if="course?.chapters?.length"
+              type="button"
+              class="btn btn-primary mt-4 w-full rounded-full"
+              @click="startPractice(course.chapters[0].id)"
+            >
+              <Icon icon="solar:play-line-duotone" class="text-lg" />
+              <span>开始练习</span>
+            </button>
+          </div>
         </div>
       </section>
 
-      <section class="outline-card">
-        <div class="tabs">
-          <button
-            type="button"
-            :class="['tab-btn', { active: activeTab === 'outline' }]"
-            @click="activeTab = 'outline'"
-          >
-            大纲
-          </button>
-          <button
-            type="button"
-            :class="['tab-btn', { active: activeTab === 'reviews' }]"
-            @click="activeTab = 'reviews'"
-          >
-            评价
-          </button>
+      <section class="px-2 pb-4 pt-1 md:px-3">
+        <div class="tabs tabs-boxed inline-flex rounded-full border border-base-300 bg-base-200/70 p-1">
+          <button type="button" class="tab rounded-full px-5 text-sm" :class="{ 'tab-active !bg-primary !text-primary-content': activeTab === 'outline' }" @click="activeTab = 'outline'">大纲</button>
+          <button type="button" class="tab rounded-full px-5 text-sm" :class="{ 'tab-active !bg-primary !text-primary-content': activeTab === 'reviews' }" @click="activeTab = 'reviews'">评价</button>
         </div>
 
-        <div v-if="activeTab === 'outline'" class="chapter-grid">
+        <div v-if="activeTab === 'outline'" class="mt-5 grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
           <article
             v-for="(chapter, idx) in course?.chapters || []"
             :key="chapter.id"
-            class="chapter-card"
+            class="rounded-[1.35rem] border border-base-300/70 bg-base-100/80 p-4 shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-lg"
           >
-            <span class="chapter-index">#{{ idx + 1 }}</span>
-            <h3>{{ chapter.title }}</h3>
-            <p>{{ chapter.description || '本章节包含多个句子练习。' }}</p>
-            <div class="chapter-meta">
-              <span>{{ 6 + idx * 2 }} 分钟</span>
-              <span>{{ idx < 2 ? '最近学习' : '待开始' }}</span>
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <p class="text-[11px] uppercase tracking-[0.28em] text-base-content/40">Chapter {{ idx + 1 }}</p>
+                <h3 class="mt-2 text-xl font-black leading-tight">{{ chapter.title }}</h3>
+              </div>
+              <div class="badge badge-outline rounded-full text-xs">#{{ idx + 1 }}</div>
             </div>
-            <button type="button" @click="startPractice(chapter.id)">开始练习</button>
+            <p class="mt-3 min-h-[3.5rem] text-sm leading-7 text-base-content/65">
+              {{ chapter.description || '本章节包含多个句子练习。' }}
+            </p>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <span class="badge badge-outline rounded-full text-xs">{{ 6 + idx * 2 }} 分钟</span>
+              <span class="badge rounded-full border-none bg-primary/12 text-xs text-primary">{{ idx < 2 ? '最近学习' : '待开始' }}</span>
+            </div>
+            <div class="mt-4 flex justify-end">
+              <button type="button" class="btn btn-primary btn-sm rounded-full px-4" @click="startPractice(chapter.id)">
+                <Icon icon="solar:play-line-duotone" class="text-base" />
+                <span>开始练习</span>
+              </button>
+            </div>
           </article>
         </div>
-        <div v-else class="empty-reviews">评价功能建设中</div>
+        <div v-else class="mt-6 border border-dashed border-base-300 bg-base-200/40 px-6 py-12 text-center text-sm text-base-content/60">
+          评价功能建设中
+        </div>
       </section>
     </div>
   </WebShell>
 </template>
-
-<style scoped>
-.course-page {
-  display: grid;
-  gap: 14px;
-}
-
-.page-head {
-  border: 1px solid #e6e8ef;
-  border-radius: 12px;
-  background: #fff;
-  padding: 10px 14px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-
-.back-btn {
-  border: 0;
-  background: transparent;
-  font-size: 30px;
-  font-weight: 600;
-  color: #111827;
-  cursor: pointer;
-}
-
-.head-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.ghost,
-.primary {
-  border-radius: 10px;
-  padding: 8px 12px;
-  cursor: pointer;
-}
-
-.ghost {
-  border: 1px solid #e2e8f0;
-  background: #fff;
-  color: #334155;
-}
-
-.primary {
-  border: 0;
-  background: linear-gradient(120deg, var(--accent), var(--accent-strong));
-  color: #fff;
-}
-
-.overview-card {
-  border: 1px solid #e5e7eb;
-  border-radius: 16px;
-  background: #fff;
-  padding: 20px;
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) auto;
-  gap: 18px;
-  align-items: center;
-}
-
-.cover-block {
-  height: 154px;
-  border-radius: 16px;
-  border: 8px solid #fb923c;
-  background: #fde7d7;
-  display: grid;
-  place-items: center;
-  color: #c2410c;
-  font-weight: 700;
-}
-
-.overview-main h1 {
-  font-size: clamp(28px, 3vw, 46px);
-}
-
-.overview-main p {
-  margin-top: 8px;
-  color: #64748b;
-  line-height: 1.5;
-}
-
-.chips {
-  margin-top: 10px;
-  display: flex;
-  gap: 8px;
-}
-
-.chip {
-  border-radius: 999px;
-  border: 1px solid #e9d5ff;
-  background: color-mix(in srgb, var(--accent) 10%, #fff);
-  color: var(--accent-strong);
-  padding: 5px 10px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.progress-row {
-  margin-top: 16px;
-  display: grid;
-  gap: 6px;
-}
-
-.progress-track {
-  height: 10px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--accent) 16%, #fff);
-}
-
-.progress-value {
-  height: 100%;
-  background: linear-gradient(120deg, var(--accent), var(--accent-strong));
-}
-
-.progress-row small {
-  color: #64748b;
-}
-
-.overview-side {
-  align-self: flex-start;
-}
-
-.continue-btn {
-  border: 0;
-  border-radius: 10px;
-  padding: 10px 16px;
-  background: linear-gradient(120deg, var(--accent), var(--accent-strong));
-  color: #fff;
-  cursor: pointer;
-}
-
-.outline-card {
-  border: 1px solid #e5e7eb;
-  border-radius: 16px;
-  background: #fff;
-  padding: 18px;
-}
-
-.tabs {
-  display: flex;
-  gap: 14px;
-  border-bottom: 1px solid #e5e7eb;
-  margin-bottom: 14px;
-}
-
-.tab-btn {
-  border: 0;
-  background: transparent;
-  padding: 8px 2px;
-  font-size: 22px;
-  color: #64748b;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-}
-
-.tab-btn.active {
-  color: #111827;
-  border-bottom-color: #111827;
-}
-
-.chapter-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 14px;
-}
-
-.chapter-card {
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  padding: 16px;
-  position: relative;
-  min-height: 190px;
-  display: grid;
-  align-content: space-between;
-  gap: 10px;
-}
-
-.chapter-card h3 {
-  font-size: 34px;
-  line-height: 1.12;
-}
-
-.chapter-card p {
-  color: #64748b;
-  line-height: 1.45;
-}
-
-.chapter-index {
-  position: absolute;
-  right: 12px;
-  top: 12px;
-  border-radius: 8px;
-  padding: 4px 8px;
-  background: #f3f4f6;
-  color: #6b7280;
-  font-weight: 600;
-}
-
-.chapter-meta {
-  display: flex;
-  gap: 10px;
-  color: #6b7280;
-  font-size: 13px;
-}
-
-.chapter-card button {
-  width: fit-content;
-  border: 0;
-  border-radius: 9px;
-  padding: 7px 12px;
-  background: color-mix(in srgb, var(--accent) 14%, #fff);
-  color: var(--accent-strong);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.empty-reviews {
-  padding: 32px 0;
-  color: #64748b;
-}
-
-@media (max-width: 1200px) {
-  .overview-card {
-    grid-template-columns: 1fr;
-  }
-
-  .overview-side {
-    align-self: auto;
-  }
-
-  .chapter-card h3 {
-    font-size: 28px;
-  }
-}
-
-@media (max-width: 780px) {
-  .page-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .back-btn {
-    font-size: 24px;
-  }
-
-  .tab-btn {
-    font-size: 18px;
-  }
-
-  .chapter-card h3 {
-    font-size: 24px;
-  }
-}
-</style>

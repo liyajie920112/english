@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Icon } from '@iconify/vue';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { getCourses } from '../api/content';
@@ -38,171 +39,114 @@ const filteredCourses = computed(() =>
 
 <template>
   <WebShell active-menu="market">
-    <section class="main-top">
-      <div class="tabs">
-        <button
-          v-for="tab in [
-            { key: 'recommend', label: '推荐' },
-            { key: 'featured', label: '精选' },
-            { key: 'community', label: '社区' },
-          ]"
-          :key="tab.key"
-          :class="['tab-item', { active: activeTab === tab.key }]"
-          type="button"
-          @click="activeTab = tab.key"
-        >
-          {{ tab.label }}
-        </button>
-      </div>
-      <div class="search-wrap">
-        <input v-model="keyword" type="text" placeholder="搜索课程包..." />
-      </div>
-    </section>
+    <div class="mx-auto flex w-full max-w-[1440px] flex-col gap-4">
+      <section class="app-panel overflow-hidden">
+        <div class="grid gap-5 px-5 py-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:px-7 lg:py-6">
+          <div class="space-y-5">
+            <div class="badge badge-primary badge-outline badge-lg rounded-full">课程包商城</div>
+            <div class="space-y-3">
+              <h1 class="app-title text-4xl md:text-5xl">用一套更顺手的方式练英语句子</h1>
+              <p class="max-w-3xl text-base leading-7 text-base-content/70 md:text-lg">
+                保留章节式学习路径，把课程浏览、句子练习和答案反馈做成更轻的操作流。
+              </p>
+            </div>
+            <div class="stats stats-vertical border border-base-300/70 bg-base-100 shadow-sm sm:stats-horizontal">
+              <div class="stat py-4">
+                <div class="stat-title">课程数量</div>
+                <div class="stat-value text-primary">{{ courses.length }}</div>
+                <div class="stat-desc">可立即进入章节学习</div>
+              </div>
+              <div class="stat py-4">
+                <div class="stat-title">练习模式</div>
+                <div class="stat-value text-secondary-content">听写</div>
+                <div class="stat-desc">逐词输入 + 自动校验</div>
+              </div>
+            </div>
+          </div>
 
-    <section class="content">
-      <div class="section-head">
-        <h2>推荐课程</h2>
-        <p>精选优质课程，点击即可进入章节练习</p>
-      </div>
+          <div class="grid gap-4">
+            <div class="rounded-[1.6rem] border border-primary/20 bg-gradient-to-br from-primary/15 via-base-100 to-base-100 p-5 shadow-sm">
+              <p class="text-xs uppercase tracking-[0.3em] text-primary/70">Search</p>
+              <label class="input input-bordered mt-4 flex items-center gap-2 rounded-2xl border-base-300 bg-base-100">
+                <Icon icon="solar:magnifer-linear" class="text-lg text-base-content/45" />
+                <input v-model="keyword" type="text" class="grow" placeholder="搜索课程包..." />
+              </label>
+              <div class="mt-4 flex flex-wrap gap-2">
+                <button
+                  v-for="tab in [
+                    { key: 'recommend', label: '推荐' },
+                    { key: 'featured', label: '精选' },
+                    { key: 'community', label: '社区' },
+                  ]"
+                  :key="tab.key"
+                  type="button"
+                  class="btn btn-sm rounded-full"
+                  :class="activeTab === tab.key ? 'btn-primary' : 'btn-ghost'"
+                  @click="activeTab = tab.key"
+                >
+                  {{ tab.label }}
+                </button>
+              </div>
+            </div>
+            <div class="rounded-[1.6rem] border border-base-300/70 bg-base-100 p-5 shadow-sm">
+              <p class="text-sm font-semibold">本页目标</p>
+              <p class="mt-2 leading-7 text-base-content/65">
+                先找到课程，再进入章节详情，最后无缝切进练习页。用户不需要在多个复杂页面之间反复跳。
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
 
-      <p v-if="loading" class="status">加载中...</p>
-      <div v-else class="course-grid">
-        <article
-          v-for="(course, idx) in filteredCourses"
-          :key="course.id"
-          class="course-card"
-          @click="openCourse(course.id)"
-        >
-          <div
-            class="card-cover"
-            :style="{
-              background: `linear-gradient(140deg, hsl(${(idx * 43) % 360} 75% 78%), hsl(${(idx * 37 + 90) % 360} 74% 66%))`,
-            }"
+      <section class="app-panel px-5 py-5 lg:px-7 lg:py-6">
+        <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p class="text-sm font-semibold uppercase tracking-[0.28em] text-base-content/45">Recommended</p>
+            <h2 class="mt-2 text-3xl font-black tracking-tight">推荐课程</h2>
+            <p class="mt-2 text-base-content/65">精选优质课程，点击课程卡片即可进入详情和章节练习。</p>
+          </div>
+          <div class="badge badge-outline badge-lg rounded-full">{{ filteredCourses.length }} 个结果</div>
+        </div>
+
+        <div v-if="loading" class="mt-6 flex min-h-44 items-center justify-center rounded-[1.6rem] border border-dashed border-base-300 bg-base-200/60">
+          <span class="loading loading-spinner loading-lg text-primary"></span>
+        </div>
+
+        <div v-else class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <article
+            v-for="(course, idx) in filteredCourses"
+            :key="course.id"
+            class="card cursor-pointer overflow-hidden rounded-[1.8rem] border border-base-300/70 bg-base-100 shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-xl"
+            @click="openCourse(course.id)"
           >
-            <span class="badge">推荐</span>
-          </div>
-          <div class="card-body">
-            <h3>{{ course.title }}</h3>
-            <p>{{ course.description || '按章节完成句子听写与口语练习。' }}</p>
-            <button type="button">进入课程</button>
-          </div>
-        </article>
-      </div>
-    </section>
+            <div
+              class="relative h-44 overflow-hidden"
+              :style="{
+                background: `linear-gradient(145deg, hsl(${(idx * 43) % 360} 82% 78%), hsl(${(idx * 37 + 90) % 360} 76% 60%))`,
+              }"
+            >
+              <div class="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.42),transparent_30%)]"></div>
+              <div class="absolute left-4 top-4 badge badge-success rounded-full border-none text-white">推荐</div>
+              <div class="absolute bottom-4 left-4 right-4 rounded-2xl bg-black/20 px-4 py-3 text-white backdrop-blur-sm">
+                <p class="text-xs uppercase tracking-[0.28em] text-white/70">Sentence Drill</p>
+                <h3 class="mt-2 line-clamp-2 text-2xl font-black">{{ course.title }}</h3>
+              </div>
+            </div>
+            <div class="card-body gap-4 p-5">
+              <p class="line-clamp-2 min-h-[3.25rem] text-sm leading-6 text-base-content/65">
+                {{ course.description || '按章节完成句子听写与口语练习。' }}
+              </p>
+              <div class="card-actions items-center justify-between">
+                <span class="badge badge-outline rounded-full">{{ course.chapters?.length || 0 }} 个章节</span>
+                <button type="button" class="btn btn-primary btn-sm rounded-full px-5">
+                  <Icon icon="solar:arrow-right-up-linear" class="text-base" />
+                  <span>进入课程</span>
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+    </div>
   </WebShell>
 </template>
-
-<style scoped>
-.main-top {
-  border: 1px solid #e6e8ef;
-  border-radius: 12px;
-  background: white;
-  padding: 10px 14px;
-  display: grid;
-  gap: 12px;
-}
-
-.tabs {
-  display: flex;
-  gap: 18px;
-}
-
-.tab-item {
-  border: 0;
-  background: transparent;
-  padding: 8px 2px;
-  border-bottom: 2px solid transparent;
-  color: #475569;
-  cursor: pointer;
-}
-
-.tab-item.active {
-  border-bottom-color: var(--accent);
-  color: #111827;
-  font-weight: 600;
-}
-
-.search-wrap input {
-  width: min(620px, 100%);
-  border: 1px solid #e2e8f0;
-  border-radius: 9px;
-  padding: 10px 12px;
-  background: #f8fafc;
-}
-
-.content {
-  margin-top: 14px;
-  border: 1px solid #e6e8ef;
-  border-radius: 12px;
-  background: #ffffff;
-  padding: 16px;
-}
-
-.section-head h2 {
-  margin: 0;
-}
-
-.section-head p {
-  margin: 6px 0 0;
-  color: #64748b;
-}
-
-.status {
-  color: #64748b;
-}
-
-.course-grid {
-  margin-top: 16px;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 14px;
-}
-
-.course-card {
-  border: 1px solid #e5e7eb;
-  border-radius: 14px;
-  overflow: hidden;
-  background: #fff;
-  cursor: pointer;
-}
-
-.card-cover {
-  height: 152px;
-  position: relative;
-}
-
-.badge {
-  position: absolute;
-  right: 10px;
-  top: 10px;
-  background: #10b981;
-  color: white;
-  font-size: 12px;
-  border-radius: 999px;
-  padding: 4px 10px;
-}
-
-.card-body {
-  padding: 12px;
-}
-
-.card-body h3 {
-  margin: 0;
-  font-size: 20px;
-}
-
-.card-body p {
-  color: #64748b;
-  margin: 8px 0 10px;
-  min-height: 40px;
-}
-
-.card-body button {
-  border: 0;
-  border-radius: 8px;
-  padding: 8px 12px;
-  cursor: pointer;
-  background: linear-gradient(120deg, var(--accent), var(--accent-strong));
-  color: white;
-}
-</style>

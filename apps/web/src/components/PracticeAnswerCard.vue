@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Icon } from '@iconify/vue';
 interface AnswerCardItem {
   word: string;
   punctuation: string;
@@ -29,7 +30,7 @@ function formatPhonetic(value: string) {
 </script>
 
 <template>
-  <section :class="['answer-showcase', { preview: props.variant === 'preview' }]">
+  <section :class="['answer-showcase', { preview: props.variant === 'preview', inline: props.variant === 'inline' }]">
     <div class="phonetic-switch">
       <button
         type="button"
@@ -65,7 +66,7 @@ function formatPhonetic(value: string) {
     <div class="answer-bottom">
       <p class="answer-chinese">{{ props.chineseText || '暂无中文释义' }}</p>
       <button type="button" class="answer-replay-btn" title="朗读整句" @click="emit('replay')">
-        🔊
+        <Icon icon="solar:volume-loud-linear" class="text-base" />
       </button>
     </div>
   </section>
@@ -92,6 +93,15 @@ function formatPhonetic(value: string) {
   border-radius: 18px;
   padding: 12px 14px 11px;
   gap: 8px;
+}
+
+.answer-showcase.inline {
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  padding: 8px 0 0;
 }
 
 .phonetic-switch {
@@ -141,6 +151,10 @@ function formatPhonetic(value: string) {
   gap: 4px;
 }
 
+.answer-showcase.inline .answer-word-card {
+  min-width: 68px;
+}
+
 .answer-phonetic {
   margin: 0;
   padding: 3px 8px;
@@ -165,6 +179,10 @@ function formatPhonetic(value: string) {
   font-size: clamp(16px, 1.7vw, 24px);
 }
 
+.answer-showcase.inline .answer-word-line {
+  font-size: clamp(20px, 2.3vw, 32px);
+}
+
 .answer-word-underline {
   width: 100%;
   height: 4px;
@@ -176,6 +194,10 @@ function formatPhonetic(value: string) {
 .answer-showcase.preview .answer-word-underline {
   height: 3px;
   min-width: 34px;
+}
+
+.answer-showcase.inline .answer-word-underline {
+  box-shadow: none;
 }
 
 .answer-pos {
@@ -212,6 +234,10 @@ function formatPhonetic(value: string) {
 
 .answer-showcase.preview .answer-bottom {
   padding-top: 0;
+}
+
+.answer-showcase.inline .answer-bottom {
+  padding-top: 4px;
 }
 
 .answer-showcase.preview .answer-replay-btn {

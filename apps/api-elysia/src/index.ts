@@ -1,0 +1,36 @@
+import { cors } from '@elysiajs/cors';
+import { node } from '@elysiajs/node';
+import { Elysia } from 'elysia';
+import './lib/env';
+import { env } from './lib/env';
+import { mapError } from './lib/http';
+import { prisma } from './lib/prisma';
+import { aiModule } from './modules/ai/ai.module';
+import { chaptersModule } from './modules/chapters/chapters.module';
+import { courseCategoriesModule } from './modules/course-categories/course-categories.module';
+import { coursesModule } from './modules/courses/courses.module';
+import { sentencesModule } from './modules/sentences/sentences.module';
+import { ttsModule } from './modules/tts/tts.module';
+import { usersModule } from './modules/users/users.module';
+
+const app = new Elysia({ adapter: node() })
+  .use(cors())
+  .get('/', () => ({ name: 'api-elysia', status: 'ok' }))
+  .use(usersModule())
+  .use(coursesModule())
+  .use(chaptersModule())
+  .use(sentencesModule())
+  .use(courseCategoriesModule())
+  .use(ttsModule())
+  .use(aiModule())
+  .onError(({ error, set }) => {
+    const mapped = mapError(error);
+    set.status = mapped.status;
+    return mapped.body;
+  });
+
+await prisma.$connect();
+
+app.listen(env.port, () => {
+  console.log(`Elysia API running at http://localhost:${env.port}`);
+});

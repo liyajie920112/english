@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { createCourseSchema, updateCourseSchema } from '@english/schemas';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import { courseApi, courseCategoryApi } from '../api/content';
 import type { Course, CourseCategory } from '../api/types';
 import VForm from '../components/form/VForm.vue';
@@ -21,6 +21,11 @@ const editDialogVisible = ref(false);
 const editingId = ref<number | null>(null);
 const createFormRef = ref<FormExpose | null>(null);
 const editFormRef = ref<FormExpose | null>(null);
+const editInitialValues = ref<{ title: string; description: string; categoryId: number | null }>({
+  title: '',
+  description: '',
+  categoryId: null,
+});
 
 const flatCategoryOptions = computed(() => {
   const output: Array<{ id: number; label: string }> = [];
@@ -73,14 +78,16 @@ async function submitCreate() {
   }
 }
 
-function openEdit(row: Course) {
+async function openEdit(row: Course) {
   editingId.value = row.id;
-  editFormRef.value?.reset({
+  editInitialValues.value = {
     title: row.title,
     description: row.description || '',
     categoryId: row.categoryId ?? null,
-  });
+  };
   editDialogVisible.value = true;
+  await nextTick();
+  editFormRef.value?.reset(editInitialValues.value);
 }
 
 async function submitEdit() {
@@ -160,7 +167,7 @@ onMounted(load);
       <VForm
         ref="editFormRef"
         :schema="updateCourseSchema"
-        :initial-values="{ title: '', description: '', categoryId: null }"
+        :initial-values="editInitialValues"
       >
         <VInput name="title" label="课程标题" placeholder="请输入课程标题" required />
         <VInput name="description" label="课程描述" type="textarea" placeholder="请输入课程描述" :rows="3" />

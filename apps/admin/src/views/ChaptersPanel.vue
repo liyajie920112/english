@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { createChapterSchema, updateChapterSchema } from '@english/schemas';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import { chapterApi, courseApi } from '../api/content';
 import type { Chapter, Course } from '../api/types';
 import VForm from '../components/form/VForm.vue';
@@ -23,6 +23,17 @@ const editDialogVisible = ref(false);
 const editingId = ref<number | null>(null);
 const createFormRef = ref<FormExpose | null>(null);
 const editFormRef = ref<FormExpose | null>(null);
+const editInitialValues = ref<{
+  title: string;
+  description: string;
+  order: number;
+  courseId: number | undefined;
+}>({
+  title: '',
+  description: '',
+  order: 1,
+  courseId: undefined,
+});
 
 const courseOptions = computed(() => courses.value.map((c) => ({ label: c.title, value: c.id })));
 
@@ -71,15 +82,17 @@ async function submitCreate() {
   }
 }
 
-function openEdit(row: Chapter) {
+async function openEdit(row: Chapter) {
   editingId.value = row.id;
-  editFormRef.value?.reset({
+  editInitialValues.value = {
     title: row.title,
     description: row.description || '',
     order: row.order,
     courseId: row.courseId,
-  });
+  };
   editDialogVisible.value = true;
+  await nextTick();
+  editFormRef.value?.reset(editInitialValues.value);
 }
 
 async function submitEdit() {
@@ -170,7 +183,7 @@ onMounted(async () => {
       <VForm
         ref="editFormRef"
         :schema="updateChapterSchema"
-        :initial-values="{ title: '', description: '', order: 1, courseId: undefined }"
+        :initial-values="editInitialValues"
       >
         <VInput name="title" label="章节标题" placeholder="请输入章节标题" required />
         <VInput name="description" label="章节描述" type="textarea" placeholder="请输入章节描述" :rows="3" />

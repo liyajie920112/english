@@ -7,25 +7,25 @@
   default: true;
   prefersdark: false;
   color-scheme: light;
-  --color-base-100: #fffaf5;
-  --color-base-200: #f8f1ea;
-  --color-base-300: #eedfce;
-  --color-base-content: #2f1d13;
-  --color-primary: #f78631;
-  --color-primary-content: #fff7ef;
-  --color-secondary: #ffd2a7;
-  --color-secondary-content: #5f3210;
-  --color-accent: #ffb36d;
-  --color-accent-content: #542a09;
-  --color-neutral: #2f241d;
-  --color-neutral-content: #fff8f3;
+  --color-base-100: #fffdf8;
+  --color-base-200: #f8f1e6;
+  --color-base-300: #eadfcd;
+  --color-base-content: #23312b;
+  --color-primary: #ff7a59;
+  --color-primary-content: #fff8f3;
+  --color-secondary: #19b7a5;
+  --color-secondary-content: #eefdfa;
+  --color-accent: #ffd166;
+  --color-accent-content: #5a4300;
+  --color-neutral: #2f5148;
+  --color-neutral-content: #f4fffb;
   --color-info: #38bdf8;
   --color-success: #22c55e;
   --color-warning: #f59e0b;
   --color-error: #ef4444;
   --radius-selector: 1rem;
-  --radius-field: 0.9rem;
-  --radius-box: 1.35rem;
+  --radius-field: 0.8rem;
+  --radius-box: 1.4rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -67,8 +67,8 @@
 }
 
 :root {
-  --accent: #f78631;
-  --accent-strong: #d96a17;
+  --accent: #ff7a59;
+  --accent-strong: #e45f3e;
 }
 
 :root[data-theme='dark'] {

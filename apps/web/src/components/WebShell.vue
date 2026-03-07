@@ -1,19 +1,43 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { useTheme, type ThemeMode } from '../composables/useTheme';
 
 const props = withDefaults(
   defineProps<{
-    activeMenu?: 'market' | 'mine' | 'analysis' | 'archive' | 'arena' | 'settings';
+    activeMenu?: string;
   }>(),
   {
-    activeMenu: 'market',
+    activeMenu: 'mine',
   },
 );
 
 const router = useRouter();
+const { themeMode, setThemeMode } = useTheme();
 const logoSrc = '/logo/xiaoniao-logo.png';
+const userAvatar = 'https://i.pravatar.cc/100?img=32';
+const profileMenuOpen = ref(false);
+const desktopMenuRef = ref<HTMLElement | null>(null);
+const desktopTriggerRef = ref<HTMLElement | null>(null);
+const mobileMenuRef = ref<HTMLElement | null>(null);
+const mobileTriggerRef = ref<HTMLElement | null>(null);
+
+const profileActions = [
+  { label: '个人主页', icon: 'solar:user-circle-linear' },
+  { label: '设置', icon: 'solar:settings-linear', route: '/settings' },
+  { label: '升级会员', icon: 'solar:crown-minimalistic-linear' },
+  { label: '邀请有礼', icon: 'solar:user-plus-linear' },
+  { label: '兑换码', icon: 'solar:gift-linear' },
+  { label: '更新日志', icon: 'solar:document-text-linear' },
+  { label: '帮助文档', icon: 'solar:book-2-linear', external: true },
+];
+
+const themeItems: Array<{ value: ThemeMode; icon: string; label: string }> = [
+  { value: 'system', icon: 'solar:monitor-linear', label: '跟随系统' },
+  { value: 'light', icon: 'solar:sun-2-linear', label: '明亮模式' },
+  { value: 'dark', icon: 'solar:moon-linear', label: '暗黑模式' },
+];
 
 function onLogoError(event: Event) {
   const img = event.target as HTMLImageElement | null;
@@ -21,97 +45,364 @@ function onLogoError(event: Event) {
   img.src = '/logo/xiaoniao-logo.svg';
 }
 
-const menuItems = computed(() => [
-  { key: 'home', label: '主页', route: '/', icon: 'solar:home-2-linear' },
-  { key: 'mine', label: '我的课程包', icon: 'solar:book-bookmark-linear' },
-  { key: 'analysis', label: '成长分析', icon: 'solar:chart-square-linear' },
-  { key: 'market', label: '课程商城', route: '/', icon: 'solar:shop-linear' },
-  { key: 'editor', label: '编辑端', icon: 'solar:pen-2-linear' },
-  { key: 'settings', label: '设置', route: '/settings', icon: 'solar:settings-linear' },
+const menuSections = computed(() => [
+  {
+    title: '',
+    items: [
+      { key: 'home', label: '主页', icon: 'solar:home-2-linear' },
+      { key: 'mine', label: '我的课程包', route: '/', icon: 'solar:folder-with-files-linear' },
+      { key: 'analysis', label: '成长分析', icon: 'solar:chart-square-linear', badge: 'NEW' },
+      { key: 'market', label: '课程广场', route: '/plaza', icon: 'solar:shop-2-linear' },
+      { key: 'editor', label: '编辑端', icon: 'solar:pen-new-square-linear' },
+    ],
+  },
+  {
+    title: '社区',
+    items: [
+      { key: 'notice', label: '消息通知', icon: 'solar:bell-linear' },
+      { key: 'feed', label: '动态广场', icon: 'solar:chat-round-dots-linear' },
+      { key: 'groups', label: '学习小组', icon: 'solar:users-group-rounded-linear' },
+    ],
+  },
+  {
+    title: '学习档案',
+    items: [
+      { key: 'mastery', label: '掌握列表', icon: 'solar:checklist-minimalistic-linear' },
+      { key: 'review', label: '复习本', icon: 'solar:notebook-bookmark-linear', badge: '30' },
+      { key: 'mistakes', label: '错题本', icon: 'solar:document-text-linear' },
+      { key: 'vocab', label: '生词本', icon: 'solar:book-bookmark-linear' },
+    ],
+  },
+  {
+    title: '竞技场',
+    items: [
+      { key: 'duel', label: 'PK 对战', icon: 'solar:bolt-circle-linear' },
+      { key: 'ranking', label: '排行榜', icon: 'solar:ranking-linear' },
+    ],
+  },
+  {
+    title: '',
+    items: [{ key: 'settings', label: '设置', route: '/settings', icon: 'solar:settings-linear' }],
+  },
 ]);
 
-function onMenuClick(item: { key: string; route?: string }) {
+function onMenuClick(item: { route?: string }) {
   if (item.route) {
+    profileMenuOpen.value = false;
     router.push(item.route);
   }
 }
+
+function onProfileActionClick(item: { route?: string; external?: boolean }) {
+  profileMenuOpen.value = false;
+
+  if (item.route) {
+    router.push(item.route);
+    return;
+  }
+
+  if (item.external && typeof window !== 'undefined') {
+    window.open('https://daisyui.com/', '_blank', 'noopener,noreferrer');
+  }
+}
+
+function toggleProfileMenu() {
+  profileMenuOpen.value = !profileMenuOpen.value;
+}
+
+function closeProfileMenu() {
+  profileMenuOpen.value = false;
+}
+
+function isInsideMenu(target: Node) {
+  return [desktopMenuRef.value, desktopTriggerRef.value, mobileMenuRef.value, mobileTriggerRef.value].some((node) =>
+    node?.contains(target),
+  );
+}
+
+function onDocumentPointerDown(event: PointerEvent) {
+  const target = event.target;
+  if (!(target instanceof Node) || !profileMenuOpen.value) return;
+  if (isInsideMenu(target)) return;
+  closeProfileMenu();
+}
+
+function onDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    closeProfileMenu();
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onDocumentPointerDown);
+  document.addEventListener('keydown', onDocumentKeydown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown);
+  document.removeEventListener('keydown', onDocumentKeydown);
+});
 </script>
 
 <template>
-  <div class="drawer lg:drawer-open min-h-screen bg-base-200">
+  <div class="drawer lg:drawer-open min-h-screen bg-base-200/70">
     <input id="shell-drawer" type="checkbox" class="drawer-toggle" />
 
     <div class="drawer-content flex min-h-screen flex-col">
-      <div class="navbar border-b border-base-300/60 bg-base-100/80 px-4 backdrop-blur lg:hidden">
-        <div class="flex-1">
-          <label for="shell-drawer" class="btn btn-ghost btn-sm gap-2 rounded-full normal-case">
+      <div class="navbar border-b border-base-300/70 bg-base-100/88 px-4 backdrop-blur lg:hidden">
+        <div class="navbar-start">
+          <label for="shell-drawer" class="btn btn-ghost btn-sm btn-circle">
             <Icon icon="solar:hamburger-menu-linear" class="text-lg" />
-            菜单
           </label>
         </div>
-        <div class="flex items-center gap-2">
-          <div class="avatar">
-            <div class="h-10 w-10 rounded-2xl bg-base-100 p-1">
-              <img :src="logoSrc" alt="小鸟英语 Logo" @error="onLogoError" />
+        <div class="navbar-center">
+          <div class="flex items-center gap-2">
+            <div class="avatar">
+              <div class="w-9 rounded-xl bg-base-100 p-1 shadow-sm">
+                <img :src="logoSrc" alt="小鸟英语 Logo" @error="onLogoError" />
+              </div>
             </div>
+            <span class="text-sm font-black tracking-tight">小鸟英语</span>
           </div>
-          <div>
-            <p class="text-xs uppercase tracking-[0.32em] text-base-content/40">Xiao Niao</p>
-            <p class="text-sm font-bold">小鸟英语</p>
+        </div>
+        <div class="navbar-end">
+          <div class="relative">
+            <div ref="mobileTriggerRef" role="button" class="avatar cursor-pointer" tabindex="0" @click="toggleProfileMenu">
+              <div class="w-9 rounded-full ring ring-base-300 ring-offset-2 ring-offset-base-100">
+                <img :src="userAvatar" alt="用户头像" />
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      <section class="flex-1 p-3 md:p-5">
+      <header class="hidden border-b border-base-300/70 bg-base-100/88 backdrop-blur lg:block">
+        <div class="navbar min-h-0 px-6 py-4 xl:px-8">
+          <div class="navbar-start">
+            <div class="breadcrumbs text-sm text-base-content/45">
+              <ul>
+                <li><a>小鸟英语</a></li>
+                <li><a>学习空间</a></li>
+              </ul>
+            </div>
+          </div>
+          <div class="navbar-end gap-3">
+            <button type="button" class="btn btn-ghost rounded-2xl border border-base-300 bg-base-100 px-4 text-sm font-medium">
+              推广赚佣金
+            </button>
+            <button type="button" class="btn btn-ghost rounded-2xl border border-base-300 bg-base-100 px-4 text-sm font-medium">
+              建议反馈
+            </button>
+            <div class="flex items-center gap-3 rounded-2xl border border-base-300 bg-base-100 px-4 py-2 text-sm text-base-content/65">
+              <span class="inline-flex items-center gap-1 font-semibold text-warning">
+                <Icon icon="solar:medal-star-linear" class="text-base" />
+                0
+              </span>
+              <span class="h-4 w-px bg-base-300"></span>
+              <span class="inline-flex items-center gap-1 font-semibold text-info">
+                <Icon icon="solar:diamonds-linear" class="text-base" />
+                0
+              </span>
+            </div>
+            <div class="relative">
+              <div ref="desktopTriggerRef" role="button" class="avatar cursor-pointer" tabindex="0" @click="toggleProfileMenu">
+                <div class="w-11 rounded-full ring ring-primary/18 ring-offset-2 ring-offset-base-100">
+                  <img :src="userAvatar" alt="用户头像" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div
+        v-show="profileMenuOpen"
+        ref="mobileMenuRef"
+        class="fixed right-3 top-16 z-[160] w-[16rem] rounded-2xl border border-base-300 bg-base-100 shadow-2xl lg:hidden"
+      >
+        <div class="border-b border-base-300/70 px-3.5 py-3.5">
+          <div class="flex items-center gap-3">
+            <div class="avatar">
+              <div class="w-10 rounded-full ring ring-primary/15 ring-offset-2 ring-offset-base-100">
+                <img :src="userAvatar" alt="用户头像" />
+              </div>
+            </div>
+            <div>
+              <h3 class="text-lg font-black tracking-tight">哆啦A梦</h3>
+              <p class="mt-0.5 text-sm font-semibold text-base-content/46">@LiYajie</p>
+            </div>
+          </div>
+        </div>
+
+        <ul class="menu w-full gap-0.5 px-2 py-2">
+          <li v-for="item in profileActions" :key="item.label">
+            <button
+              type="button"
+              class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-200/70"
+              @click="onProfileActionClick(item)"
+            >
+              <Icon :icon="item.icon" class="text-lg text-base-content/75" />
+              <span class="flex-1">{{ item.label }}</span>
+              <Icon v-if="item.external" icon="solar:square-arrow-right-up-linear" class="text-base text-base-content/40" />
+            </button>
+          </li>
+        </ul>
+
+        <div class="border-t border-base-300/70 px-3.5 py-3">
+          <p class="text-xs font-semibold text-base-content/42">偏好设置</p>
+          <div class="mt-3 flex items-center justify-between gap-3">
+            <div>
+              <h4 class="text-sm font-bold text-base-content">主题</h4>
+            </div>
+            <div class="join rounded-lg border border-base-300 bg-base-200/70 p-1">
+              <button
+                v-for="item in themeItems"
+                :key="item.value"
+                type="button"
+                class="btn join-item btn-ghost btn-xs rounded-md border-0 px-2"
+                :class="themeMode === item.value ? 'bg-base-100 text-primary shadow-sm' : 'text-base-content/55'"
+                :title="item.label"
+                @click="setThemeMode(item.value)"
+              >
+                <Icon :icon="item.icon" class="text-base" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="border-t border-base-300/70 p-2">
+          <button
+            type="button"
+            class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-200/70"
+            @click="closeProfileMenu"
+          >
+            <Icon icon="solar:logout-2-linear" class="text-lg text-base-content/75" />
+            <span>退出登录</span>
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-show="profileMenuOpen"
+        ref="desktopMenuRef"
+        class="fixed right-8 top-[5.25rem] z-[160] hidden w-[16rem] rounded-2xl border border-base-300 bg-base-100 shadow-2xl lg:block"
+      >
+        <div class="border-b border-base-300/70 px-3.5 py-3.5">
+          <div class="flex items-center gap-3">
+            <div class="avatar">
+              <div class="w-10 rounded-full ring ring-primary/15 ring-offset-2 ring-offset-base-100">
+                <img :src="userAvatar" alt="用户头像" />
+              </div>
+            </div>
+            <div>
+              <h3 class="text-lg font-black tracking-tight">哆啦A梦</h3>
+              <p class="mt-0.5 text-sm font-semibold text-base-content/46">@LiYajie</p>
+            </div>
+          </div>
+        </div>
+
+        <ul class="menu w-full gap-0.5 px-2 py-2">
+          <li v-for="item in profileActions" :key="item.label">
+            <button
+              type="button"
+              class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-200/70"
+              @click="onProfileActionClick(item)"
+            >
+              <Icon :icon="item.icon" class="text-lg text-base-content/75" />
+              <span class="flex-1">{{ item.label }}</span>
+              <Icon v-if="item.external" icon="solar:square-arrow-right-up-linear" class="text-base text-base-content/40" />
+            </button>
+          </li>
+        </ul>
+
+        <div class="border-t border-base-300/70 px-3.5 py-3">
+          <p class="text-xs font-semibold text-base-content/42">偏好设置</p>
+          <div class="mt-3 flex items-center justify-between gap-3">
+            <div>
+              <h4 class="text-sm font-bold text-base-content">主题</h4>
+            </div>
+            <div class="join rounded-lg border border-base-300 bg-base-200/70 p-1">
+              <button
+                v-for="item in themeItems"
+                :key="item.value"
+                type="button"
+                class="btn join-item btn-ghost btn-xs rounded-md border-0 px-2"
+                :class="themeMode === item.value ? 'bg-base-100 text-primary shadow-sm' : 'text-base-content/55'"
+                :title="item.label"
+                @click="setThemeMode(item.value)"
+              >
+                <Icon :icon="item.icon" class="text-base" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="border-t border-base-300/70 p-2">
+          <button
+            type="button"
+            class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-200/70"
+            @click="closeProfileMenu"
+          >
+            <Icon icon="solar:logout-2-linear" class="text-lg text-base-content/75" />
+            <span>退出登录</span>
+          </button>
+        </div>
+      </div>
+
+      <main class="flex-1 overflow-x-hidden p-3 md:p-4 xl:p-5">
         <slot />
-      </section>
+      </main>
     </div>
 
     <div class="drawer-side z-40">
       <label for="shell-drawer" aria-label="close sidebar" class="drawer-overlay"></label>
-      <aside class="flex min-h-full w-56 flex-col border-r border-base-300/70 bg-neutral text-neutral-content">
-        <div class="px-4 py-4">
+      <aside class="flex h-screen w-60 flex-col overflow-hidden border-r border-base-300/70 bg-base-100">
+        <div class="shrink-0 px-4 pb-2.5 pt-4">
           <div class="flex items-center gap-3">
             <div class="avatar">
-              <div class="h-11 w-11 rounded-2xl bg-base-100 p-1">
+              <div class="w-11 rounded-2xl bg-base-100 p-1 shadow-sm ring ring-base-300/70">
                 <img :src="logoSrc" alt="小鸟英语 Logo" @error="onLogoError" />
               </div>
             </div>
             <div>
-              <p class="text-[11px] uppercase tracking-[0.35em] text-white/40">Bird English</p>
-              <h1 class="text-lg font-black tracking-tight">小鸟英语</h1>
+              <p class="text-[11px] uppercase tracking-[0.35em] text-base-content/35">Bird Club</p>
+              <h1 class="text-xl font-black tracking-tight">小鸟英语</h1>
             </div>
           </div>
-          <p class="mt-3 text-xs leading-6 text-white/55">
-            课程浏览、句子练习和主题设置。
-          </p>
         </div>
 
-        <div class="flex-1 px-3 py-2">
-          <ul class="menu gap-1 p-0">
-            <li v-for="item in menuItems" :key="item.key">
-              <button
-                type="button"
-                class="inline-flex min-h-0 w-auto items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium transition hover:bg-white/8"
-                :class="{
-                  'bg-primary text-primary-content': activeMenu === item.key,
-                  'text-white/72': activeMenu !== item.key,
-                }"
-                @click="onMenuClick(item)"
-              >
-                <Icon :icon="item.icon" class="text-lg" />
-                <span>{{ item.label }}</span>
-              </button>
-            </li>
-          </ul>
+        <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          <template v-for="section in menuSections" :key="section.title || section.items[0]?.key">
+            <div class="menu menu-md w-full gap-1 rounded-box bg-transparent p-0">
+              <div v-if="section.title" class="menu-title px-3 pb-1 pt-2.5 text-[11px] font-semibold text-base-content/38">
+                {{ section.title }}
+              </div>
+              <ul class="menu w-full gap-1 rounded-box bg-transparent p-0">
+                <li v-for="item in section.items" :key="item.key">
+                  <button
+                    type="button"
+                    class="flex !w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold shadow-none transition"
+                    :class="activeMenu === item.key
+                      ? 'menu-active bg-base-200 text-base-content shadow-none'
+                      : 'text-base-content/68 hover:bg-base-200/70'"
+                    @click="onMenuClick(item)"
+                  >
+                    <Icon :icon="item.icon" class="text-lg" />
+                    <span class="flex-1 text-left">{{ item.label }}</span>
+                    <span
+                      v-if="item.badge"
+                      class="badge border-none px-2 text-[11px]"
+                      :class="item.badge === 'NEW' ? 'badge-error text-white' : 'badge-primary text-primary-content'"
+                    >
+                      {{ item.badge }}
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </template>
         </div>
 
-        <div class="px-3 pb-3 pt-2">
-          <div class="flex items-center gap-2 text-xs text-white/45">
-            <Icon icon="solar:volume-loud-linear" class="text-base" />
-            <span>沉浸式句子练习</span>
-          </div>
-        </div>
       </aside>
     </div>
   </div>

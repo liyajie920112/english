@@ -29,5 +29,14 @@ export interface Course {
   id: number;
   title: string;
   description?: string | null;
+  categoryId?: number | null;
   chapters?: Chapter[];
+}
+
+export interface CourseCategoryTreeNode {
+  id: number;
+  name: string;
+  order: number;
+  parentId?: number | null;
+  children: CourseCategoryTreeNode[];
 }

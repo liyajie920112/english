@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { Chapter, Course, Sentence } from './types';
+import type { Chapter, Course, CourseCategoryTreeNode, Sentence } from './types';
 
 export async function getCourses() {
   const { data } = await http.get<Course[]>('/courses');
@@ -18,5 +18,10 @@ export async function getChapterSentences(chapterId: number) {
 
 export async function getChapters(courseId: number) {
   const { data } = await http.get<Chapter[]>('/chapters', { params: { courseId } });
+  return data;
+}
+
+export async function getCourseCategoryTree() {
+  const { data } = await http.get<CourseCategoryTreeNode[]>('/course-categories/tree');
   return data;
 }

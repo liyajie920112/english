@@ -27,7 +27,11 @@ function startPractice(chapterId: number) {
 }
 
 function backToMarket() {
-  router.push({ name: 'home' });
+  if (window.history.length > 1) {
+    router.back();
+    return;
+  }
+  router.push({ name: 'plaza' });
 }
 </script>
 

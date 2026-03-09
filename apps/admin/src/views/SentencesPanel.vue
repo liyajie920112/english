@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { createSentenceSchema, updateSentenceSchema } from '@english/schemas';
+import { createSentenceSchema } from '@english/schemas';
+import { Delete, Rank } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { AxiosError } from 'axios';
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeRouteLeave } from 'vue-router';
+import { VueDraggable } from 'vue-draggable-plus';
 import { aiApi, chapterApi, sentenceApi } from '../api/content';
 import type { Chapter, Sentence, SentenceWordMeta } from '../api/types';
 import VForm from '../components/form/VForm.vue';
@@ -18,35 +21,102 @@ interface FormExpose {
   values: Record<string, unknown>;
 }
 
+type WorkspaceStatus = 'saved' | 'draft' | 'ai_failed' | 'generating' | 'saving';
+
+interface WorkspaceSentence {
+  key: string;
+  id?: number;
+  persisted: boolean;
+  englishText: string;
+  chineseText: string;
+  audioUrl: string;
+  wordMetaJson: string;
+  order: number;
+  chapterId: number | undefined;
+  status: WorkspaceStatus;
+}
+
+interface EditorValues {
+  englishText: string;
+  chineseText: string;
+  audioUrl: string;
+  wordMetaJson: string;
+  order: number;
+  chapterId: number | undefined;
+}
+
 const loading = ref(false);
 const chapters = ref<Chapter[]>([]);
-const sentences = ref<Sentence[]>([]);
+const savedSentences = ref<WorkspaceSentence[]>([]);
+const draftSentences = ref<WorkspaceSentence[]>([]);
 const selectedChapterId = ref<number | undefined>();
-const createDialogVisible = ref(false);
-const editDialogVisible = ref(false);
-const editingId = ref<number | null>(null);
-const createFormRef = ref<FormExpose | null>(null);
-const editFormRef = ref<FormExpose | null>(null);
-const generatingCreate = ref(false);
-const generatingEdit = ref(false);
-const editInitialValues = ref({
+const chapterSelection = ref<number | undefined>();
+const activeKey = ref<string | null>(null);
+const editorFormRef = ref<FormExpose | null>(null);
+const batchDialogVisible = ref(false);
+const batchInput = ref('');
+const batchGenerating = ref(false);
+const currentGenerating = ref(false);
+const savingCurrent = ref(false);
+const savingAll = ref(false);
+const reordering = ref(false);
+const editorInitialValues = ref<EditorValues>({
   englishText: '',
   chineseText: '',
   audioUrl: '',
   wordMetaJson: '',
   order: 1,
-  chapterId: undefined as number | undefined,
+  chapterId: undefined,
 });
 
 const chapterOptions = computed(() => chapters.value.map((c) => ({ label: c.title, value: c.id })));
 
+const workspaceItems = computed(() => {
+  const drafts = [...draftSentences.value].sort((a, b) => a.order - b.order);
+  const saved = [...savedSentences.value].sort((a, b) => a.order - b.order);
+  return [...drafts, ...saved];
+});
+
+const draggableItems = computed<WorkspaceSentence[]>({
+  get: () => workspaceItems.value,
+  set: (items) => {
+    if (!items.length) return;
+    syncEditorToActiveItem();
+    void applyReorderedItems(items.map((item) => ({ ...item })));
+  },
+});
+
+const activeItem = computed(() => workspaceItems.value.find((item) => item.key === activeKey.value) || null);
+const hasUnsavedDrafts = computed(() => draftSentences.value.length > 0);
+const canGenerateDrafts = computed(() => batchInput.value.trim().length > 0 && !!selectedChapterId.value);
+const draftCount = computed(() => draftSentences.value.length);
+const savedCount = computed(() => savedSentences.value.length);
+const activeChapterTitle = computed(
+  () => chapters.value.find((chapter) => chapter.id === selectedChapterId.value)?.title || '未选择章节',
+);
+
+function createEmptyEditorValues(): EditorValues {
+  return {
+    englishText: '',
+    chineseText: '',
+    audioUrl: '',
+    wordMetaJson: '',
+    order: nextSentenceOrder(),
+    chapterId: selectedChapterId.value,
+  };
+}
+
+function createDraftKey() {
+  return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 function resolveApiError(error: unknown) {
   if (error instanceof AxiosError) {
     const responseMessage = (error.response?.data as { message?: string } | undefined)?.message;
-    return responseMessage || error.message || 'AI生成失败';
+    return responseMessage || error.message || '操作失败';
   }
   if (error instanceof Error) return error.message;
-  return 'AI生成失败';
+  return '操作失败';
 }
 
 function stringifyWordMeta(wordMeta?: SentenceWordMeta[] | null) {
@@ -88,166 +158,461 @@ function parseWordMetaJson(raw: string | undefined) {
   }
 }
 
+function toWorkspaceSentence(sentence: Sentence): WorkspaceSentence {
+  return {
+    key: `saved-${sentence.id}`,
+    id: sentence.id,
+    persisted: true,
+    englishText: sentence.englishText,
+    chineseText: sentence.chineseText || '',
+    audioUrl: sentence.audioUrl || '',
+    wordMetaJson: stringifyWordMeta(sentence.wordMeta),
+    order: sentence.order,
+    chapterId: sentence.chapterId,
+    status: 'saved',
+  };
+}
+
+function getEditorValuesFromItem(item: WorkspaceSentence | null): EditorValues {
+  if (!item) return createEmptyEditorValues();
+  return {
+    englishText: item.englishText,
+    chineseText: item.chineseText,
+    audioUrl: item.audioUrl,
+    wordMetaJson: item.wordMetaJson,
+    order: item.order,
+    chapterId: item.chapterId,
+  };
+}
+
+function applyEditorValuesToItem(item: WorkspaceSentence, values: EditorValues) {
+  item.englishText = values.englishText.trim();
+  item.chineseText = values.chineseText;
+  item.audioUrl = values.audioUrl;
+  item.wordMetaJson = values.wordMetaJson;
+  item.order = values.order;
+  item.chapterId = values.chapterId;
+}
+
+function readEditorValues(): EditorValues | null {
+  if (!editorFormRef.value) return null;
+  const values = editorFormRef.value.values;
+  return {
+    englishText: String(values.englishText || ''),
+    chineseText: String(values.chineseText || ''),
+    audioUrl: String(values.audioUrl || ''),
+    wordMetaJson: String(values.wordMetaJson || ''),
+    order: Number(values.order ?? nextSentenceOrder()),
+    chapterId: values.chapterId !== undefined && values.chapterId !== null ? Number(values.chapterId) : undefined,
+  };
+}
+
+function syncEditorToActiveItem() {
+  if (!activeItem.value) return;
+  const values = readEditorValues();
+  if (!values) return;
+  applyEditorValuesToItem(activeItem.value, values);
+}
+
+function setActiveItem(key: string | null) {
+  syncEditorToActiveItem();
+  activeKey.value = key;
+  editorInitialValues.value = getEditorValuesFromItem(
+    key ? workspaceItems.value.find((item) => item.key === key) || null : null,
+  );
+}
+
+function nextSentenceOrder() {
+  const allOrders = workspaceItems.value.map((item) => item.order);
+  return allOrders.length ? Math.max(...allOrders) + 1 : 1;
+}
+
+function isActive(item: WorkspaceSentence) {
+  return activeKey.value === item.key;
+}
+
+function hasDirtyDraftsPromptMessage() {
+  return '当前有未保存草稿，切换后将丢失这些内容，是否继续？';
+}
+
+function openBatchDialog() {
+  if (!selectedChapterId.value) {
+    ElMessage.warning('请先选择章节');
+    return;
+  }
+  batchDialogVisible.value = true;
+}
+
 async function loadChapters() {
-  try {
-    chapters.value = await chapterApi.list();
-    if (!selectedChapterId.value && chapters.value.length) {
-      selectedChapterId.value = chapters.value[0].id;
-    }
-  } catch (error) {
-    ElMessage.error(resolveApiError(error));
-    chapters.value = [];
+  chapters.value = await chapterApi.list();
+  if (!selectedChapterId.value && chapters.value.length) {
+    selectedChapterId.value = chapters.value[0].id;
+    chapterSelection.value = chapters.value[0].id;
+  }
+  if (!chapterSelection.value && selectedChapterId.value) {
+    chapterSelection.value = selectedChapterId.value;
   }
 }
 
-async function loadSentences() {
+async function loadSentences(preferredActiveKey?: string | null) {
   loading.value = true;
   try {
-    sentences.value = await sentenceApi.list(selectedChapterId.value);
+    const list = await sentenceApi.list(selectedChapterId.value);
+    savedSentences.value = list.map(toWorkspaceSentence);
+
+    const fallbackKey =
+      preferredActiveKey && workspaceItems.value.some((item) => item.key === preferredActiveKey)
+        ? preferredActiveKey
+        : workspaceItems.value[0]?.key || null;
+
+    activeKey.value = fallbackKey;
+    editorInitialValues.value = getEditorValuesFromItem(
+      fallbackKey ? workspaceItems.value.find((item) => item.key === fallbackKey) || null : null,
+    );
   } catch (error) {
     ElMessage.error(resolveApiError(error));
-    sentences.value = [];
+    savedSentences.value = [];
   } finally {
     loading.value = false;
   }
 }
 
-function openCreate() {
-  createFormRef.value?.reset({
-    englishText: '',
+async function handleChapterChange(value: number) {
+  if (value === selectedChapterId.value) return;
+
+  if (hasUnsavedDrafts.value) {
+    try {
+      await ElMessageBox.confirm(hasDirtyDraftsPromptMessage(), '切换章节', {
+        type: 'warning',
+        confirmButtonText: '放弃草稿并切换',
+        cancelButtonText: '继续当前编辑',
+      });
+    } catch {
+      chapterSelection.value = selectedChapterId.value;
+      return;
+    }
+  }
+
+  draftSentences.value = [];
+  batchInput.value = '';
+  selectedChapterId.value = value;
+  chapterSelection.value = value;
+  activeKey.value = null;
+  editorInitialValues.value = createEmptyEditorValues();
+  await loadSentences();
+}
+
+function buildDraftsFromBatch(lines: string[]) {
+  const startOrder = nextSentenceOrder();
+  return lines.map((line, index) => ({
+    key: createDraftKey(),
+    persisted: false,
+    englishText: line,
     chineseText: '',
     audioUrl: '',
     wordMetaJson: '',
-    order: 1,
+    order: startOrder + index,
     chapterId: selectedChapterId.value,
+    status: 'draft' as WorkspaceStatus,
+  }));
+}
+
+async function generateDraftsFromBatch() {
+  if (!selectedChapterId.value) {
+    ElMessage.warning('请先选择章节');
+    return;
+  }
+
+  const lines = batchInput.value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (!lines.length) {
+    ElMessage.warning('请先输入英文句子，每行一条');
+    return;
+  }
+
+  const drafts = buildDraftsFromBatch(lines);
+  draftSentences.value = [...drafts, ...draftSentences.value];
+  batchInput.value = '';
+  batchDialogVisible.value = false;
+  setActiveItem(drafts[0].key);
+  ElMessage.success(`已生成 ${drafts.length} 条草稿，可在左侧继续编辑或手动批量AI补全`);
+}
+
+async function runAiForItem(item: WorkspaceSentence, notify = true) {
+  if (!item.englishText.trim()) return;
+  item.status = 'generating';
+  try {
+    const result = await aiApi.generateWordMeta(item.englishText.trim());
+    item.chineseText = result.chineseText || '';
+    item.wordMetaJson = JSON.stringify(result.wordMeta || [], null, 2);
+    item.status = item.persisted ? 'saved' : 'draft';
+
+    if (isActive(item) && editorFormRef.value) {
+      editorFormRef.value.setFieldValue('chineseText', item.chineseText);
+      editorFormRef.value.setFieldValue('wordMetaJson', item.wordMetaJson);
+    }
+
+    if (notify) {
+      ElMessage.success('AI生成完成，请确认后保存');
+    }
+  } catch (error) {
+    item.status = item.persisted ? 'saved' : 'ai_failed';
+    if (notify) {
+      ElMessage.error(resolveApiError(error));
+    }
+  }
+}
+
+async function generateAiForCurrent() {
+  if (!activeItem.value || currentGenerating.value) return;
+  syncEditorToActiveItem();
+  if (!activeItem.value.englishText.trim()) {
+    ElMessage.warning('请先输入英文句子');
+    return;
+  }
+  currentGenerating.value = true;
+  try {
+    await runAiForItem(activeItem.value, true);
+  } finally {
+    currentGenerating.value = false;
+  }
+}
+
+async function generateAiForDrafts(keys?: string[]) {
+  if (batchGenerating.value) return;
+  const targets = draftSentences.value.filter((item) => (keys ? keys.includes(item.key) : true));
+  if (!targets.length) {
+    ElMessage.info('当前没有可生成的草稿');
+    return;
+  }
+
+  batchGenerating.value = true;
+  let successCount = 0;
+  let failedCount = 0;
+
+  for (const item of targets) {
+    try {
+      await runAiForItem(item, false);
+      if (item.status === 'draft') successCount += 1;
+      if (item.status === 'ai_failed') failedCount += 1;
+    } catch {
+      failedCount += 1;
+    }
+  }
+
+  batchGenerating.value = false;
+  if (failedCount > 0) {
+    ElMessage.warning(`批量AI完成，成功 ${successCount} 条，失败 ${failedCount} 条`);
+    return;
+  }
+  ElMessage.success(`批量AI生成完成，共 ${successCount} 条`);
+}
+
+function persistWorkspaceOrder(items: WorkspaceSentence[]) {
+  draftSentences.value = items
+    .filter((item) => !item.persisted)
+    .map((item) => ({ ...item }));
+  savedSentences.value = items
+    .filter((item) => item.persisted)
+    .map((item) => ({ ...item }));
+}
+
+async function applyReorderedItems(nextItems: WorkspaceSentence[]) {
+  const previousSaved = new Map(savedSentences.value.map((item) => [item.key, item.order]));
+  nextItems.forEach((item, index) => {
+    item.order = index + 1;
   });
-  createDialogVisible.value = true;
-}
+  persistWorkspaceOrder(nextItems);
 
-async function generateForCreate() {
-  if (!createFormRef.value || generatingCreate.value) return;
-  const englishText = String(createFormRef.value.values.englishText || '').trim();
-  if (!englishText) {
-    ElMessage.warning('请先输入英文句子');
-    return;
-  }
-  generatingCreate.value = true;
+  const changedSaved = nextItems.filter(
+    (item) => item.persisted && item.id && previousSaved.get(item.key) !== item.order,
+  );
+
+  if (!changedSaved.length) return;
+
+  reordering.value = true;
   try {
-    const result = await aiApi.generateWordMeta(englishText);
-    createFormRef.value.setFieldValue('chineseText', result.chineseText || '');
-    createFormRef.value.setFieldValue('wordMetaJson', JSON.stringify(result.wordMeta || [], null, 2));
-    ElMessage.success('AI生成完成，请确认后保存');
+    await Promise.all(
+      changedSaved.map((item) =>
+        sentenceApi.update(item.id as number, {
+          order: item.order,
+        }),
+      ),
+    );
+    ElMessage.success('句子排序已更新');
   } catch (error) {
-    ElMessage.error(resolveApiError(error));
+    ElMessage.error(`排序保存失败：${resolveApiError(error)}`);
+    await loadSentences(activeKey.value);
   } finally {
-    generatingCreate.value = false;
+    reordering.value = false;
   }
 }
 
-async function submitCreate() {
-  if (!createFormRef.value) return;
-  try {
-    const values = await createFormRef.value.submit<{
-      englishText: string;
-      chineseText?: string;
-      audioUrl?: string;
-      wordMetaJson?: string;
-      order?: number;
-      chapterId: number;
-    }>();
-    const wordMeta = parseWordMetaJson(values.wordMetaJson);
-    if (wordMeta === null) return;
-    await sentenceApi.create({
-      englishText: values.englishText,
-      chineseText: values.chineseText,
-      audioUrl: values.audioUrl,
-      wordMeta,
-      order: values.order,
-      chapterId: values.chapterId,
-    });
-    ElMessage.success('句子创建成功');
-    createDialogVisible.value = false;
-    await loadSentences();
-  } catch (error) {
-    if (error instanceof Error && error.message === 'FORM_INVALID') return;
-    throw error;
-  }
-}
+function validateDraftPayload(item: WorkspaceSentence) {
+  const wordMeta = parseWordMetaJson(item.wordMetaJson);
+  if (wordMeta === null) return null;
 
-async function openEdit(row: Sentence) {
-  editingId.value = row.id;
-  editInitialValues.value = {
-    englishText: row.englishText,
-    chineseText: row.chineseText || '',
-    audioUrl: row.audioUrl || '',
-    wordMetaJson: stringifyWordMeta(row.wordMeta),
-    order: row.order,
-    chapterId: row.chapterId,
+  const payload = {
+    englishText: item.englishText.trim(),
+    chineseText: item.chineseText || undefined,
+    audioUrl: item.audioUrl || undefined,
+    wordMeta,
+    order: item.order,
+    chapterId: item.chapterId,
   };
-  editDialogVisible.value = true;
-  await nextTick();
-  editFormRef.value?.reset(editInitialValues.value);
-  editFormRef.value?.setValues(editInitialValues.value);
+
+  const parsed = createSentenceSchema.safeParse(payload);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    ElMessage.error(issue?.message || '句子数据不完整，无法保存');
+    return null;
+  }
+
+  return payload;
 }
 
-async function generateForEdit() {
-  if (!editFormRef.value || generatingEdit.value) return;
-  const englishText = String(editFormRef.value.values.englishText || '').trim();
-  if (!englishText) {
-    ElMessage.warning('请先输入英文句子');
-    return;
-  }
-  generatingEdit.value = true;
+async function saveCurrent() {
+  if (!editorFormRef.value || !activeItem.value || savingCurrent.value) return;
+  savingCurrent.value = true;
   try {
-    const result = await aiApi.generateWordMeta(englishText);
-    editFormRef.value.setFieldValue('chineseText', result.chineseText || '');
-    editFormRef.value.setFieldValue('wordMetaJson', JSON.stringify(result.wordMeta || [], null, 2));
-    ElMessage.success('AI生成完成，请确认后保存');
-  } catch (error) {
-    ElMessage.error(resolveApiError(error));
-  } finally {
-    generatingEdit.value = false;
-  }
-}
+    const values = await editorFormRef.value.submit<EditorValues>();
+    applyEditorValuesToItem(activeItem.value, values);
 
-async function submitEdit() {
-  if (!editFormRef.value || !editingId.value) return;
-  try {
-    const values = await editFormRef.value.submit<{
-      englishText?: string;
-      chineseText?: string;
-      audioUrl?: string;
-      wordMetaJson?: string;
-      order?: number;
-      chapterId?: number;
-    }>();
-    const wordMeta = parseWordMetaJson(values.wordMetaJson);
-    if (wordMeta === null) return;
-    await sentenceApi.update(editingId.value, {
-      englishText: values.englishText,
-      chineseText: values.chineseText,
-      audioUrl: values.audioUrl,
-      wordMeta,
-      order: values.order,
-      chapterId: values.chapterId,
-    });
-    ElMessage.success('句子更新成功');
-    editDialogVisible.value = false;
-    await loadSentences();
+    const payload = validateDraftPayload(activeItem.value);
+    if (!payload) return;
+
+    if (activeItem.value.persisted && activeItem.value.id) {
+      activeItem.value.status = 'saving';
+      await sentenceApi.update(activeItem.value.id, payload);
+      activeItem.value.status = 'saved';
+      ElMessage.success('句子更新成功');
+      await loadSentences(activeItem.value.key);
+      return;
+    }
+
+    activeItem.value.status = 'saving';
+    const created = (await sentenceApi.create(payload)) as Sentence;
+    draftSentences.value = draftSentences.value.filter((item) => item.key !== activeItem.value?.key);
+    ElMessage.success('句子创建成功');
+    await loadSentences(`saved-${created.id}`);
   } catch (error) {
     if (error instanceof Error && error.message === 'FORM_INVALID') return;
-    throw error;
+    ElMessage.error(resolveApiError(error));
+  } finally {
+    savingCurrent.value = false;
   }
 }
 
-async function removeSentence(row: Sentence) {
+async function saveAllDrafts() {
+  if (savingAll.value) return;
+  syncEditorToActiveItem();
+
+  const drafts = [...draftSentences.value];
+  if (!drafts.length) {
+    ElMessage.info('当前没有未保存草稿');
+    return;
+  }
+
+  savingAll.value = true;
+  let successCount = 0;
+  const failedKeys = new Set<string>();
+
+  for (const item of drafts) {
+    const payload = validateDraftPayload(item);
+    if (!payload) {
+      failedKeys.add(item.key);
+      if (!activeKey.value || !failedKeys.size) setActiveItem(item.key);
+      continue;
+    }
+
+    try {
+      item.status = 'saving';
+      await sentenceApi.create(payload);
+      successCount += 1;
+    } catch (error) {
+      item.status = 'draft';
+      failedKeys.add(item.key);
+      ElMessage.error(`${item.englishText.slice(0, 24)} 保存失败：${resolveApiError(error)}`);
+    }
+  }
+
+  savingAll.value = false;
+
+  if (successCount > 0) {
+    draftSentences.value = draftSentences.value.filter((item) => failedKeys.has(item.key));
+    await loadSentences(activeKey.value);
+  }
+
+  if (failedKeys.size > 0) {
+    const failedDraft = draftSentences.value.find((item) => failedKeys.has(item.key));
+    if (failedDraft) setActiveItem(failedDraft.key);
+    ElMessage.warning(`批量保存完成，成功 ${successCount} 条，失败 ${failedKeys.size} 条`);
+    return;
+  }
+
+  ElMessage.success(`已保存 ${successCount} 条句子`);
+}
+
+async function removeCurrent() {
+  if (!activeItem.value) return;
+
+  if (!activeItem.value.persisted) {
+    draftSentences.value = draftSentences.value.filter((item) => item.key !== activeItem.value?.key);
+    const nextKey = workspaceItems.value[0]?.key || null;
+    setActiveItem(nextKey);
+    ElMessage.success('草稿已移除');
+    return;
+  }
+
+  if (!activeItem.value.id) return;
   await ElMessageBox.confirm('确认删除该句子吗？', '删除确认', { type: 'warning' });
-  await sentenceApi.remove(row.id);
+  await sentenceApi.remove(activeItem.value.id);
   ElMessage.success('句子删除成功');
   await loadSentences();
 }
 
+async function quickRemove(item: WorkspaceSentence) {
+  if (!item.persisted) {
+    draftSentences.value = draftSentences.value.filter((draft) => draft.key !== item.key);
+    if (activeKey.value === item.key) {
+      setActiveItem(workspaceItems.value[0]?.key || null);
+    }
+    ElMessage.success('草稿已移除');
+    return;
+  }
+
+  if (!item.id) return;
+  await ElMessageBox.confirm('确认删除该句子吗？', '删除确认', { type: 'warning' });
+  await sentenceApi.remove(item.id);
+  ElMessage.success('句子删除成功');
+  await loadSentences(activeKey.value === item.key ? null : activeKey.value);
+}
+
+function handleBeforeUnload(event: BeforeUnloadEvent) {
+  if (!hasUnsavedDrafts.value) return;
+  event.preventDefault();
+  event.returnValue = '';
+}
+
+onBeforeRouteLeave(async () => {
+  if (!hasUnsavedDrafts.value) return true;
+  try {
+    await ElMessageBox.confirm(hasDirtyDraftsPromptMessage(), '离开页面', {
+      type: 'warning',
+      confirmButtonText: '放弃草稿并离开',
+      cancelButtonText: '继续编辑',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+});
+
 onMounted(async () => {
+  window.addEventListener('beforeunload', handleBeforeUnload);
   try {
     await loadChapters();
     await loadSentences();
@@ -255,112 +620,440 @@ onMounted(async () => {
     ElMessage.error(resolveApiError(error));
   }
 });
+
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload);
+});
 </script>
 
 <template>
-  <section class="table-page">
+  <section class="table-page sentence-workspace-page">
     <header class="table-header">
-      <div>
-        <h2>句子管理</h2>
-        <p>维护章节下的句子、翻译与音频链接</p>
-      </div>
       <div class="table-actions">
-        <el-select v-model="selectedChapterId" placeholder="按章节筛选" style="width: 240px" @change="loadSentences">
+        <el-select
+          v-model="chapterSelection"
+          placeholder="按章节筛选"
+          style="width: 260px"
+          @change="handleChapterChange"
+        >
           <el-option v-for="chapter in chapters" :key="chapter.id" :value="chapter.id" :label="chapter.title" />
         </el-select>
-        <el-button type="primary" @click="openCreate">新增句子</el-button>
+        <el-button type="primary" @click="openBatchDialog">批量录入</el-button>
       </div>
     </header>
 
-    <el-table :data="sentences" v-loading="loading" border class="admin-table">
-      <el-table-column type="index" label="序号" width="80" fixed="left" />
-      <el-table-column prop="englishText" label="英文句子" min-width="300" />
-      <el-table-column prop="chineseText" label="中文释义" min-width="220" />
-      <el-table-column label="逐词信息" width="110">
-        <template #default="{ row }">
-          {{ row.wordMeta?.length || 0 }} 项
-        </template>
-      </el-table-column>
-      <el-table-column prop="audioUrl" label="音频链接" min-width="220" show-overflow-tooltip />
-      <el-table-column prop="order" label="排序" width="110" />
-      <el-table-column label="章节" min-width="180">
-        <template #default="{ row }">
-          {{ chapters.find((item) => item.id === row.chapterId)?.title || '-' }}
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="220" fixed="right">
-        <template #default="{ row }">
-          <el-button size="small" type="primary" plain @click="openEdit(row)">编辑</el-button>
-          <el-button size="small" type="danger" plain @click="removeSentence(row)">删除</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <div class="sentence-workspace">
+      <aside class="sentence-list-panel">
+        <div class="panel-heading">
+          <div>
+            <h3>{{ activeChapterTitle }}</h3>
+            <p>已保存 {{ savedCount }} 条，草稿 {{ draftCount }} 条</p>
+          </div>
+          <el-button
+            type="primary"
+            plain
+            :disabled="!draftCount || batchGenerating"
+            :loading="batchGenerating"
+            @click="generateAiForDrafts()"
+          >
+            批量AI补全
+          </el-button>
+        </div>
 
-    <el-dialog v-model="createDialogVisible" title="新增句子" width="700px" :close-on-click-modal="false" :close-on-press-escape="false">
-      <VForm
-        ref="createFormRef"
-        :schema="createSentenceSchema"
-        :initial-values="{ englishText: '', chineseText: '', audioUrl: '', wordMetaJson: '', order: 1, chapterId: selectedChapterId }"
-      >
-        <VInput name="englishText" label="英文句子" type="textarea" placeholder="请输入英文句子" :rows="3" required />
-        <div class="ai-actions">
-          <el-button :loading="generatingCreate" @click="generateForCreate">AI生成中文/词性/音标/释义</el-button>
+        <div v-if="loading" class="panel-state">
+          <el-skeleton animated :rows="8" />
         </div>
-        <VInput name="chineseText" label="中文释义" placeholder="请输入中文释义" />
-        <VInput name="audioUrl" label="音频链接" placeholder="https://..." />
-        <VInput
-          name="wordMetaJson"
-          label="逐词信息(JSON)"
-          type="textarea"
-          :rows="6"
-          placeholder='示例: [{"word":"Nice","usPhonetic":"naɪs","ukPhonetic":"naɪs","pos":"形容词","meaning":"好的"}]'
+        <el-empty
+          v-else-if="!workspaceItems.length"
+          description="当前章节还没有句子，先在右侧批量输入"
+          class="panel-empty"
         />
-        <div class="inline-fields">
-          <VNumber name="order" label="排序" :min="0" />
-          <VSelect name="chapterId" label="所属章节" :options="chapterOptions" placeholder="请选择章节" required />
-        </div>
-      </VForm>
-      <template #footer>
-        <el-button @click="createDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitCreate">保存</el-button>
-      </template>
-    </el-dialog>
+        <VueDraggable
+          v-else
+          v-model="draggableItems"
+          class="sentence-list"
+          item-key="key"
+          handle=".drag-handle"
+          ghost-class="sentence-list-item--ghost"
+          chosen-class="sentence-list-item--chosen"
+          drag-class="sentence-list-item--drag"
+          :animation="180"
+          :disabled="reordering"
+        >
+          <button
+            v-for="item in workspaceItems"
+            :key="item.key"
+            type="button"
+            class="sentence-list-item"
+            :class="{
+              active: isActive(item),
+              draft: !item.persisted,
+              failed: item.status === 'ai_failed',
+            }"
+            @click="setActiveItem(item.key)"
+          >
+            <div class="sentence-list-item__top">
+              <div class="sentence-list-item__meta">
+                <button type="button" class="drag-handle" @click.stop>
+                  <el-icon><Rank /></el-icon>
+                </button>
+                <span class="sentence-order">#{{ item.order }}</span>
+              </div>
+              <button type="button" class="quick-remove" @click.stop="quickRemove(item)">
+                <el-icon><Delete /></el-icon>
+              </button>
+            </div>
+            <div class="sentence-list-item__top sentence-list-item__top--content">
+              <span class="sentence-status" :class="item.status">
+                {{
+                  item.status === 'saved'
+                    ? '已保存'
+                    : item.status === 'ai_failed'
+                      ? 'AI失败'
+                      : item.status === 'generating'
+                        ? 'AI处理中'
+                        : item.status === 'saving'
+                          ? '保存中'
+                          : '未保存'
+                }}
+              </span>
+            </div>
+            <p class="sentence-list-item__title">
+              {{ item.englishText || '未填写英文句子' }}
+            </p>
+          </button>
+        </VueDraggable>
+      </aside>
 
-    <el-dialog v-model="editDialogVisible" title="编辑句子" width="700px" :close-on-click-modal="false" :close-on-press-escape="false" destroy-on-close>
-      <VForm
-        :key="String(editingId ?? 'new')"
-        ref="editFormRef"
-        :schema="updateSentenceSchema"
-        :initial-values="editInitialValues"
-      >
-        <VInput name="englishText" label="英文句子" type="textarea" placeholder="请输入英文句子" :rows="3" required />
-        <div class="ai-actions">
-          <el-button :loading="generatingEdit" @click="generateForEdit">AI生成中文/词性/音标/释义</el-button>
-        </div>
-        <VInput name="chineseText" label="中文释义" placeholder="请输入中文释义" />
-        <VInput name="audioUrl" label="音频链接" placeholder="https://..." />
-        <VInput
-          name="wordMetaJson"
-          label="逐词信息(JSON)"
-          type="textarea"
-          :rows="6"
-          placeholder='示例: [{"word":"Nice","usPhonetic":"naɪs","ukPhonetic":"naɪs","pos":"形容词","meaning":"好的"}]'
-        />
-        <div class="inline-fields">
-          <VNumber name="order" label="排序" :min="0" />
-          <VSelect name="chapterId" label="所属章节" :options="chapterOptions" placeholder="请选择章节" required />
-        </div>
-      </VForm>
+      <div class="sentence-editor-panel">
+        <section class="editor-card editor-card--form">
+          <div class="editor-card__header">
+            <div>
+              <h3>句子详情</h3>
+              <p v-if="activeItem">
+                {{ activeItem.persisted ? '正在编辑已保存句子' : '正在编辑未保存草稿' }}
+              </p>
+              <p v-else>先从左侧选择一句，或在上方生成草稿。</p>
+            </div>
+            <div class="editor-actions">
+              <el-button :disabled="!activeItem || currentGenerating" :loading="currentGenerating" @click="generateAiForCurrent">
+                AI生成当前句子
+              </el-button>
+              <el-button :disabled="!activeItem" @click="removeCurrent">
+                {{ activeItem?.persisted ? '删除句子' : '移除草稿' }}
+              </el-button>
+            </div>
+          </div>
+
+          <el-empty v-if="!activeItem" description="请选择一句句子开始编辑" />
+
+          <template v-else>
+            <VForm
+              :key="activeItem.key"
+              ref="editorFormRef"
+              :schema="createSentenceSchema"
+              :initial-values="editorInitialValues"
+            >
+              <VInput name="englishText" label="英文句子" type="textarea" placeholder="请输入英文句子" :rows="3" required />
+              <VInput name="chineseText" label="中文释义" placeholder="请输入中文释义" />
+              <VInput name="audioUrl" label="音频链接" placeholder="https://..." />
+              <VInput
+                name="wordMetaJson"
+                label="逐词信息(JSON)"
+                type="textarea"
+                :rows="8"
+                placeholder='示例: [{"word":"Nice","usPhonetic":"naɪs","ukPhonetic":"naɪs","pos":"形容词","meaning":"好的"}]'
+              />
+              <div class="inline-fields">
+                <VNumber name="order" label="排序" :min="0" />
+                <VSelect name="chapterId" label="所属章节" :options="chapterOptions" placeholder="请选择章节" required />
+              </div>
+            </VForm>
+
+            <div class="editor-footer">
+              <el-button type="primary" :loading="savingCurrent" @click="saveCurrent">保存当前句子</el-button>
+              <el-button
+                type="success"
+                plain
+                :disabled="!draftCount"
+                :loading="savingAll"
+                @click="saveAllDrafts"
+              >
+                全部保存未保存草稿
+              </el-button>
+            </div>
+          </template>
+        </section>
+      </div>
+    </div>
+
+    <el-dialog
+      v-model="batchDialogVisible"
+      title="批量录入句子"
+      width="680px"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+    >
+      <el-input
+        v-model="batchInput"
+        type="textarea"
+        :rows="12"
+        resize="vertical"
+        placeholder="每行一条英文句子，例如：&#10;Hello, how are you?&#10;Nice to meet you.&#10;What is your name?"
+      />
       <template #footer>
-        <el-button @click="editDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitEdit">更新</el-button>
+        <el-button @click="batchDialogVisible = false">取消</el-button>
+        <el-button type="primary" :disabled="!canGenerateDrafts" @click="generateDraftsFromBatch">
+          保存
+        </el-button>
       </template>
     </el-dialog>
   </section>
 </template>
 
 <style scoped>
-.ai-actions {
-  margin-bottom: 10px;
+.sentence-workspace-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 100%;
+}
+
+.sentence-workspace {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 20px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sentence-list-panel,
+.editor-card {
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 18px;
+  background: var(--el-bg-color);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
+}
+
+.sentence-list-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.panel-heading,
+.editor-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 20px 16px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.panel-heading h3,
+.editor-card__header h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.panel-heading p,
+.editor-card__header p {
+  margin: 6px 0 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.panel-state,
+.panel-empty {
+  padding: 18px;
+}
+
+.sentence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.sentence-list-item {
+  width: 100%;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 14px;
+  background: var(--el-fill-color-blank);
+  padding: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+}
+
+.sentence-list-item:hover {
+  border-color: var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+}
+
+.sentence-list-item.active {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+
+.sentence-list-item.failed {
+  border-color: var(--el-color-danger-light-5);
+}
+
+.sentence-list-item__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sentence-list-item__top--content {
+  margin-bottom: 0;
+}
+
+.sentence-list-item__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sentence-order {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.sentence-status {
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.sentence-status.saved {
+  color: var(--el-color-success);
+  background: var(--el-color-success-light-9);
+}
+
+.sentence-status.draft {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+
+.sentence-status.ai_failed {
+  color: var(--el-color-danger);
+  background: var(--el-color-danger-light-9);
+}
+
+.sentence-status.generating,
+.sentence-status.saving {
+  color: var(--el-color-warning);
+  background: var(--el-color-warning-light-9);
+}
+
+.sentence-list-item__title {
+  margin: 0;
+  line-height: 1.5;
+  color: var(--el-text-color-primary);
+  word-break: break-word;
+}
+
+.drag-handle,
+.quick-remove {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.drag-handle {
+  cursor: grab;
+}
+
+.drag-handle:hover,
+.quick-remove:hover {
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-primary);
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.quick-remove {
+  cursor: pointer;
+}
+
+.quick-remove:hover {
+  color: var(--el-color-danger);
+}
+
+.sentence-list-item--ghost {
+  opacity: 0.35;
+}
+
+.sentence-list-item--chosen {
+  border-color: var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+}
+
+.sentence-list-item--drag {
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
+  transform: rotate(1deg);
+}
+
+.sentence-editor-panel {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.editor-card {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  padding: 0 20px 20px;
+}
+
+.editor-card :deep(.el-textarea__inner) {
+  font-family: inherit;
+}
+
+.editor-card--form {
+  flex: 1;
+  overflow: auto;
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.editor-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+@media (max-width: 1200px) {
+  .sentence-workspace {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

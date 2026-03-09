@@ -11,6 +11,7 @@ import { useRoute } from 'vue-router';
 
 const route = useRoute();
 const title = computed(() => (route.meta.title as string) || '管理后台');
+const breadcrumbs = computed(() => ['管理后台', title.value]);
 const logoSrc = '/logo/xiaoniao-logo.png';
 
 function onLogoError(event: Event) {
@@ -72,8 +73,11 @@ function onLogoError(event: Event) {
 
     <section class="content-wrap">
       <header class="topbar">
-        <h1>{{ title }}</h1>
-        <p>小鸟英语句子练习平台管理中心</p>
+        <el-breadcrumb separator="/">
+          <el-breadcrumb-item v-for="item in breadcrumbs" :key="item">
+            {{ item }}
+          </el-breadcrumb-item>
+        </el-breadcrumb>
       </header>
       <main class="content-panel">
         <router-view />

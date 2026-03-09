@@ -117,10 +117,6 @@ onMounted(load);
 <template>
   <section class="table-page">
     <header class="table-header">
-      <div>
-        <h2>课程分类管理</h2>
-        <p>支持树结构分类：学段 -> 年级 -> 版本</p>
-      </div>
       <el-button type="primary" @click="openCreate(null)">新增一级分类</el-button>
     </header>
 

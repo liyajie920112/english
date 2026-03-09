@@ -1,7 +1,8 @@
 # English Sentence Practice
 
 Monorepo:
-- `apps/api`: NestJS + Prisma + PostgreSQL API
+- `apps/api-elysia`: ElysiaJS + Prisma + PostgreSQL API
+- `apps/api`: legacy NestJS API (optional, can be removed after migration)
 - `apps/web`: Vue3 practice site
 - `apps/admin`: Vue3 + Element Plus admin panel
 - `packages/schemas`: shared Zod schemas (frontend/backend/admin reuse)
@@ -17,15 +18,15 @@ pnpm install
 2. Configure database
 
 ```bash
-cp apps/api/.env.example apps/api/.env
+cp apps/api-elysia/.env.example apps/api-elysia/.env
 # edit DATABASE_URL
 ```
 
 3. Generate Prisma client and migrate
 
 ```bash
-pnpm --filter api prisma:generate
-pnpm --filter api prisma:migrate
+pnpm --filter api-elysia prisma:generate
+pnpm --filter api-elysia prisma:migrate
 ```
 
 4. Start all apps

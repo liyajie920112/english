@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { Chapter, Course, CourseCategoryTreeNode, Sentence } from './types';
+import type { Chapter, ChapterProgress, Course, CourseCategoryTreeNode, Sentence } from './types';
 
 export async function getCourses() {
   const { data } = await http.get<Course[]>('/courses');
@@ -23,5 +23,37 @@ export async function getChapters(courseId: number) {
 
 export async function getCourseCategoryTree() {
   const { data } = await http.get<CourseCategoryTreeNode[]>('/course-categories/tree');
+  return data;
+}
+
+export async function getLearnedCourses() {
+  const { data } = await http.get<Course[]>('/me/learned-courses');
+  return data;
+}
+
+export async function addLearnedCourse(courseId: number) {
+  const { data } = await http.post('/me/learned-courses', { courseId });
+  return data;
+}
+
+export async function removeLearnedCourse(courseId: number) {
+  const { data } = await http.delete(`/me/learned-courses/${courseId}`);
+  return data;
+}
+
+export async function getMyChapterProgress(courseId?: number) {
+  const { data } = await http.get<ChapterProgress[]>('/me/chapter-progress', {
+    params: courseId ? { courseId } : undefined,
+  });
+  return data;
+}
+
+export async function reportChapterCompletion(chapterId: number, durationSeconds: number) {
+  const { data } = await http.post('/me/chapter-progress/complete', { chapterId, durationSeconds });
+  return data;
+}
+
+export async function touchChapterProgress(chapterId: number, durationSeconds: number, currentSentenceIndex?: number) {
+  const { data } = await http.post('/me/chapter-progress/touch', { chapterId, durationSeconds, currentSentenceIndex });
   return data;
 }

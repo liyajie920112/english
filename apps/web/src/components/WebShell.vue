@@ -2,21 +2,24 @@
 import { Icon } from '@iconify/vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { useAuth } from '../composables/useAuth';
 import { useTheme, type ThemeMode } from '../composables/useTheme';
 
 const props = withDefaults(
   defineProps<{
     activeMenu?: string;
+    contentClass?: string;
   }>(),
   {
     activeMenu: 'mine',
+    contentClass: 'flex-1 overflow-x-hidden p-3 md:p-4 xl:p-5',
   },
 );
 
 const router = useRouter();
 const { themeMode, setThemeMode } = useTheme();
+const { currentUser, logoutUser } = useAuth();
 const logoSrc = '/logo/xiaoniao-logo.png';
-const userAvatar = 'https://i.pravatar.cc/100?img=32';
 const profileMenuOpen = ref(false);
 const desktopMenuRef = ref<HTMLElement | null>(null);
 const desktopTriggerRef = ref<HTMLElement | null>(null);
@@ -24,7 +27,7 @@ const mobileMenuRef = ref<HTMLElement | null>(null);
 const mobileTriggerRef = ref<HTMLElement | null>(null);
 
 const profileActions = [
-  { label: '个人主页', icon: 'solar:user-circle-linear' },
+  { label: '个人主页', icon: 'solar:user-circle-linear', route: '/home' },
   { label: '设置', icon: 'solar:settings-linear', route: '/settings' },
   { label: '升级会员', icon: 'solar:crown-minimalistic-linear' },
   { label: '邀请有礼', icon: 'solar:user-plus-linear' },
@@ -39,6 +42,17 @@ const themeItems: Array<{ value: ThemeMode; icon: string; label: string }> = [
   { value: 'dark', icon: 'solar:moon-linear', label: '暗黑模式' },
 ];
 
+const userAvatar = computed(
+  () => currentUser.value?.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.value?.name || 'Bird')}&background=f78631&color=fff`,
+);
+
+const userDisplayName = computed(() => currentUser.value?.name || '学习者');
+const userHandle = computed(() => {
+  const email = currentUser.value?.email;
+  if (!email) return '@guest';
+  return `@${email.split('@')[0]}`;
+});
+
 function onLogoError(event: Event) {
   const img = event.target as HTMLImageElement | null;
   if (!img || img.src.endsWith('/logo/xiaoniao-logo.svg')) return;
@@ -49,8 +63,8 @@ const menuSections = computed(() => [
   {
     title: '',
     items: [
-      { key: 'home', label: '主页', icon: 'solar:home-2-linear' },
-      { key: 'mine', label: '我的课程包', route: '/', icon: 'solar:folder-with-files-linear' },
+      { key: 'home', label: '主页', route: '/home', icon: 'solar:home-2-linear' },
+      { key: 'mine', label: '我的课程包', route: '/mine', icon: 'solar:folder-with-files-linear' },
       { key: 'analysis', label: '成长分析', icon: 'solar:chart-square-linear', badge: 'NEW' },
       { key: 'market', label: '课程广场', route: '/plaza', icon: 'solar:shop-2-linear' },
       { key: 'editor', label: '编辑端', icon: 'solar:pen-new-square-linear' },
@@ -106,6 +120,12 @@ function onProfileActionClick(item: { route?: string; external?: boolean }) {
   }
 }
 
+async function handleLogout() {
+  profileMenuOpen.value = false;
+  await logoutUser();
+  router.replace('/auth');
+}
+
 function toggleProfileMenu() {
   profileMenuOpen.value = !profileMenuOpen.value;
 }
@@ -149,7 +169,7 @@ onBeforeUnmount(() => {
     <input id="shell-drawer" type="checkbox" class="drawer-toggle" />
 
     <div class="drawer-content flex min-h-screen flex-col">
-      <div class="navbar border-b border-base-300/70 bg-base-100/88 px-4 backdrop-blur lg:hidden">
+      <div class="navbar h-[60px] min-h-[60px] border-b border-base-300/70 bg-base-100/88 px-4 backdrop-blur lg:hidden">
         <div class="navbar-start">
           <label for="shell-drawer" class="btn btn-ghost btn-sm btn-circle">
             <Icon icon="solar:hamburger-menu-linear" class="text-lg" />
@@ -176,8 +196,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <header class="hidden border-b border-base-300/70 bg-base-100/88 backdrop-blur lg:block">
-        <div class="navbar min-h-0 px-6 py-4 xl:px-8">
+      <header class="hidden h-[60px] border-b border-base-300/70 bg-base-100/88 backdrop-blur lg:block">
+        <div class="navbar h-[60px] min-h-0 px-5 py-0 xl:px-6">
           <div class="navbar-start">
             <div class="breadcrumbs text-sm text-base-content/45">
               <ul>
@@ -186,14 +206,14 @@ onBeforeUnmount(() => {
               </ul>
             </div>
           </div>
-          <div class="navbar-end gap-3">
-            <button type="button" class="btn btn-ghost rounded-2xl border border-base-300 bg-base-100 px-4 text-sm font-medium">
+          <div class="navbar-end gap-2.5">
+            <button type="button" class="btn btn-ghost h-10 min-h-0 rounded-2xl border border-base-300 bg-base-100 px-4 text-sm font-medium">
               推广赚佣金
             </button>
-            <button type="button" class="btn btn-ghost rounded-2xl border border-base-300 bg-base-100 px-4 text-sm font-medium">
+            <button type="button" class="btn btn-ghost h-10 min-h-0 rounded-2xl border border-base-300 bg-base-100 px-4 text-sm font-medium">
               建议反馈
             </button>
-            <div class="flex items-center gap-3 rounded-2xl border border-base-300 bg-base-100 px-4 py-2 text-sm text-base-content/65">
+            <div class="flex h-10 items-center gap-3 rounded-2xl border border-base-300 bg-base-100 px-4 text-sm text-base-content/65">
               <span class="inline-flex items-center gap-1 font-semibold text-warning">
                 <Icon icon="solar:medal-star-linear" class="text-base" />
                 0
@@ -228,8 +248,8 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <div>
-              <h3 class="text-lg font-black tracking-tight">哆啦A梦</h3>
-              <p class="mt-0.5 text-sm font-semibold text-base-content/46">@LiYajie</p>
+              <h3 class="text-lg font-black tracking-tight">{{ userDisplayName }}</h3>
+              <p class="mt-0.5 text-sm font-semibold text-base-content/46">{{ userHandle }}</p>
             </div>
           </div>
         </div>
@@ -274,7 +294,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-200/70"
-            @click="closeProfileMenu"
+            @click="handleLogout"
           >
             <Icon icon="solar:logout-2-linear" class="text-lg text-base-content/75" />
             <span>退出登录</span>
@@ -295,8 +315,8 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <div>
-              <h3 class="text-lg font-black tracking-tight">哆啦A梦</h3>
-              <p class="mt-0.5 text-sm font-semibold text-base-content/46">@LiYajie</p>
+              <h3 class="text-lg font-black tracking-tight">{{ userDisplayName }}</h3>
+              <p class="mt-0.5 text-sm font-semibold text-base-content/46">{{ userHandle }}</p>
             </div>
           </div>
         </div>
@@ -341,7 +361,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-200/70"
-            @click="closeProfileMenu"
+            @click="handleLogout"
           >
             <Icon icon="solar:logout-2-linear" class="text-lg text-base-content/75" />
             <span>退出登录</span>
@@ -349,7 +369,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <main class="flex-1 overflow-x-hidden p-3 md:p-4 xl:p-5">
+      <main :class="props.contentClass">
         <slot />
       </main>
     </div>

@@ -23,7 +23,7 @@ const emit = defineEmits<{
 
 function formatPhonetic(value: string) {
   const text = value.trim();
-  if (!text) return '';
+  if (!text) return '\u00A0';
   if (text.startsWith('/') && text.endsWith('/')) return text;
   return `/${text}/`;
 }
@@ -53,14 +53,14 @@ function formatPhonetic(value: string) {
         :key="`${token.word}-${idx}`"
         class="answer-word-card"
       >
-        <p v-if="token.phonetic" class="answer-phonetic">{{ formatPhonetic(token.phonetic) }}</p>
+        <p class="answer-phonetic" :class="{ empty: !token.phonetic }">{{ formatPhonetic(token.phonetic) }}</p>
         <p class="answer-word-line">
           <span>{{ token.word }}</span>
           <span v-if="token.punctuation">{{ token.punctuation }}</span>
         </p>
         <span class="answer-word-underline" :style="{ backgroundColor: token.underlineColor }" />
-        <span v-if="token.pos" class="answer-pos">{{ token.pos }}</span>
-        <p v-if="token.meaning" class="answer-meaning">{{ token.meaning }}</p>
+        <span class="answer-pos" :class="{ empty: !token.pos }">{{ token.pos || '\u00A0' }}</span>
+        <p class="answer-meaning" :class="{ empty: !token.meaning }">{{ token.meaning || '\u00A0' }}</p>
       </article>
     </div>
     <div class="answer-bottom">
@@ -143,16 +143,35 @@ function formatPhonetic(value: string) {
   min-width: 72px;
   display: grid;
   justify-items: center;
+  align-content: start;
+  grid-template-rows:
+    minmax(24px, auto)
+    minmax(40px, auto)
+    4px
+    minmax(26px, auto)
+    minmax(20px, auto);
   gap: 5px;
 }
 
 .answer-showcase.preview .answer-word-card {
   min-width: 56px;
+  grid-template-rows:
+    minmax(20px, auto)
+    minmax(28px, auto)
+    3px
+    minmax(22px, auto)
+    minmax(16px, auto);
   gap: 4px;
 }
 
 .answer-showcase.inline .answer-word-card {
   min-width: 68px;
+  grid-template-rows:
+    minmax(22px, auto)
+    minmax(34px, auto)
+    4px
+    minmax(24px, auto)
+    minmax(18px, auto);
 }
 
 .answer-phonetic {
@@ -164,6 +183,11 @@ function formatPhonetic(value: string) {
   font-size: clamp(11px, 1vw, 15px);
   line-height: 1;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  min-height: calc(1em + 6px);
+}
+
+.answer-phonetic.empty {
+  opacity: 0;
 }
 
 .answer-word-line {
@@ -181,6 +205,7 @@ function formatPhonetic(value: string) {
 
 .answer-showcase.inline .answer-word-line {
   font-size: clamp(20px, 2.3vw, 32px);
+  color: var(--color-primary);
 }
 
 .answer-word-underline {
@@ -212,6 +237,11 @@ function formatPhonetic(value: string) {
   background: rgba(248, 250, 252, 0.92);
   font-size: clamp(11px, 1vw, 14px);
   font-weight: 600;
+  min-width: 3.5em;
+}
+
+.answer-pos.empty {
+  opacity: 0;
 }
 
 .answer-meaning {
@@ -219,6 +249,11 @@ function formatPhonetic(value: string) {
   color: #475569;
   font-size: clamp(12px, 1.2vw, 18px);
   font-weight: 600;
+  min-height: 1em;
+}
+
+.answer-meaning.empty {
+  opacity: 0;
 }
 
 .answer-showcase.preview .answer-meaning,
@@ -238,6 +273,16 @@ function formatPhonetic(value: string) {
 
 .answer-showcase.inline .answer-bottom {
   padding-top: 4px;
+}
+
+.answer-showcase.inline .answer-meaning {
+  color: color-mix(in srgb, var(--color-primary) 72%, var(--color-base-content));
+}
+
+.answer-showcase.inline .answer-chinese {
+  color: var(--color-primary);
+  font-size: clamp(17px, 1.4vw, 22px);
+  font-weight: 600;
 }
 
 .answer-showcase.preview .answer-replay-btn {
@@ -280,7 +325,7 @@ function formatPhonetic(value: string) {
   color: var(--accent-strong);
 }
 
-:global(:root[data-theme='dark']) .answer-showcase {
+:global(:root[data-theme-mode='dark']) .answer-showcase {
   background:
     radial-gradient(circle at 12% 10%, rgba(247, 134, 49, 0.14), transparent 28%),
     linear-gradient(180deg, rgba(24, 36, 56, 0.95) 0%, rgba(18, 31, 49, 0.96) 100%);
@@ -290,34 +335,46 @@ function formatPhonetic(value: string) {
     inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
-:global(:root[data-theme='dark']) .dialect-btn,
-:global(:root[data-theme='dark']) .answer-replay-btn,
-:global(:root[data-theme='dark']) .answer-pos,
-:global(:root[data-theme='dark']) .answer-phonetic {
+:global(:root[data-theme-mode='dark']) .dialect-btn,
+:global(:root[data-theme-mode='dark']) .answer-replay-btn,
+:global(:root[data-theme-mode='dark']) .answer-pos,
+:global(:root[data-theme-mode='dark']) .answer-phonetic {
   background: #22314a;
   border-color: rgba(155, 176, 201, 0.2);
   color: #dbe7fb;
 }
 
-:global(:root[data-theme='dark']) .dialect-btn.active {
+:global(:root[data-theme-mode='dark']) .dialect-btn.active {
   background: rgba(247, 134, 49, 0.18);
   border-color: rgba(247, 134, 49, 0.38);
   color: #fff1e5;
 }
 
-:global(:root[data-theme='dark']) .answer-word-line {
+:global(:root[data-theme-mode='dark']) .answer-word-line {
   color: #f4f8ff;
 }
 
-:global(:root[data-theme='dark']) .answer-meaning {
+:global(:root[data-theme-mode='dark']) .answer-showcase.inline .answer-word-line {
+  color: var(--color-primary);
+}
+
+:global(:root[data-theme-mode='dark']) .answer-meaning {
   color: #b7c6de;
 }
 
-:global(:root[data-theme='dark']) .answer-chinese {
+:global(:root[data-theme-mode='dark']) .answer-showcase.inline .answer-meaning {
+  color: color-mix(in srgb, var(--color-primary) 78%, white);
+}
+
+:global(:root[data-theme-mode='dark']) .answer-chinese {
   color: #96a9c0;
 }
 
-:global(:root[data-theme='dark']) .answer-word-underline {
+:global(:root[data-theme-mode='dark']) .answer-showcase.inline .answer-chinese {
+  color: var(--color-primary);
+}
+
+:global(:root[data-theme-mode='dark']) .answer-word-underline {
   box-shadow: none;
 }
 

@@ -4,9 +4,12 @@ const FIELD_LABELS: Record<string, string> = {
   id: 'ID',
   name: '名称',
   email: '邮箱',
+  password: '密码',
+  avatarUrl: '头像链接',
   title: '标题',
   description: '描述',
   courseId: '课程',
+  userId: '用户',
   chapterId: '章节',
   englishText: '英文句子',
   chineseText: '中文释义',
@@ -95,6 +98,24 @@ const optionalTrimmedString = (label: string, max: number) =>
     z.string().max(max, { message: `${label}长度不能超过${max}个字符` }).optional(),
   );
 
+const optionalAvatarUrl = z.preprocess(
+  (v) => {
+    if (typeof v !== 'string') return v;
+    const t = v.trim();
+    return t === '' ? undefined : t;
+  },
+  z
+    .string()
+    .url({ message: '头像链接格式不正确' })
+    .max(500, { message: '头像链接长度不能超过500个字符' })
+    .optional(),
+);
+
+const passwordSchema = z
+  .string({ error: '密码不能为空' })
+  .min(6, { message: '密码长度不能少于6个字符' })
+  .max(100, { message: '密码长度不能超过100个字符' });
+
 const optionalAudioUrl = z.preprocess(
   (v) => {
     if (typeof v !== 'string') return v;
@@ -146,6 +167,10 @@ export const chapterIdParamSchema = z.object({
   chapterId: positiveInt('章节ID'),
 });
 
+export const userIdParamSchema = z.object({
+  userId: positiveInt('用户ID'),
+});
+
 export const chapterListQuerySchema = z
   .object({
     courseId: z
@@ -185,6 +210,29 @@ export const createUserSchema = z.object({
 });
 
 export const updateUserSchema = createUserSchema.partial();
+
+export const registerSchema = z.object({
+  name: requiredString('用户名', 80),
+  email: z
+    .string({ error: '邮箱不能为空' })
+    .email({ message: '邮箱格式不正确' })
+    .max(255, { message: '邮箱长度不能超过255个字符' }),
+  password: passwordSchema,
+  avatarUrl: optionalAvatarUrl,
+});
+
+export const loginSchema = z.object({
+  email: z
+    .string({ error: '邮箱不能为空' })
+    .email({ message: '邮箱格式不正确' })
+    .max(255, { message: '邮箱长度不能超过255个字符' }),
+  password: passwordSchema,
+});
+
+export const updateProfileSchema = z.object({
+  name: requiredString('用户名', 80).optional(),
+  avatarUrl: optionalAvatarUrl,
+});
 
 export const createCourseSchema = z.object({
   title: requiredString('课程标题', 120),
@@ -232,14 +280,45 @@ export const createSentenceSchema = z.object({
 
 export const updateSentenceSchema = createSentenceSchema.partial();
 
+export const createLearnedCourseSchema = z.object({
+  courseId: positiveInt('课程'),
+});
+
+export const completeChapterPracticeSchema = z.object({
+  chapterId: positiveInt('章节'),
+  durationSeconds: nonNegativeInt('练习时长').optional(),
+});
+
+export const touchChapterPracticeSchema = z.object({
+  chapterId: positiveInt('章节'),
+  durationSeconds: nonNegativeInt('练习时长').optional(),
+  currentSentenceIndex: nonNegativeInt('当前句序').optional(),
+});
+
+export const chapterProgressQuerySchema = z
+  .object({
+    courseId: z
+      .union([z.string(), z.number()])
+      .optional()
+      .transform((v) => (v === undefined || v === '' ? undefined : Number(v)))
+      .refine((v) => v === undefined || (Number.isInteger(v) && v > 0), {
+        message: '课程ID必须为正整数',
+      }),
+  })
+  .strict();
+
 export type IdParam = z.infer<typeof idParamSchema>;
 export type CourseIdParam = z.infer<typeof courseIdParamSchema>;
 export type ChapterIdParam = z.infer<typeof chapterIdParamSchema>;
+export type UserIdParam = z.infer<typeof userIdParamSchema>;
 export type ChapterListQuery = z.infer<typeof chapterListQuerySchema>;
 export type SentenceListQuery = z.infer<typeof sentenceListQuerySchema>;
 export type TtsQuery = z.infer<typeof ttsQuerySchema>;
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 export type UpdateUserInput = z.infer<typeof updateUserSchema>;
+export type RegisterInput = z.infer<typeof registerSchema>;
+export type LoginInput = z.infer<typeof loginSchema>;
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type CreateCourseInput = z.infer<typeof createCourseSchema>;
 export type UpdateCourseInput = z.infer<typeof updateCourseSchema>;
 export type CreateCourseCategoryInput = z.infer<typeof createCourseCategorySchema>;
@@ -248,5 +327,9 @@ export type CreateChapterInput = z.infer<typeof createChapterSchema>;
 export type UpdateChapterInput = z.infer<typeof updateChapterSchema>;
 export type CreateSentenceInput = z.infer<typeof createSentenceSchema>;
 export type UpdateSentenceInput = z.infer<typeof updateSentenceSchema>;
+export type CreateLearnedCourseInput = z.infer<typeof createLearnedCourseSchema>;
+export type CompleteChapterPracticeInput = z.infer<typeof completeChapterPracticeSchema>;
+export type TouchChapterPracticeInput = z.infer<typeof touchChapterPracticeSchema>;
+export type ChapterProgressQuery = z.infer<typeof chapterProgressQuerySchema>;
 
 export { z };

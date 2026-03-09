@@ -1,0 +1,12 @@
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "avatarUrl" TEXT;
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "passwordHash" TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS "UserSession" (
+  "token" TEXT NOT NULL,
+  "userId" INTEGER NOT NULL,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "expiresAt" TIMESTAMP(3) NOT NULL,
+  CONSTRAINT "UserSession_pkey" PRIMARY KEY ("token")
+);
+
+CREATE INDEX IF NOT EXISTS "UserSession_userId_idx" ON "UserSession"("userId");

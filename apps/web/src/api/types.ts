@@ -23,6 +23,7 @@ export interface Chapter {
   order: number;
   courseId: number;
   sentences?: Sentence[];
+  userProgress?: ChapterProgress | null;
 }
 
 export interface Course {
@@ -33,10 +34,30 @@ export interface Course {
   chapters?: Chapter[];
 }
 
+export interface ChapterProgress {
+  chapterId: number;
+  completionCount: number;
+  totalPracticeSeconds: number;
+  currentSentenceIndex: number;
+  lastPracticedAt: string;
+}
+
 export interface CourseCategoryTreeNode {
   id: number;
   name: string;
   order: number;
   parentId?: number | null;
   children: CourseCategoryTreeNode[];
+}
+
+export interface UserProfile {
+  id: number;
+  name: string;
+  email: string;
+  avatarUrl?: string | null;
+}
+
+export interface AuthPayload {
+  token: string;
+  user: UserProfile;
 }

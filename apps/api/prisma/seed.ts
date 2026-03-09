@@ -1,3 +1,4 @@
+import { scryptSync } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
@@ -8,8 +9,14 @@ const connectionString = process.env.DATABASE_URL?.trim() || DEFAULT_DATABASE_UR
 const adapter = new PrismaPg(new Pool({ connectionString }));
 const prisma = new PrismaClient({ adapter });
 
+function hashPassword(password: string) {
+  return `s1:${scryptSync(password, 'english-practice-salt', 64).toString('hex')}`;
+}
+
 async function main() {
   await prisma.sentence.deleteMany();
+  await prisma.userSession.deleteMany();
+  await prisma.userLearnedCourse.deleteMany();
   await prisma.chapter.deleteMany();
   await prisma.course.deleteMany();
   await prisma.courseCategory.deleteMany();
@@ -17,8 +24,18 @@ async function main() {
 
   await prisma.user.createMany({
     data: [
-      { name: 'Admin', email: 'admin@example.com' },
-      { name: 'Student', email: 'student@example.com' },
+      {
+        name: 'Admin',
+        email: 'admin@example.com',
+        avatarUrl: 'https://i.pravatar.cc/100?img=12',
+        passwordHash: hashPassword('123456'),
+      },
+      {
+        name: 'Student',
+        email: 'student@example.com',
+        avatarUrl: 'https://i.pravatar.cc/100?img=32',
+        passwordHash: hashPassword('123456'),
+      },
     ],
   });
 
@@ -112,6 +129,15 @@ async function main() {
           },
         ],
       },
+    },
+  });
+
+  const student = await prisma.user.findUniqueOrThrow({ where: { email: 'student@example.com' } });
+
+  await prisma.userLearnedCourse.create({
+    data: {
+      userId: student.id,
+      courseId: course.id,
     },
   });
 

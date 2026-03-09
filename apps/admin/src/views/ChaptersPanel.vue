@@ -130,10 +130,6 @@ onMounted(async () => {
 <template>
   <section class="table-page">
     <header class="table-header">
-      <div>
-        <h2>章节管理</h2>
-        <p>按课程维护章节结构和顺序</p>
-      </div>
       <div class="table-actions">
         <el-select v-model="selectedCourseId" placeholder="按课程筛选" style="width: 220px" @change="loadChapters">
           <el-option v-for="course in courses" :key="course.id" :value="course.id" :label="course.title" />

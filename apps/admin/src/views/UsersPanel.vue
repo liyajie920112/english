@@ -81,10 +81,6 @@ onMounted(load);
 <template>
   <section class="table-page">
     <header class="table-header">
-      <div>
-        <h2>用户管理</h2>
-        <p>管理平台用户基础信息</p>
-      </div>
       <el-button type="primary" @click="openCreate">新增用户</el-button>
     </header>
 

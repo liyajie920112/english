@@ -7,6 +7,7 @@ const props = defineProps<{
   activeIndex: number;
   wrongIndexes: number[];
   readonlyIndexes: number[];
+  correctionIndexes: number[];
   enabled: boolean;
   wrongShakeNonce: number;
 }>();
@@ -301,11 +302,12 @@ onMounted(() => {
             'word-input': true,
             active: index === activeIndex,
             wrong: wrongIndexes.includes(index),
+            correction: correctionIndexes.includes(index),
             readonly: readonlyIndexes.includes(index),
             shaking: wrongIndexes.includes(index),
           }"
         >
-          {{ displayWord(modelValue[index]) }}
+          {{ correctionIndexes.includes(index) ? wordBase(word) : displayWord(modelValue[index]) }}
         </span>
         <span v-if="extractTrailingPunctuation(word)" class="word-punctuation">
           {{ extractTrailingPunctuation(word) }}
@@ -338,8 +340,7 @@ onMounted(() => {
 
 .word-cell {
   display: flex;
-  flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
 }
 
 .word-input-wrap {
@@ -352,7 +353,7 @@ onMounted(() => {
   appearance: none;
   border: 0;
   border-radius: 0 0 2px 2px;
-  border-bottom: 2px solid #111111;
+  border-bottom: 2px solid color-mix(in srgb, var(--color-base-content) 55%, transparent);
   background: transparent;
   caret-color: transparent;
   text-align: center;
@@ -380,6 +381,10 @@ onMounted(() => {
   color: #ef4444;
 }
 
+.word-input.correction {
+  color: #22c55e;
+}
+
 .word-input.readonly {
   cursor: default;
   user-select: none;
@@ -393,8 +398,16 @@ onMounted(() => {
 .word-punctuation {
   font-size: clamp(20px, 3.2vw, 40px);
   line-height: 1;
-  color: #111827;
+  color: color-mix(in srgb, var(--color-base-content) 88%, transparent);
   user-select: none;
+}
+
+:global(:root[data-theme-mode='dark']) .word-input {
+  border-bottom-color: color-mix(in srgb, white 68%, var(--color-base-300));
+}
+
+:global(:root[data-theme-mode='dark']) .word-punctuation {
+  color: color-mix(in srgb, white 82%, var(--color-base-content));
 }
 
 .hidden-editor-input {

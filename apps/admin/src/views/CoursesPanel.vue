@@ -123,10 +123,6 @@ onMounted(load);
 <template>
   <section class="table-page">
     <header class="table-header">
-      <div>
-        <h2>课程管理</h2>
-        <p>维护练习课程和课程简介</p>
-      </div>
       <el-button type="primary" @click="openCreate">新增课程</el-button>
     </header>
 

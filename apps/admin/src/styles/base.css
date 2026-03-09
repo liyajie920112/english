@@ -13,24 +13,34 @@
   box-sizing: border-box;
 }
 
+html,
+body,
+#app {
+  height: 100%;
+}
+
 body {
   margin: 0;
   font-family: 'SF Pro Display', 'PingFang SC', sans-serif;
   background: var(--bg);
   color: var(--text);
+  overflow: hidden;
 }
 
 .admin-shell {
-  min-height: 100vh;
+  height: 100vh;
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
+  overflow: hidden;
 }
 
 .sidebar {
+  height: 100vh;
   padding: 22px 14px;
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   background: linear-gradient(180deg, rgba(8, 15, 32, 0.88), rgba(12, 20, 39, 0.76));
   backdrop-filter: blur(10px);
+  overflow-y: auto;
 }
 
 .brand {
@@ -92,53 +102,44 @@ body {
 
 .content-wrap {
   background: var(--panel-bg);
-  padding: 22px;
+  display: flex;
+  min-width: 0;
+  height: 100vh;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .topbar {
-  padding: 4px 4px 16px;
-}
-
-.topbar h1 {
-  margin: 0;
-  font-size: 24px;
-}
-
-.topbar p {
-  margin: 6px 0 0;
-  color: var(--muted);
+  height: 50px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
 }
 
 .content-panel {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  min-height: calc(100vh - 120px);
-  padding: 20px;
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
 }
 
 .table-page {
   display: flex;
+  height: 100%;
+  min-height: 0;
   flex-direction: column;
   gap: 16px;
+  overflow: hidden;
 }
 
 .table-header {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
   gap: 16px;
-}
-
-.table-header h2 {
-  margin: 0;
-  font-size: 20px;
-}
-
-.table-header p {
-  margin: 6px 0 0;
-  color: var(--muted);
 }
 
 .table-actions {
@@ -148,8 +149,24 @@ body {
 }
 
 .admin-table {
+  flex: 1;
+  min-height: 0;
   border-radius: 10px;
   overflow: hidden;
+}
+
+.admin-table :deep(.el-table__inner-wrapper) {
+  height: 100%;
+}
+
+.admin-table :deep(.el-scrollbar) {
+  height: 100%;
+}
+
+.category-tree-card {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 
 .inline-fields {
@@ -193,6 +210,10 @@ body {
     border-right: 0;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     padding-bottom: 10px;
+  }
+
+  .content-wrap {
+    min-height: auto;
   }
 
   .table-header {

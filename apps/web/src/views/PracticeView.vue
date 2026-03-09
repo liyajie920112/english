@@ -3,18 +3,28 @@ import { Icon } from '@iconify/vue';
 import { chapterIdParamSchema } from '@english/schemas';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getChapterSentences, getCourse, getCourses } from '../api/content';
-import type { Chapter, Sentence, SentenceWordMeta } from '../api/types';
+import {
+  addLearnedCourse,
+  getChapterSentences,
+  getMyChapterProgress,
+  getCourse,
+  getCourses,
+  reportChapterCompletion,
+  touchChapterProgress,
+} from '../api/content';
+import type { Chapter, ChapterProgress, Sentence, SentenceWordMeta } from '../api/types';
 import WordInputRow from '../components/WordInputRow.vue';
 import PracticeAnswerCard from '../components/PracticeAnswerCard.vue';
 import { disposeTtsAudioUrls, getTtsAudioUrl } from '../composables/useTtsCache';
 
 const route = useRoute();
 const router = useRouter();
+const source = computed(() => (route.query.source === 'mine' ? 'mine' : 'market'));
 const chapterId = computed(() => {
   const parsed = chapterIdParamSchema.safeParse({ chapterId: route.params.chapterId });
   return parsed.success ? parsed.data.chapterId : 0;
 });
+const startMode = computed<'restart' | 'resume'>(() => (route.query.start === 'resume' ? 'resume' : 'restart'));
 const sentences = ref<Sentence[]>([]);
 const sentenceIndex = ref(0);
 const inputWords = ref<string[]>([]);
@@ -23,6 +33,7 @@ const wrongWordIndexes = ref<number[]>([]);
 const correctWordIndexes = ref<number[]>([]);
 const wrongShakeNonce = ref(0);
 const showAnswer = ref(false);
+const forcedRevealMistakes = ref(false);
 const solvedCurrentSentence = ref(false);
 const score = ref(0);
 const completedSentenceIndexes = ref<Set<number>>(new Set());
@@ -32,6 +43,7 @@ const phoneticMode = ref<'us' | 'uk'>('us');
 const answerPreviewVisible = ref(false);
 const summaryVisible = ref(false);
 const summaryShownAt = ref(0);
+const exitPromptVisible = ref(false);
 const totalChecks = ref(0);
 const manualReplayCount = ref(0);
 const firstHitSentenceIndexes = ref<Set<number>>(new Set());
@@ -42,6 +54,8 @@ const maxStreak = ref(0);
 const audioUnlocked = ref(false);
 const lessonChapters = ref<Chapter[]>([]);
 const navCourseId = ref(0);
+const chapterCompletionReported = ref(false);
+const chapterProgress = ref<ChapterProgress | null>(null);
 let audioPlayer: HTMLAudioElement | null = null;
 let timer: number | undefined;
 const preloadedTtsMap = new Map<number, string>();
@@ -164,6 +178,19 @@ const nextChapterId = computed(() => {
   if (pos < 0 || pos >= lessonChapters.value.length - 1) return null;
   return lessonChapters.value[pos + 1]?.id ?? null;
 });
+const showCorrectionRow = computed(() => forcedRevealMistakes.value && wrongWordIndexes.value.length > 0);
+const resumeSentenceIndex = computed(() => {
+  if (!chapterProgress.value || !sentences.value.length) return 0;
+  return Math.min(Math.max(chapterProgress.value.currentSentenceIndex || 0, 0), sentences.value.length - 1);
+});
+const canResumeFromCheckpoint = computed(() => {
+  if (!chapterProgress.value) return false;
+  if (chapterProgress.value.completionCount > 0) return false;
+  if (!sentences.value.length) return false;
+  return chapterProgress.value.currentSentenceIndex > 0 && chapterProgress.value.currentSentenceIndex < sentences.value.length;
+});
+const currentChapter = computed(() => lessonChapters.value.find((chapter) => chapter.id === chapterId.value) || null);
+const readyPromptVisible = computed(() => !!currentSentence.value && !audioUnlocked.value);
 
 function normalizeWord(value: string) {
   return value.trim().replace(/[.,!?]/g, '').toLowerCase();
@@ -175,6 +202,7 @@ function resetForSentence() {
   wrongWordIndexes.value = [];
   correctWordIndexes.value = [];
   showAnswer.value = false;
+  forcedRevealMistakes.value = false;
   answerPreviewVisible.value = false;
   solvedCurrentSentence.value = false;
   phoneticMode.value = 'us';
@@ -194,6 +222,7 @@ function resetPractice() {
   score.value = 0;
   summaryVisible.value = false;
   summaryShownAt.value = 0;
+  chapterCompletionReported.value = false;
   resetForSentence();
 }
 
@@ -212,6 +241,7 @@ async function resolveLessonNavigation() {
   const queryCourseId = Number(route.query.courseId || 0);
   if (Number.isFinite(queryCourseId) && queryCourseId > 0) {
     navCourseId.value = queryCourseId;
+    await addLearnedCourse(queryCourseId).catch(() => undefined);
     const course = await getCourse(queryCourseId);
     lessonChapters.value = [...(course.chapters || [])].sort((a, b) => a.order - b.order || a.id - b.id);
     return;
@@ -229,12 +259,17 @@ async function resolveLessonNavigation() {
   lessonChapters.value = [...(matchedCourse.chapters || [])].sort((a, b) => a.order - b.order || a.id - b.id);
 }
 
+async function loadCurrentChapterProgress() {
+  const progressList = await getMyChapterProgress(navCourseId.value || undefined).catch(() => []);
+  chapterProgress.value = progressList.find((item) => item.chapterId === chapterId.value) || null;
+}
+
 function goPrevLesson() {
   if (!prevChapterId.value) return;
   router.push({
     name: 'practice',
     params: { chapterId: prevChapterId.value },
-    query: navCourseId.value ? { courseId: String(navCourseId.value) } : undefined,
+    query: navCourseId.value ? { courseId: String(navCourseId.value), source: source.value } : undefined,
   });
 }
 
@@ -243,7 +278,7 @@ function goNextLesson() {
   router.push({
     name: 'practice',
     params: { chapterId: nextChapterId.value },
-    query: navCourseId.value ? { courseId: String(navCourseId.value) } : undefined,
+    query: navCourseId.value ? { courseId: String(navCourseId.value), source: source.value } : undefined,
   });
 }
 
@@ -252,6 +287,7 @@ async function loadPracticeChapterData(id: number) {
   resetAudioState();
   sentences.value = await getChapterSentences(id);
   await resolveLessonNavigation();
+  await loadCurrentChapterProgress();
   resetPractice();
 }
 
@@ -286,6 +322,45 @@ function replaySentence() {
   void playSentence();
 }
 
+function openExitPrompt() {
+  exitPromptVisible.value = true;
+}
+
+function closeExitPrompt() {
+  exitPromptVisible.value = false;
+  restoreTypingFocus();
+}
+
+async function persistExitPracticeProgress() {
+  if (!audioUnlocked.value) return;
+  if (summaryVisible.value) return;
+  if (chapterCompletionReported.value) return;
+  if (!chapterId.value || elapsedSeconds.value <= 0) return;
+  const nextSentenceIndex =
+    showAnswer.value && sentenceIndex.value < sentences.value.length - 1 ? sentenceIndex.value + 1 : sentenceIndex.value;
+  await touchChapterProgress(chapterId.value, elapsedSeconds.value, nextSentenceIndex).catch(() => undefined);
+}
+
+async function leaveToHome() {
+  await persistExitPracticeProgress();
+  exitPromptVisible.value = false;
+  router.push({ name: 'HomeView' });
+}
+
+async function leaveToChapterList() {
+  await persistExitPracticeProgress();
+  exitPromptVisible.value = false;
+  if (navCourseId.value) {
+    router.push({
+      name: 'course',
+      params: { courseId: navCourseId.value },
+      query: { source: source.value },
+    });
+    return;
+  }
+  router.push({ name: source.value === 'mine' ? 'mine' : 'plaza' });
+}
+
 async function preloadSentenceTts(index: number) {
   if (!audioUnlocked.value) return;
   const sentence = sentences.value[index];
@@ -300,8 +375,10 @@ async function preloadSentenceTts(index: number) {
   }
 }
 
-function startPracticeAudio() {
+function startPracticeAudio(mode: 'restart' | 'resume' = 'restart') {
   if (audioUnlocked.value) return;
+  sentenceIndex.value = mode === 'resume' && canResumeFromCheckpoint.value ? resumeSentenceIndex.value : 0;
+  resetForSentence();
   audioUnlocked.value = true;
   void playSentence();
   void preloadSentenceTts(sentenceIndex.value + 1);
@@ -373,6 +450,12 @@ function checkWord(index: number) {
   if (!words.value.length) return;
   totalChecks.value += 1;
   sentenceTryMap.value[sentenceIndex.value] = (sentenceTryMap.value[sentenceIndex.value] || 0) + 1;
+  if (sentenceIndex.value === sentences.value.length - 1 && !chapterCompletionReported.value) {
+    chapterCompletionReported.value = true;
+    void reportChapterCompletion(chapterId.value, elapsedSeconds.value).catch(() => {
+      chapterCompletionReported.value = false;
+    });
+  }
 
   const wrongIndexes = words.value
     .map((targetWord, wordIndex) => {
@@ -383,6 +466,7 @@ function checkWord(index: number) {
     .filter((index) => index !== -1);
 
   if (wrongIndexes.length) {
+    const currentTryCount = sentenceTryMap.value[sentenceIndex.value] || 0;
     const wrongSet = new Set(wrongIndexes);
     correctWordIndexes.value = words.value
       .map((_, wordIndex) => wordIndex)
@@ -391,6 +475,14 @@ function checkWord(index: number) {
     wrongShakeNonce.value += 1;
     currentStreak.value = 0;
     playErrorFx();
+    if (currentTryCount >= 3) {
+      forcedRevealMistakes.value = true;
+      answerPreviewVisible.value = true;
+      const firstWrongIndex = wrongIndexes[0];
+      activeWordIndex.value = firstWrongIndex;
+      nextTick(() => rowRef.value?.focusWord(firstWrongIndex));
+      return;
+    }
     const firstWrongIndex = wrongIndexes[0];
     activeWordIndex.value = firstWrongIndex;
     nextTick(() => rowRef.value?.focusWord(firstWrongIndex));
@@ -400,6 +492,8 @@ function checkWord(index: number) {
   correctWordIndexes.value = [];
   wrongWordIndexes.value = [];
   showAnswer.value = true;
+  forcedRevealMistakes.value = false;
+  answerPreviewVisible.value = false;
   answerRevealedAt.value = Date.now();
   if (!solvedCurrentSentence.value) {
     solvedCurrentSentence.value = true;
@@ -512,10 +606,18 @@ function onGlobalKeydown(event: KeyboardEvent) {
     return;
   }
 
+  if (exitPromptVisible.value) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeExitPrompt();
+    }
+    return;
+  }
+
   if (!audioUnlocked.value) {
     if (event.key === 'Enter') {
       event.preventDefault();
-      startPracticeAudio();
+      startPracticeAudio(startMode.value);
     }
     return;
   }
@@ -525,6 +627,22 @@ function onGlobalKeydown(event: KeyboardEvent) {
       event.preventDefault();
       if (Date.now() - summaryShownAt.value < 220) return;
       resetPractice();
+    }
+    return;
+  }
+
+  if (event.shiftKey && event.key === 'ArrowLeft') {
+    if (sentenceIndex.value > 0) {
+      event.preventDefault();
+      prevSentence();
+    }
+    return;
+  }
+
+  if (event.shiftKey && event.key === 'ArrowRight') {
+    if (sentenceIndex.value < sentences.value.length - 1) {
+      event.preventDefault();
+      nextSentence();
     }
     return;
   }
@@ -578,6 +696,7 @@ onMounted(async () => {
   summaryVisible.value = false;
   summaryShownAt.value = 0;
   score.value = 0;
+  chapterCompletionReported.value = false;
   errorFx.preload = 'auto';
   rightFx.preload = 'auto';
   errorFx.volume = 0.9;
@@ -591,6 +710,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown);
   window.addEventListener('pointerdown', onGlobalPointerdown);
   timer = window.setInterval(() => {
+    if (!audioUnlocked.value) return;
     if (summaryVisible.value) return;
     elapsedSeconds.value += 1;
   }, 1000);
@@ -598,6 +718,7 @@ onMounted(async () => {
 
 watch(chapterId, async (value, oldValue) => {
   if (!value || value === oldValue) return;
+  chapterCompletionReported.value = false;
   await loadPracticeChapterData(value);
 });
 
@@ -616,41 +737,88 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="practice-screen px-3 py-3 md:px-6 md:py-5">
-    <header class="navbar min-h-0 px-1 py-3 md:px-2">
-      <div class="flex-1 items-center gap-3">
-        <button class="btn btn-ghost rounded-full" type="button" @click="$router.back()">
-          <Icon icon="solar:alt-arrow-left-linear" class="text-xl" />
+  <main class="practice-screen px-3 py-3 md:px-6 md:py-4">
+    <header class="flex h-[50px] items-center justify-between px-1 md:px-2">
+      <div class="flex min-w-0 items-center gap-3">
+        <button class="btn btn-ghost btn-sm rounded-full" type="button" @click="openExitPrompt">
+          <Icon icon="solar:alt-arrow-left-linear" class="text-lg" />
         </button>
-        <div>
-          <p class="text-xs uppercase tracking-[0.3em] text-base-content/40">Sentence Drill</p>
-          <div class="flex flex-wrap items-center gap-2">
-            <strong class="text-lg font-black md:text-2xl">Chapter {{ chapterId }} 句子练习</strong>
-            <span class="text-sm text-base-content/55">第 {{ sentenceIndex + 1 }} / {{ sentences.length || 0 }} 句</span>
-          </div>
+        <div class="flex min-w-0 items-center gap-2.5">
+          <strong class="truncate text-base font-black md:text-lg">{{ currentChapter?.title || `Chapter ${chapterId}` }}</strong>
+          <span class="shrink-0 text-sm text-base-content/55">第 {{ sentenceIndex + 1 }} / {{ sentences.length || 0 }} 句</span>
         </div>
       </div>
-      <div class="flex items-center gap-4 text-right">
-        <div>
-          <p class="text-[11px] uppercase tracking-[0.24em] text-base-content/45">Score</p>
-          <p class="mt-1 text-2xl font-black text-primary">{{ score }}</p>
+      <div class="flex shrink-0 items-center gap-4 text-sm font-semibold text-base-content/62 md:gap-5">
+        <div class="flex items-center gap-1.5">
+          <span class="text-base-content/45">分数</span>
+          <strong class="text-lg font-black text-primary">{{ score }}</strong>
         </div>
-        <div>
-          <p class="text-[11px] uppercase tracking-[0.24em] text-base-content/45">Timer</p>
-          <p class="mt-1 flex items-center gap-1 text-lg font-bold">
-            <Icon icon="solar:clock-circle-linear" class="text-lg text-base-content/50" />
-            {{ formatTime(elapsedSeconds) }}
-          </p>
+        <div class="flex items-center gap-1.5">
+          <Icon icon="solar:clock-circle-linear" class="text-base text-base-content/50" />
+          <strong class="text-base font-bold text-base-content">{{ formatTime(elapsedSeconds) }}</strong>
         </div>
       </div>
     </header>
 
-    <div class="mt-3">
+    <div v-if="exitPromptVisible" class="modal modal-open">
+      <div class="modal-box w-11/12 max-w-xl rounded-[1.5rem] border border-base-300 bg-base-100 p-0 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-base-300 px-5 py-4 md:px-6">
+          <h3 class="text-xl font-black tracking-tight md:text-2xl">退出游戏</h3>
+          <button type="button" class="btn btn-ghost btn-circle btn-sm" @click="closeExitPrompt">
+            <Icon icon="solar:close-line-duotone" class="text-xl" />
+          </button>
+        </div>
+
+        <div class="space-y-4 px-5 py-5 md:px-6 md:py-6">
+          <div role="alert" class="alert border-0 rounded-2xl bg-primary/8 px-4 py-3 text-primary">
+            <span class="justify-center text-center text-sm font-semibold leading-6 md:text-base">
+              每一次的进步都值得骄傲，休息后再继续前进吧！
+            </span>
+          </div>
+
+          <div class="grid gap-3">
+            <button
+              type="button"
+              class="btn btn-ghost h-14 justify-between rounded-[1rem] border border-base-300 bg-base-100 px-4 text-left text-base font-bold shadow-none hover:border-primary/30 hover:bg-base-200/55 md:h-16 md:px-5 md:text-lg"
+              @click="leaveToHome"
+            >
+              <span class="inline-flex items-center gap-3">
+                <Icon icon="solar:home-2-linear" class="text-xl text-base-content/55 md:text-2xl" />
+                <span>返回首页</span>
+              </span>
+              <Icon icon="solar:alt-arrow-right-linear" class="text-xl text-base-content/35 md:text-2xl" />
+            </button>
+
+          <button
+              type="button"
+              class="btn btn-ghost h-14 justify-between rounded-[1rem] border border-base-300 bg-base-100 px-4 text-left text-base font-bold shadow-none hover:border-primary/30 hover:bg-base-200/55 md:h-16 md:px-5 md:text-lg"
+              @click="leaveToChapterList"
+            >
+              <span class="inline-flex items-center gap-3">
+                <Icon icon="solar:list-check-minimalistic-linear" class="text-xl text-base-content/55 md:text-2xl" />
+                <span>返回章节列表</span>
+              </span>
+              <Icon icon="solar:alt-arrow-right-linear" class="text-xl text-base-content/35 md:text-2xl" />
+            </button>
+          </div>
+
+          <button type="button" class="btn btn-primary btn-md btn-block rounded-[0.95rem] md:btn-lg" @click="closeExitPrompt">
+            <Icon icon="solar:play-line-duotone" class="text-xl md:text-2xl" />
+            <span>继续游戏</span>
+          </button>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop">
+        <button type="button" @click="closeExitPrompt">关闭</button>
+      </form>
+    </div>
+
+    <div class="mt-2">
       <progress class="progress progress-primary h-2 w-full" :value="progressPercent" max="100"></progress>
     </div>
 
     <Transition name="answer-preview">
-      <div v-if="answerPreviewVisible && currentSentence && !showAnswer" class="answer-preview-float">
+      <div v-if="answerPreviewVisible && currentSentence && (!showAnswer || forcedRevealMistakes)" class="answer-preview-float">
         <PracticeAnswerCard
           variant="preview"
           :items="answerDisplayItems"
@@ -670,24 +838,25 @@ onBeforeUnmount(() => {
         {{ currentSentence.chineseText || '根据发音输入英文句子' }}
       </p>
       <WordInputRow
-        v-if="!showAnswer"
+        v-if="!showAnswer || showCorrectionRow"
         ref="rowRef"
         v-model="inputWords"
         :words="words"
         :active-index="activeWordIndex"
         :wrong-indexes="wrongWordIndexes"
         :readonly-indexes="correctWordIndexes"
-        :enabled="audioUnlocked"
+        :correction-indexes="showCorrectionRow ? wrongWordIndexes : []"
+        :enabled="audioUnlocked && !showAnswer"
         :wrong-shake-nonce="wrongShakeNonce"
         @input-word="handleInputWord"
         @submit-word="checkWord"
         @space-word="handleSpaceWord"
         @backspace-empty="handleBackspaceEmpty"
         @activate-word="handleActivateWord"
-        @request-start="startPracticeAudio"
+        @request-start="startPracticeAudio(startMode)"
       />
       <PracticeAnswerCard
-        v-if="showAnswer"
+        v-if="showAnswer && !forcedRevealMistakes"
         variant="inline"
         :items="answerDisplayItems"
         :chinese-text="currentSentence.chineseText || '暂无中文释义'"
@@ -695,50 +864,102 @@ onBeforeUnmount(() => {
         @update:phonetic-mode="phoneticMode = $event"
         @replay="replaySentence"
       />
-      <div v-if="!audioUnlocked" class="start-overlay">
-        <div class="card w-full max-w-xl rounded-[2rem] border border-base-300 bg-base-100 shadow-2xl">
-          <div class="card-body items-center text-center">
-            <div class="badge badge-primary badge-lg rounded-full">Ready</div>
-            <h2 class="text-3xl font-black tracking-tight md:text-4xl">开始练习</h2>
-            <p class="max-w-lg text-sm leading-7 text-base-content/65 md:text-base">
-              点击后自动播放句子发音，后续切句也会自动朗读。按 Enter 也可以直接开始。
-            </p>
-            <button type="button" class="btn btn-primary mt-2 rounded-full px-8" @click="startPracticeAudio">
-              <Icon icon="solar:play-line-duotone" class="text-lg" />
-              <span>开始练习</span>
-            </button>
-          </div>
-        </div>
-      </div>
     </section>
 
     <section v-else class="practice-stage mt-4 justify-center px-6 py-12">
       <p class="text-lg text-base-content/60">该章节暂无句子。</p>
     </section>
 
-    <footer class="shortcut-bar mt-4 flex flex-wrap justify-center gap-2">
-      <button v-if="sentenceIndex > 0" type="button" class="btn btn-outline rounded-full" @click="prevSentence">
-        <kbd><Icon icon="solar:alt-arrow-left-linear" /></kbd><span>上一句</span>
-      </button>
-      <button type="button" class="btn btn-outline rounded-full" @click="replaySentence">
-        <kbd>Ctrl</kbd><kbd>'</kbd><span>播放发音</span>
-      </button>
-      <button type="button" class="btn btn-outline rounded-full" @click="toggleAnswerPreview">
-        <kbd>Ctrl</kbd><kbd>;</kbd><span>显示答案</span>
-      </button>
-      <button type="button" class="btn btn-primary rounded-full" @click="checkWord(activeWordIndex)">
-        <kbd>Enter</kbd><span>检查整句</span>
-      </button>
-      <button type="button" class="btn btn-outline rounded-full">
-        <kbd>Space</kbd><span>跳到下一词 / 末词校验</span>
-      </button>
-      <button type="button" class="btn btn-outline rounded-full">
-        <kbd>Backspace</kbd><span>空词回上一词</span>
-      </button>
-      <button v-if="sentenceIndex < sentences.length - 1" type="button" class="btn btn-outline rounded-full" @click="nextSentence">
-        <kbd><Icon icon="solar:alt-arrow-right-linear" /></kbd><span>下一句</span>
-      </button>
+    <footer class="mt-4">
+      <div class="mx-auto flex max-w-6xl flex-wrap justify-center gap-3">
+        <button
+          v-if="sentenceIndex > 0"
+          type="button"
+          class="btn btn-ghost h-10 w-10 min-h-0 rounded-lg border border-base-300/70 bg-base-100 p-0 text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary hover:shadow-sm"
+          title="上一句 (Shift + ←)"
+          @click="prevSentence"
+        >
+          <Icon icon="solar:alt-arrow-left-linear" class="text-base text-base-content/66" />
+        </button>
+
+        <button
+          type="button"
+          class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary hover:shadow-sm"
+          @click="replaySentence"
+        >
+          <span class="flex items-center gap-0.5">
+            <span class="badge badge-ghost badge-sm font-mono">Ctrl</span>
+            <span class="badge badge-ghost badge-sm font-mono">'</span>
+          </span>
+          <span class="font-medium">播放发音</span>
+        </button>
+
+        <button
+          type="button"
+          class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary hover:shadow-sm"
+          @click="toggleAnswerPreview"
+        >
+          <span class="flex items-center gap-0.5">
+            <span class="badge badge-ghost badge-sm font-mono">Ctrl</span>
+            <span class="badge badge-ghost badge-sm font-mono">;</span>
+          </span>
+          <span class="font-medium">显示答案</span>
+        </button>
+
+        <button
+          type="button"
+          class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary hover:shadow-sm"
+          @click="checkWord(activeWordIndex)"
+        >
+          <span class="badge badge-ghost badge-sm font-mono">Enter</span>
+          <span class="font-medium">提交</span>
+        </button>
+
+        <button
+          v-if="sentenceIndex < sentences.length - 1"
+          type="button"
+          class="btn btn-ghost h-10 w-10 min-h-0 rounded-lg border border-base-300/70 bg-base-100 p-0 text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary hover:shadow-sm"
+          title="下一句 (Shift + →)"
+          @click="nextSentence"
+        >
+          <Icon icon="solar:alt-arrow-right-linear" class="text-base text-base-content/66" />
+        </button>
+      </div>
     </footer>
+
+    <div v-if="readyPromptVisible" class="modal modal-open">
+      <div class="modal-box h-[500px] w-11/12 max-w-2xl rounded-[1.5rem] border border-base-300 bg-base-100 p-0 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-base-300 px-5 py-4 md:px-6">
+          <div>
+            <h3 class="text-xl font-black tracking-tight md:text-2xl">练习内容</h3>
+          </div>
+          <button
+            type="button"
+            class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-base-content/72 transition hover:bg-primary/8 hover:text-primary"
+            @click="startPracticeAudio(startMode)"
+          >
+            <Icon icon="mdi:close" class="text-[1.35rem]" />
+          </button>
+        </div>
+
+        <div class="h-[calc(500px-73px)] space-y-2 overflow-y-auto px-5 py-5 md:px-6 md:py-6">
+          <div
+            v-for="(sentence, index) in sentences"
+            :key="sentence.id"
+            class="rounded-xl px-3 py-2 text-sm leading-6 text-base-content/76"
+            :class="
+              index === resumeSentenceIndex && startMode === 'resume'
+                ? 'bg-primary/10 font-semibold text-primary'
+                : 'bg-base-200/45'
+            "
+          >
+            <span class="mr-2 text-xs font-semibold text-base-content/38">{{ index + 1 }}.</span>
+            <span>{{ sentence.englishText }}</span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-backdrop bg-black/50"></div>
+    </div>
 
     <div v-if="summaryVisible" class="summary-mask">
       <section class="summary-modal card w-full max-w-6xl rounded-[2rem] border border-base-300 bg-base-100 shadow-2xl">
@@ -748,7 +969,7 @@ onBeforeUnmount(() => {
             <h2 class="mt-2 text-3xl font-black tracking-tight md:text-4xl">练习结算</h2>
           </div>
           <div class="summary-links flex flex-wrap gap-2">
-            <button type="button" class="btn btn-outline rounded-full" @click="router.push('/')">回到首页</button>
+            <button type="button" class="btn btn-outline rounded-full" @click="router.push({ name: 'HomeView' })">回到首页</button>
             <button type="button" class="btn btn-outline rounded-full" @click="router.back()">课程列表</button>
           </div>
         </header>
@@ -899,25 +1120,6 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(10px);
 }
 
-.shortcut-bar :deep(.btn) {
-  min-height: 2.8rem;
-  gap: 0.5rem;
-}
-
-.shortcut-bar kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 1.8rem;
-  height: 1.8rem;
-  border-radius: 0.7rem;
-  border: 1px solid color-mix(in srgb, var(--color-base-content) 12%, transparent);
-  background: color-mix(in srgb, var(--color-base-100) 86%, transparent);
-  padding: 0 0.45rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
 .summary-mask {
   position: fixed;
   inset: 0;
@@ -934,13 +1136,13 @@ onBeforeUnmount(() => {
   overflow: auto;
 }
 
-:global(:root[data-theme="dark"]) .practice-screen {
+:global(:root[data-theme-mode="dark"]) .practice-screen {
   background:
     radial-gradient(circle at top left, rgba(247, 134, 49, 0.08), transparent 24%),
     linear-gradient(180deg, #14181d, #14181d);
 }
 
-:global(:root[data-theme="dark"]) .start-overlay {
+:global(:root[data-theme-mode="dark"]) .start-overlay {
   background: rgba(15, 17, 21, 0.76);
 }
 

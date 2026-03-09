@@ -1,0 +1,27 @@
+- id: fact-2026-03-09-fe-approval
+  fact: "Founding Engineer hire approval 9343712e-f5b4-437f-8cfb-af8504dbc608 was approved and the agent became idle."
+  category: milestone
+  timestamp: "2026-03-09"
+  source: "paperclip_api"
+  status: active
+  superseded_by: null
+  related_entities:
+    - agents/founding-engineer
+    - issues/CMP-1
+    - approvals/9343712e-f5b4-437f-8cfb-af8504dbc608
+  last_accessed: "2026-03-09"
+  access_count: 2
+
+- id: fact-2026-03-09-cmp1-done
+  fact: "Issue CMP-1 was completed by CEO after setting CEO instructions and submitting Founding Engineer hire."
+  category: status
+  timestamp: "2026-03-09"
+  source: "paperclip_api"
+  status: active
+  superseded_by: null
+  related_entities:
+    - issues/CMP-1
+    - agents/ceo
+    - agents/founding-engineer
+  last_accessed: "2026-03-09"
+  access_count: 2

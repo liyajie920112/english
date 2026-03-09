@@ -9,7 +9,7 @@ import WebShell from '../components/WebShell.vue';
 const router = useRouter();
 const courses = ref<Course[]>([]);
 const categoryTree = ref<CourseCategoryTreeNode[]>([]);
-const loading = ref(false);
+const loading = ref(true);
 const keyword = ref('');
 const selectedCategoryPath = ref<number[]>([]);
 
@@ -161,7 +161,7 @@ const filteredCourses = computed(() => {
 });
 
 function openCourse(courseId: number) {
-  router.push({ name: 'course', params: { courseId } });
+  router.push({ name: 'course', params: { courseId }, query: { source: 'plaza' } });
 }
 </script>
 
@@ -232,70 +232,85 @@ function openCourse(courseId: number) {
           </div>
         </div>
 
-        <div v-if="loading" class="grid gap-5 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5">
-          <div v-for="idx in 10" :key="idx" class="card card-border overflow-hidden border-base-300 bg-base-100 shadow-sm">
-            <div class="skeleton aspect-[4/3] w-full"></div>
-            <div class="card-body gap-3 p-4">
-              <div class="skeleton h-7 w-4/5"></div>
-              <div class="skeleton h-4 w-full"></div>
-              <div class="skeleton h-4 w-3/4"></div>
-            </div>
-          </div>
-        </div>
-
-        <div v-else-if="filteredCourses.length" class="grid gap-5 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5">
-          <article
-            v-for="(course, idx) in filteredCourses"
-            :key="course.id"
-            class="card card-border cursor-pointer overflow-hidden rounded-[1.6rem] border-[2px] border-primary/18 bg-base-100 shadow-sm transition hover:-translate-y-1 hover:shadow-lg"
-            @click="openCourse(course.id)"
+        <Transition name="view-fade" mode="out-in">
+          <div
+            v-if="loading"
+            key="loading"
+            class="flex min-h-[320px] items-center justify-center rounded-[2rem] border border-base-300/70 bg-base-100/80"
           >
-            <figure class="relative aspect-[4/3] overflow-hidden bg-gradient-to-br" :class="getTheme(idx).shell">
-              <div class="absolute right-4 top-4 badge badge-lg border-0 bg-success px-3 py-3 font-bold text-success-content shadow-sm">
-                {{ getTheme(idx).eyebrow }}
-              </div>
-              <div class="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/18 to-transparent"></div>
-              <div class="absolute inset-x-5 bottom-5">
-                <p class="text-[11px] uppercase tracking-[0.28em] text-base-content/40">Course Pack</p>
-                <h2 class="mt-2 line-clamp-3 text-[2rem] font-black leading-[1.04] tracking-[-0.05em] text-base-content">
-                  {{ course.title }}
-                </h2>
-              </div>
-            </figure>
-
-            <div class="card-body gap-3 px-5 py-4">
-              <h3 class="line-clamp-2 text-[1.12rem] font-black leading-snug text-base-content">{{ course.title }}</h3>
-              <p class="line-clamp-2 min-h-[3.4rem] text-sm leading-6 text-base-content/60">
-                {{ course.description || '从基础到场景表达，适合章节化持续练习。' }}
-              </p>
-
-              <div class="flex items-center justify-between text-sm text-base-content/60">
-                <span class="inline-flex items-center gap-2">
-                  <Icon icon="solar:bookmark-square-minimalistic-linear" class="text-base" />
-                  {{ getAuthorName(course, idx) }}
-                </span>
-                <span class="inline-flex items-center gap-2">
-                  <Icon icon="solar:users-group-rounded-linear" class="text-base" />
-                  {{ formatCount(getLearnerCount(course, idx)) }}
-                </span>
-              </div>
-
-            </div>
-          </article>
-        </div>
-
-        <div v-else class="hero rounded-[2rem] border border-dashed border-base-300 bg-base-100/70 py-20">
-          <div class="hero-content text-center">
-            <div class="max-w-md">
-              <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                <Icon icon="solar:widget-add-linear" class="text-3xl" />
-              </div>
-              <h2 class="mt-4 text-2xl font-black tracking-tight">没有找到匹配课程</h2>
-              <p class="mt-2 text-sm leading-7 text-base-content/55">可以切换分类或更换关键词，继续在课程广场里挑选喜欢的内容。</p>
+            <div class="flex flex-col items-center gap-3 text-base-content/55">
+              <span class="loading loading-dots loading-lg text-primary"></span>
+              <span class="text-sm font-medium tracking-wide">正在加载课程广场...</span>
             </div>
           </div>
-        </div>
+
+          <div v-else-if="filteredCourses.length" key="list" class="grid gap-5 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5">
+            <article
+              v-for="(course, idx) in filteredCourses"
+              :key="course.id"
+              class="card card-border cursor-pointer overflow-hidden rounded-[1.6rem] border-[2px] border-primary/18 bg-base-100 shadow-sm transition hover:-translate-y-1 hover:shadow-lg"
+              @click="openCourse(course.id)"
+            >
+              <figure class="relative aspect-[4/3] overflow-hidden bg-gradient-to-br" :class="getTheme(idx).shell">
+                <div class="absolute right-4 top-4 badge badge-lg border-0 bg-success px-3 py-3 font-bold text-success-content shadow-sm">
+                  {{ getTheme(idx).eyebrow }}
+                </div>
+                <div class="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/18 to-transparent"></div>
+                <div class="absolute inset-x-5 bottom-5">
+                  <p class="text-[11px] uppercase tracking-[0.28em] text-base-content/40">Course Pack</p>
+                  <h2 class="mt-2 line-clamp-3 text-[2rem] font-black leading-[1.04] tracking-[-0.05em] text-base-content">
+                    {{ course.title }}
+                  </h2>
+                </div>
+              </figure>
+
+              <div class="card-body gap-3 px-5 py-4">
+                <h3 class="line-clamp-2 text-[1.12rem] font-black leading-snug text-base-content">{{ course.title }}</h3>
+                <p class="line-clamp-2 min-h-[3.4rem] text-sm leading-6 text-base-content/60">
+                  {{ course.description || '从基础到场景表达，适合章节化持续练习。' }}
+                </p>
+
+                <div class="flex items-center justify-between text-sm text-base-content/60">
+                  <span class="inline-flex items-center gap-2">
+                    <Icon icon="solar:bookmark-square-minimalistic-linear" class="text-base" />
+                    {{ getAuthorName(course, idx) }}
+                  </span>
+                  <span class="inline-flex items-center gap-2">
+                    <Icon icon="solar:users-group-rounded-linear" class="text-base" />
+                    {{ formatCount(getLearnerCount(course, idx)) }}
+                  </span>
+                </div>
+
+              </div>
+            </article>
+          </div>
+
+          <div v-else key="empty" class="hero rounded-[2rem] border border-dashed border-base-300 bg-base-100/70 py-20">
+            <div class="hero-content text-center">
+              <div class="max-w-md">
+                <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                  <Icon icon="solar:widget-add-linear" class="text-3xl" />
+                </div>
+                <h2 class="mt-4 text-2xl font-black tracking-tight">没有找到匹配课程</h2>
+                <p class="mt-2 text-sm leading-7 text-base-content/55">可以切换分类或更换关键词，继续在课程广场里挑选喜欢的内容。</p>
+              </div>
+            </div>
+          </div>
+        </Transition>
       </section>
     </div>
   </WebShell>
 </template>
+
+<style scoped>
+.view-fade-enter-active,
+.view-fade-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.view-fade-enter-from,
+.view-fade-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
+}
+</style>

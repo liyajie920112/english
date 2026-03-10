@@ -3,6 +3,36 @@ import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 
 export class ReviewBookService {
+  async findByUser(userId: number) {
+    return prisma.userReviewSentence.findMany({
+      where: { userId },
+      orderBy: [{ updatedAt: 'desc' }, { sentenceId: 'desc' }],
+      select: {
+        sentenceId: true,
+        wrongCount: true,
+        updatedAt: true,
+        sentence: {
+          select: {
+            englishText: true,
+            chineseText: true,
+            chapter: {
+              select: {
+                id: true,
+                title: true,
+                course: {
+                  select: {
+                    id: true,
+                    title: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
   async record(userId: number, dto: RecordReviewSentenceInput) {
     const sentence = await prisma.sentence.findUnique({
       where: { id: dto.sentenceId },

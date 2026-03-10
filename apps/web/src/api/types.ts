@@ -64,3 +64,21 @@ export interface AuthPayload {
   token: string;
   user: UserProfile;
 }
+
+export interface ReviewBookItem {
+  sentenceId: number;
+  wrongCount: number;
+  updatedAt: string;
+  sentence: {
+    englishText: string;
+    chineseText?: string | null;
+    chapter: {
+      id: number;
+      title: string;
+      course: {
+        id: number;
+        title: string;
+      };
+    };
+  };
+}

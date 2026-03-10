@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { Chapter, ChapterProgress, Course, CourseCategoryTreeNode, Sentence } from './types';
+import type { Chapter, ChapterProgress, Course, CourseCategoryTreeNode, ReviewBookItem, Sentence } from './types';
 
 export async function getCourses() {
   const { data } = await http.get<Course[]>('/courses');
@@ -64,5 +64,10 @@ export async function touchChapterProgress(chapterId: number, durationSeconds: n
 
 export async function recordReviewSentence(sentenceId: number, wrongCount: number) {
   const { data } = await http.post('/me/review-book/record', { sentenceId, wrongCount });
+  return data;
+}
+
+export async function getReviewBook() {
+  const { data } = await http.get<ReviewBookItem[]>('/me/review-book');
   return data;
 }

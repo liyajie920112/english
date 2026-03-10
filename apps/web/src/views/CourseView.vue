@@ -162,10 +162,10 @@ function formatRecentPracticeTime(value: string | null) {
       </header>
 
       <div class="mx-auto flex w-full max-w-[1280px] flex-1 flex-col gap-3 p-4">
-        <section class="overflow-hidden rounded-lg border border-base-300/70 bg-base-100 shadow-sm">
+        <section class="overflow-hidden rounded-[12px] border border-base-300/70 bg-base-100 shadow-sm">
           <div class="grid gap-0 bg-base-100 xl:grid-cols-[220px_minmax(0,1fr)]">
             <div class="border-b border-base-300/60 bg-base-100 p-3.5 xl:border-b-0">
-              <div class="flex h-full min-h-[136px] items-start rounded-lg border border-white/40 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.62),transparent_22%),radial-gradient(circle_at_bottom_left,rgba(247,134,49,0.22),transparent_34%),linear-gradient(145deg,rgba(255,224,207,0.95),rgba(255,248,240,0.94)_45%,rgba(146,228,215,0.92))] p-4">
+              <div class="flex h-full min-h-[136px] items-start rounded-[12px] border border-white/40 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.62),transparent_22%),radial-gradient(circle_at_bottom_left,rgba(247,134,49,0.22),transparent_34%),linear-gradient(145deg,rgba(255,224,207,0.95),rgba(255,248,240,0.94)_45%,rgba(146,228,215,0.92))] p-4">
                 <div>
                   <h2 class="max-w-[9ch] text-[1.45rem] font-black leading-[1.02] tracking-[-0.05em] text-base-content">
                     {{ course?.title || '课程详情' }}
@@ -234,7 +234,7 @@ function formatRecentPracticeTime(value: string | null) {
             <article
               v-for="(chapter, idx) in orderedChapters"
               :key="chapter.id"
-              class="cursor-pointer overflow-hidden rounded-lg border border-base-300/70 bg-base-100 shadow-sm transition duration-200 hover:border-primary/40 hover:bg-primary/5 hover:shadow-sm"
+              class="cursor-pointer overflow-hidden rounded-[12px] border border-base-300/70 bg-base-100 shadow-sm transition duration-200 hover:border-primary/40 hover:bg-primary/5 hover:shadow-sm"
               @click="startPractice(chapter.id)"
             >
               <div class="flex items-start justify-between gap-3 px-4 pb-2 pt-4">
@@ -243,7 +243,7 @@ function formatRecentPracticeTime(value: string | null) {
                     {{ chapter.title }}
                   </h3>
                 </div>
-                <div class="badge badge-outline rounded-full text-xs">#{{ idx + 1 }}</div>
+                <div class="badge badge-primary rounded-full border-0 text-xs text-primary-content shadow-none">#{{ idx + 1 }}</div>
               </div>
               <div class="px-4 pb-4 pt-1">
                 <p class="line-clamp-2 min-h-[2.75rem] text-sm leading-5 text-base-content/58">

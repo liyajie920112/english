@@ -55,6 +55,9 @@ export interface UserProfile {
   name: string;
   email: string;
   avatarUrl?: string | null;
+  ignoreCase: boolean;
+  autoShowAnswerAfter?: number | null;
+  autoAddReviewAfter?: number | null;
 }
 
 export interface AuthPayload {

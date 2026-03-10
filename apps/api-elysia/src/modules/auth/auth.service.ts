@@ -3,8 +3,18 @@ import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 import { createSessionToken, extractBearerToken, hashPassword, verifyPassword } from '../../lib/auth';
 
-function publicUser(user: { id: number; name: string; email: string; avatarUrl: string | null }) {
-  return user;
+function publicUser(user: {
+  id: number;
+  name: string;
+  email: string;
+  avatarUrl: string | null;
+  ignoreCase: boolean;
+  autoShowAnswerAfter: number | null;
+  autoAddReviewAfter: number | null;
+  passwordHash?: string;
+}) {
+  const { passwordHash: _passwordHash, ...safeUser } = user;
+  return safeUser;
 }
 
 export class AuthService {
@@ -19,7 +29,15 @@ export class AuthService {
         avatarUrl: dto.avatarUrl ?? null,
         passwordHash: hashPassword(dto.password),
       },
-      select: { id: true, name: true, email: true, avatarUrl: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        avatarUrl: true,
+        ignoreCase: true,
+        autoShowAnswerAfter: true,
+        autoAddReviewAfter: true,
+      },
     });
 
     const token = await this.createSession(user.id);
@@ -29,7 +47,16 @@ export class AuthService {
   async login(dto: LoginInput) {
     const user = await prisma.user.findUnique({
       where: { email: dto.email },
-      select: { id: true, name: true, email: true, avatarUrl: true, passwordHash: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        avatarUrl: true,
+        ignoreCase: true,
+        autoShowAnswerAfter: true,
+        autoAddReviewAfter: true,
+        passwordHash: true,
+      },
     });
 
     if (!user?.passwordHash || !verifyPassword(dto.password, user.passwordHash)) {
@@ -52,8 +79,19 @@ export class AuthService {
       data: {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
         ...(dto.avatarUrl !== undefined ? { avatarUrl: dto.avatarUrl ?? null } : {}),
+        ...(dto.ignoreCase !== undefined ? { ignoreCase: dto.ignoreCase } : {}),
+        ...(dto.autoShowAnswerAfter !== undefined ? { autoShowAnswerAfter: dto.autoShowAnswerAfter } : {}),
+        ...(dto.autoAddReviewAfter !== undefined ? { autoAddReviewAfter: dto.autoAddReviewAfter } : {}),
       },
-      select: { id: true, name: true, email: true, avatarUrl: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        avatarUrl: true,
+        ignoreCase: true,
+        autoShowAnswerAfter: true,
+        autoAddReviewAfter: true,
+      },
     });
     return publicUser(updated);
   }
@@ -73,7 +111,15 @@ export class AuthService {
       where: { token },
       include: {
         user: {
-          select: { id: true, name: true, email: true, avatarUrl: true },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            avatarUrl: true,
+            ignoreCase: true,
+            autoShowAnswerAfter: true,
+            autoAddReviewAfter: true,
+          },
         },
       },
     });

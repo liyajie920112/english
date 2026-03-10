@@ -9,16 +9,19 @@ import {
   getMyChapterProgress,
   getCourse,
   getCourses,
+  recordReviewSentence,
   reportChapterCompletion,
   touchChapterProgress,
 } from '../api/content';
 import type { Chapter, ChapterProgress, Sentence, SentenceWordMeta } from '../api/types';
 import WordInputRow from '../components/WordInputRow.vue';
 import PracticeAnswerCard from '../components/PracticeAnswerCard.vue';
+import { useAuth } from '../composables/useAuth';
 import { disposeTtsAudioUrls, getTtsAudioUrl } from '../composables/useTtsCache';
 
 const route = useRoute();
 const router = useRouter();
+const { currentUser } = useAuth();
 const source = computed(() => (route.query.source === 'mine' ? 'mine' : 'market'));
 const chapterId = computed(() => {
   const parsed = chapterIdParamSchema.safeParse({ chapterId: route.params.chapterId });
@@ -56,6 +59,7 @@ const lessonChapters = ref<Chapter[]>([]);
 const navCourseId = ref(0);
 const chapterCompletionReported = ref(false);
 const chapterProgress = ref<ChapterProgress | null>(null);
+const reviewRecordedSentenceIds = ref<Set<number>>(new Set());
 let audioPlayer: HTMLAudioElement | null = null;
 let timer: number | undefined;
 const preloadedTtsMap = new Map<number, string>();
@@ -185,15 +189,18 @@ const resumeSentenceIndex = computed(() => {
 });
 const canResumeFromCheckpoint = computed(() => {
   if (!chapterProgress.value) return false;
-  if (chapterProgress.value.completionCount > 0) return false;
   if (!sentences.value.length) return false;
   return chapterProgress.value.currentSentenceIndex > 0 && chapterProgress.value.currentSentenceIndex < sentences.value.length;
 });
 const currentChapter = computed(() => lessonChapters.value.find((chapter) => chapter.id === chapterId.value) || null);
 const readyPromptVisible = computed(() => !!currentSentence.value && !audioUnlocked.value);
+const ignoreCaseEnabled = computed(() => currentUser.value?.ignoreCase ?? true);
+const autoShowAnswerAfter = computed(() => currentUser.value?.autoShowAnswerAfter ?? 3);
+const autoAddReviewAfter = computed(() => currentUser.value?.autoAddReviewAfter ?? null);
 
 function normalizeWord(value: string) {
-  return value.trim().replace(/[.,!?]/g, '').toLowerCase();
+  const sanitized = value.trim().replace(/[.,!?]/g, '');
+  return ignoreCaseEnabled.value ? sanitized.toLowerCase() : sanitized;
 }
 
 function resetForSentence() {
@@ -223,7 +230,12 @@ function resetPractice() {
   summaryVisible.value = false;
   summaryShownAt.value = 0;
   chapterCompletionReported.value = false;
+  reviewRecordedSentenceIds.value = new Set();
   resetForSentence();
+}
+
+function syncInitialSentenceIndex() {
+  sentenceIndex.value = startMode.value === 'resume' && canResumeFromCheckpoint.value ? resumeSentenceIndex.value : 0;
 }
 
 function resetAudioState(options?: { keepUnlocked?: boolean }) {
@@ -289,6 +301,8 @@ async function loadPracticeChapterData(id: number) {
   await resolveLessonNavigation();
   await loadCurrentChapterProgress();
   resetPractice();
+  syncInitialSentenceIndex();
+  resetForSentence();
 }
 
 async function playSentence() {
@@ -440,6 +454,25 @@ function playErrorFx() {
   });
 }
 
+async function maybeRecordReviewSentence(wrongCount: number) {
+  const sentenceId = currentSentence.value?.id;
+  const threshold = autoAddReviewAfter.value;
+  if (!sentenceId || !threshold || wrongCount < threshold) return;
+  if (reviewRecordedSentenceIds.value.has(sentenceId)) return;
+
+  const next = new Set(reviewRecordedSentenceIds.value);
+  next.add(sentenceId);
+  reviewRecordedSentenceIds.value = next;
+
+  try {
+    await recordReviewSentence(sentenceId, wrongCount);
+  } catch {
+    const rollback = new Set(reviewRecordedSentenceIds.value);
+    rollback.delete(sentenceId);
+    reviewRecordedSentenceIds.value = rollback;
+  }
+}
+
 function checkWord(index: number) {
   if (summaryVisible.value) return;
   if (showAnswer.value) {
@@ -452,7 +485,7 @@ function checkWord(index: number) {
   sentenceTryMap.value[sentenceIndex.value] = (sentenceTryMap.value[sentenceIndex.value] || 0) + 1;
   if (sentenceIndex.value === sentences.value.length - 1 && !chapterCompletionReported.value) {
     chapterCompletionReported.value = true;
-    void reportChapterCompletion(chapterId.value, elapsedSeconds.value).catch(() => {
+    void reportChapterCompletion(chapterId.value, elapsedSeconds.value, sentenceIndex.value).catch(() => {
       chapterCompletionReported.value = false;
     });
   }
@@ -467,6 +500,7 @@ function checkWord(index: number) {
 
   if (wrongIndexes.length) {
     const currentTryCount = sentenceTryMap.value[sentenceIndex.value] || 0;
+    void maybeRecordReviewSentence(currentTryCount);
     const wrongSet = new Set(wrongIndexes);
     correctWordIndexes.value = words.value
       .map((_, wordIndex) => wordIndex)
@@ -475,7 +509,7 @@ function checkWord(index: number) {
     wrongShakeNonce.value += 1;
     currentStreak.value = 0;
     playErrorFx();
-    if (currentTryCount >= 3) {
+    if (autoShowAnswerAfter.value && currentTryCount >= autoShowAnswerAfter.value) {
       forcedRevealMistakes.value = true;
       answerPreviewVisible.value = true;
       const firstWrongIndex = wrongIndexes[0];
@@ -704,9 +738,9 @@ onMounted(async () => {
   errorFx.load();
   rightFx.load();
   await loadPracticeChapterData(chapterId.value);
-  nextTick(() => rowRef.value?.focusWord(0));
-  setTimeout(() => rowRef.value?.focusWord(0), 0);
-  setTimeout(() => rowRef.value?.focusWord(0), 120);
+  nextTick(() => rowRef.value?.focusWord(activeWordIndex.value));
+  setTimeout(() => rowRef.value?.focusWord(activeWordIndex.value), 0);
+  setTimeout(() => rowRef.value?.focusWord(activeWordIndex.value), 120);
   window.addEventListener('keydown', onGlobalKeydown);
   window.addEventListener('pointerdown', onGlobalPointerdown);
   timer = window.setInterval(() => {

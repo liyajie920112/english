@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuth } from '../composables/useAuth';
 import { useTheme, type ThemeMode } from '../composables/useTheme';
+import UserSettingsModal from './UserSettingsModal.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -21,6 +22,7 @@ const { themeMode, setThemeMode } = useTheme();
 const { currentUser, logoutUser } = useAuth();
 const logoSrc = '/logo/xiaoniao-logo.png';
 const profileMenuOpen = ref(false);
+const settingsModalOpen = ref(false);
 const desktopMenuRef = ref<HTMLElement | null>(null);
 const desktopTriggerRef = ref<HTMLElement | null>(null);
 const mobileMenuRef = ref<HTMLElement | null>(null);
@@ -28,7 +30,7 @@ const mobileTriggerRef = ref<HTMLElement | null>(null);
 
 const profileActions = [
   { label: '个人主页', icon: 'solar:user-circle-linear', route: '/home' },
-  { label: '设置', icon: 'solar:settings-linear', route: '/settings' },
+  { label: '设置', icon: 'solar:settings-linear', action: 'settings' },
   { label: '升级会员', icon: 'solar:crown-minimalistic-linear' },
   { label: '邀请有礼', icon: 'solar:user-plus-linear' },
   { label: '兑换码', icon: 'solar:gift-linear' },
@@ -96,19 +98,29 @@ const menuSections = computed(() => [
   },
   {
     title: '',
-    items: [{ key: 'settings', label: '设置', route: '/settings', icon: 'solar:settings-linear' }],
+    items: [{ key: 'settings', label: '设置', icon: 'solar:settings-linear' }],
   },
 ]);
 
-function onMenuClick(item: { route?: string }) {
+function onMenuClick(item: { route?: string; key?: string }) {
+  if (item.key === 'settings') {
+    profileMenuOpen.value = false;
+    settingsModalOpen.value = true;
+    return;
+  }
   if (item.route) {
     profileMenuOpen.value = false;
     router.push(item.route);
   }
 }
 
-function onProfileActionClick(item: { route?: string; external?: boolean }) {
+function onProfileActionClick(item: { route?: string; external?: boolean; action?: string }) {
   profileMenuOpen.value = false;
+
+  if (item.action === 'settings') {
+    settingsModalOpen.value = true;
+    return;
+  }
 
   if (item.route) {
     router.push(item.route);
@@ -132,6 +144,10 @@ function toggleProfileMenu() {
 
 function closeProfileMenu() {
   profileMenuOpen.value = false;
+}
+
+function closeSettingsModal() {
+  settingsModalOpen.value = false;
 }
 
 function isInsideMenu(target: Node) {
@@ -372,6 +388,8 @@ onBeforeUnmount(() => {
       <main :class="props.contentClass">
         <slot />
       </main>
+
+      <UserSettingsModal :open="settingsModalOpen" @close="closeSettingsModal" />
     </div>
 
     <div class="drawer-side z-40">

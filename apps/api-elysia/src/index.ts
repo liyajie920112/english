@@ -13,6 +13,7 @@ import { courseCategoriesModule } from './modules/course-categories/course-categ
 import { coursesModule } from './modules/courses/courses.module';
 import { sentencesModule } from './modules/sentences/sentences.module';
 import { learnedCoursesModule } from './modules/learned-courses/learned-courses.module';
+import { reviewBookModule } from './modules/review-book/review-book.module';
 import { ttsModule } from './modules/tts/tts.module';
 import { usersModule } from './modules/users/users.module';
 
@@ -26,6 +27,7 @@ const app = new Elysia({ adapter: node() })
   .use(chaptersModule())
   .use(sentencesModule())
   .use(learnedCoursesModule())
+  .use(reviewBookModule())
   .use(courseCategoriesModule())
   .use(ttsModule())
   .use(aiModule())

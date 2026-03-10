@@ -8,16 +8,20 @@ datasource db {
 }
 
 model User {
-  id             Int                 @id @default(autoincrement())
-  name           String
-  email          String              @unique
-  avatarUrl      String?
-  passwordHash   String              @default("")
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  learnedCourses UserLearnedCourse[]
+  id                  Int                 @id @default(autoincrement())
+  name                String
+  email               String              @unique
+  avatarUrl           String?
+  passwordHash        String              @default("")
+  ignoreCase          Boolean             @default(true)
+  autoShowAnswerAfter Int?
+  autoAddReviewAfter  Int?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  learnedCourses      UserLearnedCourse[]
   chapterProgresses UserChapterProgress[]
-  sessions       UserSession[]
+  reviewSentences     UserReviewSentence[]
+  sessions            UserSession[]
 }
 
 model Course {
@@ -114,6 +118,20 @@ model Sentence {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   chapter     Chapter  @relation(fields: [chapterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reviewByUsers UserReviewSentence[]
 
   @@index([chapterId])
+}
+
+model UserReviewSentence {
+  userId      Int
+  sentenceId  Int
+  wrongCount  Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  sentence    Sentence @relation(fields: [sentenceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, sentenceId])
+  @@index([sentenceId])
 }

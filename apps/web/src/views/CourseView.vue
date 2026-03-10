@@ -11,6 +11,8 @@ const route = useRoute();
 const router = useRouter();
 const course = ref<Course | null>(null);
 const chapterProgress = ref<ChapterProgress[]>([]);
+const startPromptVisible = ref(false);
+const pendingChapterId = ref<number | null>(null);
 const source = computed(() => (route.query.source === 'mine' ? 'mine' : 'market'));
 const activeMenu = computed(() => (source.value === 'mine' ? 'mine' : 'market'));
 const chapterCount = computed(() => course.value?.chapters?.length || 0);
@@ -52,6 +54,19 @@ const recentPracticeChapter = computed(() => {
   if (!recentPracticeChapterId.value) return null;
   return orderedChapters.value.find((chapter) => chapter.id === recentPracticeChapterId.value) || null;
 });
+const pendingChapter = computed(() => {
+  if (!pendingChapterId.value) return null;
+  return orderedChapters.value.find((chapter) => chapter.id === pendingChapterId.value) || null;
+});
+const pendingChapterProgress = computed(() => {
+  if (!pendingChapterId.value) return null;
+  return chapterProgress.value.find((item) => item.chapterId === pendingChapterId.value) || null;
+});
+const pendingCanResume = computed(() => {
+  const progress = pendingChapterProgress.value;
+  if (!progress) return false;
+  return progress.currentSentenceIndex > 0;
+});
 
 const courseId = computed(() => {
   const parsed = courseIdParamSchema.safeParse({ courseId: route.params.courseId });
@@ -68,18 +83,31 @@ onMounted(async () => {
   chapterProgress.value = progressData;
 });
 
-function startPractice(chapterId: number) {
-  const progress = chapterProgress.value.find((item) => item.chapterId === chapterId);
-  const hasCheckpoint = !!progress && progress.completionCount === 0 && progress.currentSentenceIndex > 0;
+function goPractice(chapterId: number, mode: 'restart' | 'resume') {
+  closeStartPrompt();
   router.push({
     name: 'practice',
     params: { chapterId },
     query: {
       courseId: String(courseId.value),
       source: source.value,
-      start: hasCheckpoint ? 'resume' : 'restart',
+      start: mode,
     },
   });
+}
+
+function openStartPrompt(chapterId: number) {
+  pendingChapterId.value = chapterId;
+  startPromptVisible.value = true;
+}
+
+function closeStartPrompt() {
+  startPromptVisible.value = false;
+  pendingChapterId.value = null;
+}
+
+function startPractice(chapterId: number) {
+  openStartPrompt(chapterId);
 }
 
 function backToSource() {
@@ -96,7 +124,7 @@ function isRecentlyLearned(index: number) {
 
 function continueLearning() {
   if (!recentPracticeChapter.value) return;
-  startPractice(recentPracticeChapter.value.id);
+  openStartPrompt(recentPracticeChapter.value.id);
 }
 
 function formatPracticeTime(totalSeconds: number) {
@@ -140,6 +168,68 @@ function formatRecentPracticeTime(value: string | null) {
     content-class="flex-1 overflow-x-hidden px-3 pb-3 pt-0 md:px-4 md:pb-4 md:pt-0 xl:px-5 xl:pb-5 xl:pt-0"
   >
     <div class="-mx-3 md:-mx-4 xl:-mx-5 flex min-h-full flex-col">
+      <div v-if="startPromptVisible && pendingChapter" class="modal modal-open">
+        <div class="modal-box w-11/12 max-w-lg rounded-[1.5rem] border border-base-300 bg-base-100 p-0 shadow-2xl">
+          <div class="flex items-center justify-between border-b border-base-300/70 px-5 py-4 md:px-6">
+            <div>
+              <h3 class="text-xl font-black tracking-tight md:text-2xl">
+                {{ pendingCanResume ? '继续练习' : '开始练习' }}
+              </h3>
+              <p class="mt-1 text-sm text-base-content/56">{{ pendingChapter.title }}</p>
+            </div>
+            <button
+              type="button"
+              class="inline-flex h-9 w-9 items-center justify-center rounded-full text-base-content/70 transition hover:bg-base-200 hover:text-base-content"
+              @click="closeStartPrompt"
+            >
+              <Icon icon="mdi:close" class="text-xl" />
+            </button>
+          </div>
+
+          <div class="space-y-4 px-5 py-5 md:px-6 md:py-6">
+            <div role="alert" class="alert rounded-2xl border-0 bg-primary/8 px-4 py-3 text-primary">
+              <span class="text-sm font-semibold leading-6 md:text-base">
+                {{
+                  pendingCanResume
+                    ? `检测到你上次练到了第 ${((pendingChapterProgress?.currentSentenceIndex ?? 0) + 1)} 句，可以继续练习或重新开始。`
+                    : '准备开始本章节练习。'
+                }}
+              </span>
+            </div>
+
+            <div class="grid gap-3">
+              <button
+                v-if="pendingCanResume"
+                type="button"
+                class="btn btn-ghost h-14 justify-between rounded-[1rem] border border-base-300 bg-base-100 px-4 text-left text-base font-bold shadow-none hover:border-primary/30 hover:bg-base-200/55 md:h-16 md:px-5 md:text-lg"
+                @click="goPractice(pendingChapter.id, 'restart')"
+              >
+                <span class="inline-flex items-center gap-3">
+                  <Icon icon="solar:restart-linear" class="text-xl text-base-content/60 md:text-2xl" />
+                  <span>重新开始</span>
+                </span>
+                <Icon icon="solar:alt-arrow-right-linear" class="text-xl text-base-content/35 md:text-2xl" />
+              </button>
+
+              <button
+                type="button"
+                class="btn btn-primary h-14 justify-between rounded-[1rem] px-4 text-left text-base font-bold shadow-none md:h-16 md:px-5 md:text-lg"
+                @click="goPractice(pendingChapter.id, pendingCanResume ? 'resume' : 'restart')"
+              >
+                <span class="inline-flex items-center gap-3">
+                  <Icon icon="solar:play-circle-linear" class="text-xl md:text-2xl" />
+                  <span>{{ pendingCanResume ? '继续练习' : '开始练习' }}</span>
+                </span>
+                <Icon icon="solar:alt-arrow-right-linear" class="text-xl md:text-2xl" />
+              </button>
+            </div>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop">
+          <button type="button" @click="closeStartPrompt">关闭</button>
+        </form>
+      </div>
+
       <header class="sticky top-0 z-20 h-10 border-b border-base-300/70 bg-base-100/94 backdrop-blur">
         <div class="flex h-full items-center gap-3 px-2 md:px-3">
           <div class="flex min-w-0 items-center gap-2 md:gap-2.5">

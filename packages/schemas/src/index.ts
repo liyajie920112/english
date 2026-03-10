@@ -24,6 +24,11 @@ const FIELD_LABELS: Record<string, string> = {
   ukPhonetic: '英式音标',
   pos: '词性',
   meaning: '词义',
+  ignoreCase: '忽略大小写',
+  autoShowAnswerAfter: '自动显示答案',
+  autoAddReviewAfter: '记录到复习本',
+  sentenceId: '句子',
+  wrongCount: '错误次数',
 };
 
 function labelOf(issue: { path?: unknown[] }) {
@@ -155,6 +160,22 @@ const optionalCategoryId = z.preprocess(
     .optional(),
 );
 
+const optionalPracticeThreshold = (label: string) =>
+  z.preprocess(
+    (v) => {
+      if (v === '' || v === undefined) return undefined;
+      if (v === null) return null;
+      return Number(v);
+    },
+    z
+      .number({ error: `${label}取值不合法` })
+      .int({ message: `${label}取值不合法` })
+      .min(1, { message: `${label}取值不合法` })
+      .max(5, { message: `${label}取值不合法` })
+      .nullable()
+      .optional(),
+  );
+
 export const idParamSchema = z.object({
   id: positiveInt('ID'),
 });
@@ -232,6 +253,9 @@ export const loginSchema = z.object({
 export const updateProfileSchema = z.object({
   name: requiredString('用户名', 80).optional(),
   avatarUrl: optionalAvatarUrl,
+  ignoreCase: z.boolean().optional(),
+  autoShowAnswerAfter: optionalPracticeThreshold('自动显示答案'),
+  autoAddReviewAfter: optionalPracticeThreshold('记录到复习本'),
 });
 
 export const createCourseSchema = z.object({
@@ -287,12 +311,18 @@ export const createLearnedCourseSchema = z.object({
 export const completeChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
   durationSeconds: nonNegativeInt('练习时长').optional(),
+  currentSentenceIndex: nonNegativeInt('当前句序').optional(),
 });
 
 export const touchChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
   durationSeconds: nonNegativeInt('练习时长').optional(),
   currentSentenceIndex: nonNegativeInt('当前句序').optional(),
+});
+
+export const recordReviewSentenceSchema = z.object({
+  sentenceId: positiveInt('句子'),
+  wrongCount: nonNegativeInt('错误次数').optional(),
 });
 
 export const chapterProgressQuerySchema = z
@@ -330,6 +360,7 @@ export type UpdateSentenceInput = z.infer<typeof updateSentenceSchema>;
 export type CreateLearnedCourseInput = z.infer<typeof createLearnedCourseSchema>;
 export type CompleteChapterPracticeInput = z.infer<typeof completeChapterPracticeSchema>;
 export type TouchChapterPracticeInput = z.infer<typeof touchChapterPracticeSchema>;
+export type RecordReviewSentenceInput = z.infer<typeof recordReviewSentenceSchema>;
 export type ChapterProgressQuery = z.infer<typeof chapterProgressQuerySchema>;
 
 export { z };

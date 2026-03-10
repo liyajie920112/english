@@ -80,7 +80,13 @@ export function useAuth() {
     return currentUser.value;
   }
 
-  async function saveProfile(input: { name?: string; avatarUrl?: string }) {
+  async function saveProfile(input: {
+    name?: string;
+    avatarUrl?: string;
+    ignoreCase?: boolean;
+    autoShowAnswerAfter?: number | null;
+    autoAddReviewAfter?: number | null;
+  }) {
     const user = await updateCurrentUser(input);
     currentUser.value = user;
     return user;

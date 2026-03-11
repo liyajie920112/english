@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue';
 import WebShell from '../components/WebShell.vue';
 import { useAuth } from '../composables/useAuth';
 import { useTheme, type ThemeMode } from '../composables/useTheme';
+import type { PracticeDifficulty } from '../api/types';
 
 type SettingsSection = 'profile' | 'answer' | 'appearance';
 
@@ -23,6 +24,7 @@ const answerForm = ref({
   ignoreCase: true,
   autoShowAnswerAfter: 3 as number | null,
   autoAddReviewAfter: null as number | null,
+  practiceDifficulty: 'advanced' as PracticeDifficulty,
 });
 
 const sections: Array<{ key: SettingsSection; label: string; icon: string; description: string }> = [
@@ -46,6 +48,12 @@ const thresholdOptions = [
   { label: '错误5次后', value: 5 },
 ];
 
+const difficultyOptions: Array<{ label: string; value: PracticeDifficulty; description: string }> = [
+  { label: '初级', value: 'beginner', description: '练习句子、语块、组合语块和短语单词。' },
+  { label: '中级', value: 'intermediate', description: '练习句子、语块和组合语块。' },
+  { label: '高级', value: 'advanced', description: '只练习整句，保持当前模式。' },
+];
+
 watch(
   currentUser,
   (user) => {
@@ -57,6 +65,7 @@ watch(
       ignoreCase: user?.ignoreCase ?? true,
       autoShowAnswerAfter: user?.autoShowAnswerAfter ?? 3,
       autoAddReviewAfter: user?.autoAddReviewAfter ?? null,
+      practiceDifficulty: user?.practiceDifficulty ?? 'advanced',
     };
   },
   { immediate: true },
@@ -98,6 +107,7 @@ async function submitAnswerSettings() {
       ignoreCase: answerForm.value.ignoreCase,
       autoShowAnswerAfter: answerForm.value.autoShowAnswerAfter,
       autoAddReviewAfter: answerForm.value.autoAddReviewAfter,
+      practiceDifficulty: answerForm.value.practiceDifficulty,
     });
     setMessage('success', '答题设置已保存');
   } catch (error: any) {
@@ -199,6 +209,16 @@ async function submitAnswerSettings() {
                     </div>
                     <input v-model="answerForm.ignoreCase" type="checkbox" class="toggle toggle-primary mt-1" />
                   </div>
+                </div>
+
+                <div class="rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
+                  <h4 class="text-base font-bold text-base-content">练习难度</h4>
+                  <p class="mt-1 text-sm leading-6 text-base-content/58">保存你的默认练习难度。进入章节时仍可临时切换本次难度。</p>
+                  <select v-model="answerForm.practiceDifficulty" class="select select-bordered mt-4 w-full rounded-xl">
+                    <option v-for="item in difficultyOptions" :key="item.value" :value="item.value">
+                      {{ item.label }} - {{ item.description }}
+                    </option>
+                  </select>
                 </div>
 
                 <div class="rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">

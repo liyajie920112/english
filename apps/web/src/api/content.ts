@@ -48,17 +48,33 @@ export async function getMyChapterProgress(courseId?: number) {
   return data;
 }
 
-export async function reportChapterCompletion(chapterId: number, durationSeconds: number, currentSentenceIndex?: number) {
+export async function reportChapterCompletion(
+  chapterId: number,
+  durationSeconds: number,
+  currentSentenceIndex?: number,
+  currentPracticeItemIndex?: number,
+) {
   const { data } = await http.post('/me/chapter-progress/complete', {
     chapterId,
     durationSeconds,
     currentSentenceIndex,
+    currentPracticeItemIndex,
   });
   return data;
 }
 
-export async function touchChapterProgress(chapterId: number, durationSeconds: number, currentSentenceIndex?: number) {
-  const { data } = await http.post('/me/chapter-progress/touch', { chapterId, durationSeconds, currentSentenceIndex });
+export async function touchChapterProgress(
+  chapterId: number,
+  durationSeconds: number,
+  currentSentenceIndex?: number,
+  currentPracticeItemIndex?: number,
+) {
+  const { data } = await http.post('/me/chapter-progress/touch', {
+    chapterId,
+    durationSeconds,
+    currentSentenceIndex,
+    currentPracticeItemIndex,
+  });
   return data;
 }
 

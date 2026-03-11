@@ -13,6 +13,9 @@ export class SentencesService {
       ...(dto.wordMeta !== undefined
         ? { wordMeta: dto.wordMeta as unknown as Prisma.InputJsonValue }
         : {}),
+      ...(dto.practiceUnits !== undefined
+        ? { practiceUnits: dto.practiceUnits as unknown as Prisma.InputJsonValue }
+        : {}),
     };
     return prisma.sentence.create({ data });
   }
@@ -29,10 +32,14 @@ export class SentencesService {
   }
 
   update(id: number, dto: UpdateSentenceInput) {
+    const { wordMeta, practiceUnits, ...rest } = dto;
     const data: Prisma.SentenceUncheckedUpdateInput = {
-      ...dto,
-      ...(dto.wordMeta !== undefined
-        ? { wordMeta: dto.wordMeta as unknown as Prisma.InputJsonValue }
+      ...rest,
+      ...(wordMeta !== undefined
+        ? { wordMeta: wordMeta as unknown as Prisma.InputJsonValue }
+        : {}),
+      ...(practiceUnits !== undefined
+        ? { practiceUnits: practiceUnits as unknown as Prisma.InputJsonValue }
         : {}),
     };
     return prisma.sentence.update({ where: { id }, data });

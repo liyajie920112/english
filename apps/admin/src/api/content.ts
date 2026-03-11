@@ -49,6 +49,13 @@ export const aiApi = {
           pos?: string;
           meaning?: string;
         }>;
+        practiceUnits: Array<{
+          type: 'sentence' | 'chunk' | 'combo_chunk' | 'phrase_word';
+          text: string;
+          answerText: string;
+          order: number;
+          meta?: Record<string, unknown>;
+        }>;
       }>('/ai/word-meta', { englishText })
     ).data,
 };

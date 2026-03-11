@@ -11,6 +11,7 @@ function publicUser(user: {
   ignoreCase: boolean;
   autoShowAnswerAfter: number | null;
   autoAddReviewAfter: number | null;
+  practiceDifficulty: string;
   passwordHash?: string;
 }) {
   const { passwordHash: _passwordHash, ...safeUser } = user;
@@ -37,6 +38,7 @@ export class AuthService {
         ignoreCase: true,
         autoShowAnswerAfter: true,
         autoAddReviewAfter: true,
+        practiceDifficulty: true,
       },
     });
 
@@ -55,6 +57,7 @@ export class AuthService {
         ignoreCase: true,
         autoShowAnswerAfter: true,
         autoAddReviewAfter: true,
+        practiceDifficulty: true,
         passwordHash: true,
       },
     });
@@ -82,6 +85,7 @@ export class AuthService {
         ...(dto.ignoreCase !== undefined ? { ignoreCase: dto.ignoreCase } : {}),
         ...(dto.autoShowAnswerAfter !== undefined ? { autoShowAnswerAfter: dto.autoShowAnswerAfter } : {}),
         ...(dto.autoAddReviewAfter !== undefined ? { autoAddReviewAfter: dto.autoAddReviewAfter } : {}),
+        ...(dto.practiceDifficulty !== undefined ? { practiceDifficulty: dto.practiceDifficulty } : {}),
       },
       select: {
         id: true,
@@ -91,6 +95,7 @@ export class AuthService {
         ignoreCase: true,
         autoShowAnswerAfter: true,
         autoAddReviewAfter: true,
+        practiceDifficulty: true,
       },
     });
     return publicUser(updated);
@@ -119,6 +124,7 @@ export class AuthService {
             ignoreCase: true,
             autoShowAnswerAfter: true,
             autoAddReviewAfter: true,
+            practiceDifficulty: true,
           },
         },
       },

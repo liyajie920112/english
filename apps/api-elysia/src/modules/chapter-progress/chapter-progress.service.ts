@@ -25,6 +25,7 @@ export class ChapterProgressService {
         completionCount: true,
         totalPracticeSeconds: true,
         currentSentenceIndex: true,
+        currentPracticeItemIndex: true,
         lastPracticedAt: true,
       },
     });
@@ -51,6 +52,7 @@ export class ChapterProgressService {
           completionCount: { increment: 1 },
           totalPracticeSeconds: { increment: dto.durationSeconds ?? 0 },
           currentSentenceIndex: 0,
+          currentPracticeItemIndex: 0,
           lastPracticedAt: now,
         },
         create: {
@@ -59,6 +61,7 @@ export class ChapterProgressService {
           completionCount: 1,
           totalPracticeSeconds: dto.durationSeconds ?? 0,
           currentSentenceIndex: 0,
+          currentPracticeItemIndex: 0,
           lastPracticedAt: now,
         },
       }),
@@ -87,6 +90,7 @@ export class ChapterProgressService {
         update: {
           totalPracticeSeconds: { increment: dto.durationSeconds ?? 0 },
           currentSentenceIndex: dto.currentSentenceIndex ?? 0,
+          currentPracticeItemIndex: dto.currentPracticeItemIndex ?? 0,
           lastPracticedAt: now,
         },
         create: {
@@ -95,6 +99,7 @@ export class ChapterProgressService {
           completionCount: 0,
           totalPracticeSeconds: dto.durationSeconds ?? 0,
           currentSentenceIndex: dto.currentSentenceIndex ?? 0,
+          currentPracticeItemIndex: dto.currentPracticeItemIndex ?? 0,
           lastPracticedAt: now,
         },
       }),

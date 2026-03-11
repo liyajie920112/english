@@ -86,6 +86,7 @@ export function useAuth() {
     ignoreCase?: boolean;
     autoShowAnswerAfter?: number | null;
     autoAddReviewAfter?: number | null;
+    practiceDifficulty?: 'beginner' | 'intermediate' | 'advanced';
   }) {
     const user = await updateCurrentUser(input);
     currentUser.value = user;

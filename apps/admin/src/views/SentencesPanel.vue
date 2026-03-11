@@ -7,7 +7,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import { VueDraggable } from 'vue-draggable-plus';
 import { aiApi, chapterApi, sentenceApi } from '../api/content';
-import type { Chapter, Sentence, SentenceWordMeta } from '../api/types';
+import type { Chapter, PracticeUnit, Sentence, SentenceWordMeta } from '../api/types';
 import VForm from '../components/form/VForm.vue';
 import VInput from '../components/form/VInput.vue';
 import VNumber from '../components/form/VNumber.vue';
@@ -31,6 +31,7 @@ interface WorkspaceSentence {
   chineseText: string;
   audioUrl: string;
   wordMetaJson: string;
+  practiceUnitsJson: string;
   order: number;
   chapterId: number | undefined;
   status: WorkspaceStatus;
@@ -41,6 +42,7 @@ interface EditorValues {
   chineseText: string;
   audioUrl: string;
   wordMetaJson: string;
+  practiceUnitsJson: string;
   order: number;
   chapterId: number | undefined;
 }
@@ -65,6 +67,7 @@ const editorInitialValues = ref<EditorValues>({
   chineseText: '',
   audioUrl: '',
   wordMetaJson: '',
+  practiceUnitsJson: '',
   order: 1,
   chapterId: undefined,
 });
@@ -101,6 +104,7 @@ function createEmptyEditorValues(): EditorValues {
     chineseText: '',
     audioUrl: '',
     wordMetaJson: '',
+    practiceUnitsJson: '',
     order: nextSentenceOrder(),
     chapterId: selectedChapterId.value,
   };
@@ -122,6 +126,11 @@ function resolveApiError(error: unknown) {
 function stringifyWordMeta(wordMeta?: SentenceWordMeta[] | null) {
   if (!wordMeta || wordMeta.length === 0) return '';
   return JSON.stringify(wordMeta, null, 2);
+}
+
+function stringifyPracticeUnits(practiceUnits?: PracticeUnit[] | null) {
+  if (!practiceUnits || practiceUnits.length === 0) return '';
+  return JSON.stringify(practiceUnits, null, 2);
 }
 
 function parseWordMetaJson(raw: string | undefined) {
@@ -158,6 +167,46 @@ function parseWordMetaJson(raw: string | undefined) {
   }
 }
 
+function parsePracticeUnitsJson(raw: string | undefined) {
+  const source = (raw || '').trim();
+  if (!source) return undefined;
+  try {
+    const parsed = JSON.parse(source);
+    if (!Array.isArray(parsed)) {
+      ElMessage.error('练习单元格式不正确：必须是数组');
+      return null;
+    }
+
+    const normalized = parsed.map((item, index) => {
+      if (!item || typeof item !== 'object') {
+        throw new Error(`第${index + 1}项不是对象`);
+      }
+      const row = item as Record<string, unknown>;
+      const type = String(row.type || '').trim();
+      const text = String(row.text || '').trim();
+      const answerText = String(row.answerText || '').trim();
+      if (!['sentence', 'chunk', 'combo_chunk', 'phrase_word'].includes(type)) {
+        throw new Error(`第${index + 1}项type不合法`);
+      }
+      if (!text || !answerText) {
+        throw new Error(`第${index + 1}项缺少text或answerText`);
+      }
+      return {
+        type: type as PracticeUnit['type'],
+        text,
+        answerText,
+        order: Number.isInteger(row.order) ? Number(row.order) : index,
+        meta: row.meta && typeof row.meta === 'object' ? (row.meta as Record<string, unknown>) : undefined,
+      } satisfies PracticeUnit;
+    });
+    return normalized;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'JSON解析失败';
+    ElMessage.error(`练习单元格式错误：${message}`);
+    return null;
+  }
+}
+
 function toWorkspaceSentence(sentence: Sentence): WorkspaceSentence {
   return {
     key: `saved-${sentence.id}`,
@@ -167,6 +216,7 @@ function toWorkspaceSentence(sentence: Sentence): WorkspaceSentence {
     chineseText: sentence.chineseText || '',
     audioUrl: sentence.audioUrl || '',
     wordMetaJson: stringifyWordMeta(sentence.wordMeta),
+    practiceUnitsJson: stringifyPracticeUnits(sentence.practiceUnits),
     order: sentence.order,
     chapterId: sentence.chapterId,
     status: 'saved',
@@ -180,6 +230,7 @@ function getEditorValuesFromItem(item: WorkspaceSentence | null): EditorValues {
     chineseText: item.chineseText,
     audioUrl: item.audioUrl,
     wordMetaJson: item.wordMetaJson,
+    practiceUnitsJson: item.practiceUnitsJson,
     order: item.order,
     chapterId: item.chapterId,
   };
@@ -190,6 +241,7 @@ function applyEditorValuesToItem(item: WorkspaceSentence, values: EditorValues) 
   item.chineseText = values.chineseText;
   item.audioUrl = values.audioUrl;
   item.wordMetaJson = values.wordMetaJson;
+  item.practiceUnitsJson = values.practiceUnitsJson;
   item.order = values.order;
   item.chapterId = values.chapterId;
 }
@@ -202,6 +254,7 @@ function readEditorValues(): EditorValues | null {
     chineseText: String(values.chineseText || ''),
     audioUrl: String(values.audioUrl || ''),
     wordMetaJson: String(values.wordMetaJson || ''),
+    practiceUnitsJson: String(values.practiceUnitsJson || ''),
     order: Number(values.order ?? nextSentenceOrder()),
     chapterId: values.chapterId !== undefined && values.chapterId !== null ? Number(values.chapterId) : undefined,
   };
@@ -311,6 +364,7 @@ function buildDraftsFromBatch(lines: string[]) {
     chineseText: '',
     audioUrl: '',
     wordMetaJson: '',
+    practiceUnitsJson: '',
     order: startOrder + index,
     chapterId: selectedChapterId.value,
     status: 'draft' as WorkspaceStatus,
@@ -348,11 +402,13 @@ async function runAiForItem(item: WorkspaceSentence, notify = true) {
     const result = await aiApi.generateWordMeta(item.englishText.trim());
     item.chineseText = result.chineseText || '';
     item.wordMetaJson = JSON.stringify(result.wordMeta || [], null, 2);
+    item.practiceUnitsJson = JSON.stringify(result.practiceUnits || [], null, 2);
     item.status = item.persisted ? 'saved' : 'draft';
 
     if (isActive(item) && editorFormRef.value) {
       editorFormRef.value.setFieldValue('chineseText', item.chineseText);
       editorFormRef.value.setFieldValue('wordMetaJson', item.wordMetaJson);
+      editorFormRef.value.setFieldValue('practiceUnitsJson', item.practiceUnitsJson);
     }
 
     if (notify) {
@@ -454,12 +510,15 @@ async function applyReorderedItems(nextItems: WorkspaceSentence[]) {
 function validateDraftPayload(item: WorkspaceSentence) {
   const wordMeta = parseWordMetaJson(item.wordMetaJson);
   if (wordMeta === null) return null;
+  const practiceUnits = parsePracticeUnitsJson(item.practiceUnitsJson);
+  if (practiceUnits === null) return null;
 
   const payload = {
     englishText: item.englishText.trim(),
     chineseText: item.chineseText || undefined,
     audioUrl: item.audioUrl || undefined,
     wordMeta,
+    practiceUnits,
     order: item.order,
     chapterId: item.chapterId,
   };
@@ -763,6 +822,13 @@ onBeforeUnmount(() => {
                 type="textarea"
                 :rows="8"
                 placeholder='示例: [{"word":"Nice","usPhonetic":"naɪs","ukPhonetic":"naɪs","pos":"形容词","meaning":"好的"}]'
+              />
+              <VInput
+                name="practiceUnitsJson"
+                label="练习单元(JSON)"
+                type="textarea"
+                :rows="8"
+                placeholder='示例: [{"type":"sentence","text":"Nice to meet you","answerText":"Nice to meet you","order":0,"meta":{"meaning":"很高兴见到你"}}]'
               />
               <div class="inline-fields">
                 <VNumber name="order" label="排序" :min="0" />

@@ -4,15 +4,19 @@ import { courseIdParamSchema } from '@english/schemas';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getCourse, getMyChapterProgress } from '../api/content';
-import type { ChapterProgress, Course } from '../api/types';
+import type { ChapterProgress, Course, PracticeDifficulty } from '../api/types';
 import WebShell from '../components/WebShell.vue';
+import { useAuth } from '../composables/useAuth';
 
 const route = useRoute();
 const router = useRouter();
+const { currentUser } = useAuth();
 const course = ref<Course | null>(null);
 const chapterProgress = ref<ChapterProgress[]>([]);
 const startPromptVisible = ref(false);
 const pendingChapterId = ref<number | null>(null);
+const pendingDifficulty = ref<PracticeDifficulty>('advanced');
+const pendingPracticeMode = ref<'translate' | 'dictation' | 'listening'>('dictation');
 const source = computed(() => (route.query.source === 'mine' ? 'mine' : 'market'));
 const activeMenu = computed(() => (source.value === 'mine' ? 'mine' : 'market'));
 const chapterCount = computed(() => course.value?.chapters?.length || 0);
@@ -65,8 +69,68 @@ const pendingChapterProgress = computed(() => {
 const pendingCanResume = computed(() => {
   const progress = pendingChapterProgress.value;
   if (!progress) return false;
-  return progress.currentSentenceIndex > 0;
+  return progress.currentPracticeItemIndex > 0;
 });
+const difficultyOptions: Array<{
+  label: string;
+  value: PracticeDifficulty;
+  caption: string;
+  detail: string;
+  icon: string;
+}> = [
+  {
+    label: '初级',
+    value: 'beginner',
+    caption: '句子 + 语块 + 组合语块 + 短语单词',
+    detail: '适合刚接触章节内容时逐层拆解练习。',
+    icon: 'solar:layers-minimalistic-linear',
+  },
+  {
+    label: '中级',
+    value: 'intermediate',
+    caption: '句子 + 语块 + 组合语块',
+    detail: '保留结构化练习，减少单词级拆分。',
+    icon: 'solar:widget-4-linear',
+  },
+  {
+    label: '高级',
+    value: 'advanced',
+    caption: '仅练整句',
+    detail: '保持当前完整句子听写体验。',
+    icon: 'solar:document-text-linear',
+  },
+];
+const practiceModeOptions: Array<{
+  label: string;
+  value: 'translate' | 'dictation' | 'listening';
+  summary: string;
+  icon: string;
+}> = [
+  {
+    label: '中译英模式',
+    value: 'translate',
+    summary: '根据提示组织英文表达',
+    icon: 'solar:chat-round-line-linear',
+  },
+  {
+    label: '听写模式',
+    value: 'dictation',
+    summary: '边听边写强化句型',
+    icon: 'solar:pen-2-linear',
+  },
+  {
+    label: '听力模式',
+    value: 'listening',
+    summary: '聚焦整句听辨能力',
+    icon: 'solar:music-note-4-linear',
+  },
+];
+const selectedDifficultyOption = computed(
+  () => difficultyOptions.find((item) => item.value === pendingDifficulty.value) || difficultyOptions[2],
+);
+const selectedPracticeModeOption = computed(
+  () => practiceModeOptions.find((item) => item.value === pendingPracticeMode.value) || practiceModeOptions[1],
+);
 
 const courseId = computed(() => {
   const parsed = courseIdParamSchema.safeParse({ courseId: route.params.courseId });
@@ -92,12 +156,15 @@ function goPractice(chapterId: number, mode: 'restart' | 'resume') {
       courseId: String(courseId.value),
       source: source.value,
       start: mode,
+      difficulty: pendingDifficulty.value,
     },
   });
 }
 
 function openStartPrompt(chapterId: number) {
   pendingChapterId.value = chapterId;
+  pendingDifficulty.value = currentUser.value?.practiceDifficulty ?? 'advanced';
+  pendingPracticeMode.value = 'dictation';
   startPromptVisible.value = true;
 }
 
@@ -169,60 +236,153 @@ function formatRecentPracticeTime(value: string | null) {
   >
     <div class="-mx-3 md:-mx-4 xl:-mx-5 flex min-h-full flex-col">
       <div v-if="startPromptVisible && pendingChapter" class="modal modal-open">
-        <div class="modal-box w-11/12 max-w-lg rounded-[1.5rem] border border-base-300 bg-base-100 p-0 shadow-2xl">
-          <div class="flex items-center justify-between border-b border-base-300/70 px-5 py-4 md:px-6">
-            <div>
-              <h3 class="text-xl font-black tracking-tight md:text-2xl">
-                {{ pendingCanResume ? '继续练习' : '开始练习' }}
-              </h3>
-              <p class="mt-1 text-sm text-base-content/56">{{ pendingChapter.title }}</p>
-            </div>
-            <button
-              type="button"
-              class="inline-flex h-9 w-9 items-center justify-center rounded-full text-base-content/70 transition hover:bg-base-200 hover:text-base-content"
-              @click="closeStartPrompt"
-            >
-              <Icon icon="mdi:close" class="text-xl" />
-            </button>
-          </div>
+        <div class="modal-box w-11/12 max-w-5xl overflow-hidden rounded-[1.35rem] border border-base-300/70 bg-base-100 p-0 shadow-2xl">
+          <div class="grid min-h-[520px] lg:grid-cols-[280px_minmax(0,1fr)]">
+            <aside class="border-b border-base-300/70 bg-base-200/45 p-5 lg:border-b-0 lg:border-r">
+              <div class="flex h-full flex-col">
+                <div>
+                  <h3 class="text-2xl font-black tracking-tight text-base-content">选择练习模式</h3>
+                  <p class="mt-1.5 text-sm font-medium text-base-content/50">Select Practice Mode</p>
+                </div>
 
-          <div class="space-y-4 px-5 py-5 md:px-6 md:py-6">
-            <div role="alert" class="alert rounded-2xl border-0 bg-primary/8 px-4 py-3 text-primary">
-              <span class="text-sm font-semibold leading-6 md:text-base">
-                {{
-                  pendingCanResume
-                    ? `检测到你上次练到了第 ${((pendingChapterProgress?.currentSentenceIndex ?? 0) + 1)} 句，可以继续练习或重新开始。`
-                    : '准备开始本章节练习。'
-                }}
-              </span>
-            </div>
+                <div class="mt-7 space-y-3">
+                  <button
+                    v-for="mode in practiceModeOptions"
+                    :key="mode.value"
+                    type="button"
+                    class="card card-border w-full rounded-[1.1rem] bg-base-100 text-left shadow-sm transition hover:border-primary/60 hover:shadow-md"
+                    :class="pendingPracticeMode === mode.value ? 'border-primary/45' : 'border-base-300/70'"
+                    @click="pendingPracticeMode = mode.value"
+                  >
+                    <div class="card-body gap-3 px-4 py-4">
+                      <div class="flex items-center gap-3">
+                        <div class="avatar">
+                          <div
+                            class="w-14 rounded-[0.9rem]"
+                            :class="pendingPracticeMode === mode.value ? 'bg-primary/12 text-primary' : 'bg-base-200 text-base-content/55'"
+                          >
+                            <div class="flex h-full w-full items-center justify-center">
+                              <Icon :icon="mode.icon" class="text-3xl" />
+                            </div>
+                          </div>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                          <h4 class="truncate text-lg font-black text-base-content">{{ mode.label }}</h4>
+                          <p class="mt-1 text-xs leading-5 text-base-content/58">
+                            {{ mode.summary }}
+                          </p>
+                        </div>
+                        <Icon
+                          icon="solar:alt-arrow-right-linear"
+                          class="text-xl"
+                          :class="pendingPracticeMode === mode.value ? 'text-primary' : 'text-base-content/28'"
+                        />
+                      </div>
+                    </div>
+                  </button>
+                </div>
 
-            <div class="grid gap-3">
-              <button
-                v-if="pendingCanResume"
-                type="button"
-                class="btn btn-ghost h-14 justify-between rounded-[1rem] border border-base-300 bg-base-100 px-4 text-left text-base font-bold shadow-none hover:border-primary/30 hover:bg-base-200/55 md:h-16 md:px-5 md:text-lg"
-                @click="goPractice(pendingChapter.id, 'restart')"
-              >
-                <span class="inline-flex items-center gap-3">
-                  <Icon icon="solar:restart-linear" class="text-xl text-base-content/60 md:text-2xl" />
-                  <span>重新开始</span>
-                </span>
-                <Icon icon="solar:alt-arrow-right-linear" class="text-xl text-base-content/35 md:text-2xl" />
-              </button>
+                <div class="mt-auto rounded-[1rem] bg-primary/8 px-3.5 py-3 text-xs leading-5 text-primary">
+                  {{
+                    pendingCanResume
+                      ? `检测到你上次练到了第 ${((pendingChapterProgress?.currentPracticeItemIndex ?? 0) + 1)} 题，可以继续练习或重新开始。`
+                      : '准备开始本章节练习，先选择本次难度。'
+                  }}
+                </div>
+              </div>
+            </aside>
 
-              <button
-                type="button"
-                class="btn btn-primary h-14 justify-between rounded-[1rem] px-4 text-left text-base font-bold shadow-none md:h-16 md:px-5 md:text-lg"
-                @click="goPractice(pendingChapter.id, pendingCanResume ? 'resume' : 'restart')"
-              >
-                <span class="inline-flex items-center gap-3">
-                  <Icon icon="solar:play-circle-linear" class="text-xl md:text-2xl" />
-                  <span>{{ pendingCanResume ? '继续练习' : '开始练习' }}</span>
-                </span>
-                <Icon icon="solar:alt-arrow-right-linear" class="text-xl md:text-2xl" />
-              </button>
-            </div>
+            <section class="relative flex min-h-[520px] flex-col overflow-hidden">
+              <div class="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(247,134,49,0.22),transparent_24%),radial-gradient(circle_at_center,rgba(255,255,255,0.82),rgba(255,255,255,0.92))]"></div>
+              <div class="absolute inset-0 bg-[linear-gradient(135deg,rgba(255,248,240,0.98),rgba(255,255,255,0.92)_45%,rgba(255,241,227,0.98))]"></div>
+
+              <div class="relative flex items-start justify-end px-5 pt-4">
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-circle btn-sm text-base-content/58 hover:bg-base-200 hover:text-base-content"
+                  @click="closeStartPrompt"
+                >
+                  <Icon icon="mdi:close" class="text-2xl" />
+                </button>
+              </div>
+
+              <div class="relative flex flex-1 flex-col px-5 pb-5 pt-1 md:px-6 lg:px-7">
+                <div class="rounded-[1.1rem] border border-white/60 bg-white/72 p-5 backdrop-blur-sm">
+                  <div class="flex flex-wrap items-center gap-3">
+                    <span class="badge badge-primary border-0 rounded-full px-3 py-2 text-xs font-bold shadow-sm">{{ selectedPracticeModeOption.label }}</span>
+                    <span class="badge badge-soft badge-secondary border-0 rounded-full px-3 py-2 text-xs">
+                      {{ pendingChapter.title }}
+                    </span>
+                  </div>
+
+                  <h2 class="mt-4 text-4xl font-black tracking-[-0.06em] text-base-content md:text-5xl">
+                    {{ selectedPracticeModeOption.label }}
+                  </h2>
+                  <p class="mt-3 max-w-3xl text-base font-semibold leading-7 text-base-content/72 md:text-lg md:leading-8">
+                    {{ selectedPracticeModeOption.summary }}。{{ selectedDifficultyOption.detail }}
+                  </p>
+
+                  <div class="mt-6 flex flex-wrap items-center justify-between gap-3 text-sm md:text-base">
+                    <div class="inline-flex items-center gap-3 text-base-content/55">
+                      <Icon icon="solar:graph-up-linear" class="text-lg" />
+                      <span class="font-semibold">选择难度</span>
+                    </div>
+                    <p class="font-semibold text-base-content/62">
+                      <span class="font-black text-primary">{{ selectedDifficultyOption.label }}</span>
+                      <span class="mx-2 text-base-content/28">·</span>
+                      <span>{{ selectedDifficultyOption.caption }}</span>
+                    </p>
+                  </div>
+
+                  <div class="mt-5 grid gap-3 md:grid-cols-3">
+                    <button
+                      v-for="item in difficultyOptions"
+                      :key="item.value"
+                      type="button"
+                      class="card card-border rounded-[0.95rem] border-base-300 bg-base-100 text-left shadow-none transition hover:border-primary/40 hover:bg-primary/4"
+                      :class="pendingDifficulty === item.value ? 'border-primary bg-primary/8 shadow-sm' : ''"
+                      @click="pendingDifficulty = item.value"
+                    >
+                      <div class="card-body items-start gap-3 px-4 py-4">
+                        <div class="flex w-full items-start justify-between gap-3">
+                          <div>
+                            <p class="text-2xl font-black tracking-tight text-base-content">{{ item.label }}</p>
+                            <p class="mt-1.5 text-xs leading-5 text-base-content/52">{{ item.detail }}</p>
+                          </div>
+                        </div>
+
+                        <div class="mt-auto flex w-full items-center justify-between text-base-content/45">
+                          <Icon :icon="item.icon" class="text-[1.6rem]" />
+                          <span class="text-xs font-semibold tracking-[0.18em] uppercase">{{ item.value }}</span>
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="mt-auto border-t border-base-300/70 pt-5">
+                  <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                    <button
+                      v-if="pendingCanResume"
+                      type="button"
+                      class="btn btn-outline h-12 rounded-[0.95rem] border-primary/28 px-6 text-base font-bold text-primary shadow-none hover:border-primary hover:bg-primary/8"
+                      @click="goPractice(pendingChapter.id, 'restart')"
+                    >
+                      重新开始
+                    </button>
+
+                    <button
+                      type="button"
+                      class="btn btn-primary h-12 rounded-[0.95rem] px-8 text-base font-black shadow-lg shadow-primary/20"
+                      @click="goPractice(pendingChapter.id, pendingCanResume ? 'resume' : 'restart')"
+                    >
+                      {{ pendingCanResume ? '继续练习' : '开始练习' }}
+                      <Icon icon="solar:play-circle-bold" class="text-2xl" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
           </div>
         </div>
         <form method="dialog" class="modal-backdrop">

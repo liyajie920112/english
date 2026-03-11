@@ -1,3 +1,14 @@
+export type PracticeDifficulty = 'beginner' | 'intermediate' | 'advanced';
+export type PracticeUnitType = 'sentence' | 'chunk' | 'combo_chunk' | 'phrase_word';
+
+export interface PracticeUnit {
+  type: PracticeUnitType;
+  text: string;
+  answerText: string;
+  order: number;
+  meta?: Record<string, unknown> | null;
+}
+
 export interface SentenceWordMeta {
   word: string;
   usPhonetic?: string | null;
@@ -12,6 +23,7 @@ export interface Sentence {
   chineseText?: string | null;
   audioUrl?: string | null;
   wordMeta?: SentenceWordMeta[] | null;
+  practiceUnits?: PracticeUnit[] | null;
   order: number;
   chapterId: number;
 }
@@ -39,6 +51,7 @@ export interface ChapterProgress {
   completionCount: number;
   totalPracticeSeconds: number;
   currentSentenceIndex: number;
+  currentPracticeItemIndex: number;
   lastPracticedAt: string;
 }
 
@@ -58,6 +71,7 @@ export interface UserProfile {
   ignoreCase: boolean;
   autoShowAnswerAfter?: number | null;
   autoAddReviewAfter?: number | null;
+  practiceDifficulty: PracticeDifficulty;
 }
 
 export interface AuthPayload {

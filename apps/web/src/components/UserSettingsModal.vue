@@ -17,6 +17,7 @@ const message = ref('');
 const messageType = ref<'success' | 'error'>('success');
 const form = ref({
   ignoreCase: true,
+  ignorePersonNames: false,
   autoShowAnswerAfter: null as number | null,
   autoAddReviewAfter: null as number | null,
 });
@@ -37,6 +38,7 @@ watch(
     message.value = '';
     form.value = {
       ignoreCase: currentUser.value?.ignoreCase ?? true,
+      ignorePersonNames: currentUser.value?.ignorePersonNames ?? false,
       autoShowAnswerAfter: currentUser.value?.autoShowAnswerAfter ?? 3,
       autoAddReviewAfter: currentUser.value?.autoAddReviewAfter ?? null,
     };
@@ -53,6 +55,7 @@ async function submit() {
   try {
     await saveProfile({
       ignoreCase: form.value.ignoreCase,
+      ignorePersonNames: form.value.ignorePersonNames,
       autoShowAnswerAfter: form.value.autoShowAnswerAfter,
       autoAddReviewAfter: form.value.autoAddReviewAfter,
     });
@@ -116,6 +119,16 @@ function closeModal() {
                 <p class="mt-1 text-sm leading-6 text-base-content/58">开启后，判题时会把 Hello 和 hello 视为正确。</p>
               </div>
               <input v-model="form.ignoreCase" type="checkbox" class="toggle toggle-primary mt-1" />
+            </div>
+          </div>
+
+          <div class="space-y-3 rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <h4 class="text-base font-bold text-base-content">忽略人名</h4>
+                <p class="mt-1 text-sm leading-6 text-base-content/58">开启后，AI 标注为人名的单词会在练习中自动跳过。</p>
+              </div>
+              <input v-model="form.ignorePersonNames" type="checkbox" class="toggle toggle-primary mt-1" />
             </div>
           </div>
 

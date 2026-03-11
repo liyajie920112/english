@@ -14,6 +14,20 @@ export interface SentenceWordMeta {
   usPhonetic?: string | null;
   ukPhonetic?: string | null;
   pos?: string | null;
+  posTag?:
+    | 'noun'
+    | 'verb'
+    | 'adjective'
+    | 'adverb'
+    | 'pronoun'
+    | 'preposition'
+    | 'article'
+    | 'modal'
+    | 'conjunction'
+    | 'interjection'
+    | 'phrase'
+    | 'person_name'
+    | null;
   meaning?: string | null;
 }
 
@@ -52,6 +66,9 @@ export interface ChapterProgress {
   totalPracticeSeconds: number;
   currentSentenceIndex: number;
   currentPracticeItemIndex: number;
+  beginnerPracticeItemIndex: number;
+  intermediatePracticeItemIndex: number;
+  advancedPracticeItemIndex: number;
   lastPracticedAt: string;
 }
 
@@ -69,6 +86,7 @@ export interface UserProfile {
   email: string;
   avatarUrl?: string | null;
   ignoreCase: boolean;
+  ignorePersonNames: boolean;
   autoShowAnswerAfter?: number | null;
   autoAddReviewAfter?: number | null;
   practiceDifficulty: PracticeDifficulty;

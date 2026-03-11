@@ -1,0 +1,2 @@
+ALTER TABLE "User"
+ADD COLUMN "ignorePersonNames" BOOLEAN NOT NULL DEFAULT false;

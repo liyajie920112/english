@@ -1,4 +1,5 @@
 import { z } from 'zod';
+export { z } from 'zod';
 
 const FIELD_LABELS: Record<string, string> = {
   id: 'ID',
@@ -24,7 +25,9 @@ const FIELD_LABELS: Record<string, string> = {
   ukPhonetic: '英式音标',
   pos: '词性',
   meaning: '词义',
+  posTag: '词性枚举',
   ignoreCase: '忽略大小写',
+  ignorePersonNames: '忽略人名',
   autoShowAnswerAfter: '自动显示答案',
   autoAddReviewAfter: '记录到复习本',
   practiceDifficulty: '练习难度',
@@ -35,6 +38,7 @@ const FIELD_LABELS: Record<string, string> = {
   answerText: '答案文本',
   meta: '扩展信息',
   currentPracticeItemIndex: '当前练习项序号',
+  difficulty: '练习难度',
 };
 
 function labelOf(issue: { path?: unknown[] }) {
@@ -190,6 +194,26 @@ export const practiceUnitTypeSchema = z.enum(['sentence', 'chunk', 'combo_chunk'
   error: '练习单元类型取值不合法',
 });
 
+export const wordPosTagSchema = z.enum(
+  [
+    'noun',
+    'verb',
+    'adjective',
+    'adverb',
+    'pronoun',
+    'preposition',
+    'article',
+    'modal',
+    'conjunction',
+    'interjection',
+    'phrase',
+    'person_name',
+  ],
+  {
+    error: '词性枚举取值不合法',
+  },
+);
+
 export const practiceUnitSchema = z.object({
   type: practiceUnitTypeSchema,
   text: requiredString('文本', 500),
@@ -276,6 +300,7 @@ export const updateProfileSchema = z.object({
   name: requiredString('用户名', 80).optional(),
   avatarUrl: optionalAvatarUrl,
   ignoreCase: z.boolean().optional(),
+  ignorePersonNames: z.boolean().optional(),
   autoShowAnswerAfter: optionalPracticeThreshold('自动显示答案'),
   autoAddReviewAfter: optionalPracticeThreshold('记录到复习本'),
   practiceDifficulty: practiceDifficultySchema.optional(),
@@ -317,6 +342,7 @@ export const createSentenceSchema = z.object({
         usPhonetic: optionalTrimmedString('美式音标', 120),
         ukPhonetic: optionalTrimmedString('英式音标', 120),
         pos: optionalTrimmedString('词性', 50),
+        posTag: wordPosTagSchema.optional(),
         meaning: optionalTrimmedString('词义', 200),
       }),
     )
@@ -334,6 +360,7 @@ export const createLearnedCourseSchema = z.object({
 
 export const completeChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
+  difficulty: practiceDifficultySchema,
   durationSeconds: nonNegativeInt('练习时长').optional(),
   currentSentenceIndex: nonNegativeInt('当前句序').optional(),
   currentPracticeItemIndex: nonNegativeInt('当前练习项序号').optional(),
@@ -341,9 +368,14 @@ export const completeChapterPracticeSchema = z.object({
 
 export const touchChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
+  difficulty: practiceDifficultySchema,
   durationSeconds: nonNegativeInt('练习时长').optional(),
   currentSentenceIndex: nonNegativeInt('当前句序').optional(),
   currentPracticeItemIndex: nonNegativeInt('当前练习项序号').optional(),
+});
+
+export const resetChapterPracticeSchema = z.object({
+  chapterId: positiveInt('章节'),
 });
 
 export const recordReviewSentenceSchema = z.object({
@@ -390,5 +422,4 @@ export type CompleteChapterPracticeInput = z.infer<typeof completeChapterPractic
 export type TouchChapterPracticeInput = z.infer<typeof touchChapterPracticeSchema>;
 export type RecordReviewSentenceInput = z.infer<typeof recordReviewSentenceSchema>;
 export type ChapterProgressQuery = z.infer<typeof chapterProgressQuerySchema>;
-
-export { z };
+export type ResetChapterPracticeInput = z.infer<typeof resetChapterPracticeSchema>;

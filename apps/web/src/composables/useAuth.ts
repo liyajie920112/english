@@ -84,6 +84,7 @@ export function useAuth() {
     name?: string;
     avatarUrl?: string;
     ignoreCase?: boolean;
+    ignorePersonNames?: boolean;
     autoShowAnswerAfter?: number | null;
     autoAddReviewAfter?: number | null;
     practiceDifficulty?: 'beginner' | 'intermediate' | 'advanced';

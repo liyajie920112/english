@@ -22,6 +22,7 @@ const profileForm = ref({
 });
 const answerForm = ref({
   ignoreCase: true,
+  ignorePersonNames: false,
   autoShowAnswerAfter: 3 as number | null,
   autoAddReviewAfter: null as number | null,
   practiceDifficulty: 'advanced' as PracticeDifficulty,
@@ -63,6 +64,7 @@ watch(
     };
     answerForm.value = {
       ignoreCase: user?.ignoreCase ?? true,
+      ignorePersonNames: user?.ignorePersonNames ?? false,
       autoShowAnswerAfter: user?.autoShowAnswerAfter ?? 3,
       autoAddReviewAfter: user?.autoAddReviewAfter ?? null,
       practiceDifficulty: user?.practiceDifficulty ?? 'advanced',
@@ -105,6 +107,7 @@ async function submitAnswerSettings() {
   try {
     await saveProfile({
       ignoreCase: answerForm.value.ignoreCase,
+      ignorePersonNames: answerForm.value.ignorePersonNames,
       autoShowAnswerAfter: answerForm.value.autoShowAnswerAfter,
       autoAddReviewAfter: answerForm.value.autoAddReviewAfter,
       practiceDifficulty: answerForm.value.practiceDifficulty,
@@ -208,6 +211,18 @@ async function submitAnswerSettings() {
                       <p class="mt-1 text-sm leading-6 text-base-content/58">开启后，判题时会把 Hello 和 hello 视为正确。</p>
                     </div>
                     <input v-model="answerForm.ignoreCase" type="checkbox" class="toggle toggle-primary mt-1" />
+                  </div>
+                </div>
+
+                <div class="rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
+                  <div class="flex items-start justify-between gap-4">
+                    <div>
+                      <h4 class="text-base font-bold text-base-content">忽略人名</h4>
+                      <p class="mt-1 text-sm leading-6 text-base-content/58">
+                        开启后，AI 标注为“人名”的单词会在练习时自动跳过，无需手动输入。
+                      </p>
+                    </div>
+                    <input v-model="answerForm.ignorePersonNames" type="checkbox" class="toggle toggle-primary mt-1" />
                   </div>
                 </div>
 

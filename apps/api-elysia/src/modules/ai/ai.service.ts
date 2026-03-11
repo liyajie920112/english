@@ -10,6 +10,19 @@ export interface WordMetaItem {
   usPhonetic?: string;
   ukPhonetic?: string;
   pos?: string;
+  posTag?:
+    | 'noun'
+    | 'verb'
+    | 'adjective'
+    | 'adverb'
+    | 'pronoun'
+    | 'preposition'
+    | 'article'
+    | 'modal'
+    | 'conjunction'
+    | 'interjection'
+    | 'phrase'
+    | 'person_name';
   meaning?: string;
 }
 
@@ -53,6 +66,42 @@ function getClient() {
 }
 
 export class AiService {
+  private normalizePosTag(value: unknown): WordMetaItem['posTag'] {
+    const raw = String(value || '').trim();
+    if (
+      raw === 'noun' ||
+      raw === 'verb' ||
+      raw === 'adjective' ||
+      raw === 'adverb' ||
+      raw === 'pronoun' ||
+      raw === 'preposition' ||
+      raw === 'article' ||
+      raw === 'modal' ||
+      raw === 'conjunction' ||
+      raw === 'interjection' ||
+      raw === 'phrase' ||
+      raw === 'person_name'
+    ) {
+      return raw;
+    }
+    return undefined;
+  }
+
+  private sanitizePracticeUnitMeaning(value: unknown) {
+    const raw = String(value || '').trim();
+    if (!raw) return undefined;
+
+    const normalized = raw.replace(/\s+/g, '');
+    const labelLikePattern =
+      /^(问候|自我介绍|寒暄|礼貌|时间|地点|情绪|称呼|告别|介绍|数字|颜色|家庭|学校|职业|购物|点餐|出行|日常)(语块|短语|表达|句型|结构|模式)$|^(问候语|自我介绍|寒暄|礼貌表达|时间表达|地点表达|情绪表达)$/;
+
+    if (labelLikePattern.test(normalized)) {
+      return undefined;
+    }
+
+    return raw;
+  }
+
   private normalizeWordMeta(parsed: unknown): WordMetaItem[] {
     if (!Array.isArray(parsed)) {
       throw new HttpError(502, 'AI返回格式错误，wordMeta必须为数组');
@@ -69,11 +118,13 @@ export class AiService {
         throw new HttpError(502, `AI返回第${index + 1}项缺少word`);
       }
 
+      const posTag = this.normalizePosTag(row.posTag);
       return {
         word,
         usPhonetic: String(row.usPhonetic || '').trim() || undefined,
         ukPhonetic: String(row.ukPhonetic || '').trim() || undefined,
-        pos: String(row.pos || '').trim() || undefined,
+        pos: String(row.pos || '').trim() || (posTag === 'person_name' ? '人名' : undefined),
+        posTag,
         meaning: String(row.meaning || '').trim() || undefined,
       } satisfies WordMetaItem;
     });
@@ -159,10 +210,16 @@ export class AiService {
       }
 
       const metaSource = value.meta && typeof value.meta === 'object' ? value.meta : undefined;
+      const sanitizedMeaning = this.sanitizePracticeUnitMeaning(metaSource?.meaning);
       const meta: Record<string, unknown> = {
         ...(fallbackChineseText ? { chineseText: fallbackChineseText } : {}),
         ...(metaSource || {}),
+        ...(sanitizedMeaning ? { meaning: sanitizedMeaning } : {}),
       };
+
+      if (!sanitizedMeaning) {
+        delete meta.meaning;
+      }
 
       normalizedUnits.push({
         type: value.type,
@@ -187,18 +244,21 @@ export class AiService {
     return [
       '你是英语教学数据标注助手。',
       '请对输入英文句子生成中文释义与逐词标注，返回严格JSON对象，不要返回任何解释文本。',
-      'JSON结构为: {"chineseText":"","wordMeta":[{"word":"","usPhonetic":"","ukPhonetic":"","pos":"","meaning":""}],"practiceUnits":[{"type":"sentence|chunk|combo_chunk|phrase_word","text":"","answerText":"","meta":{"meaning":""}}]}',
+      'JSON结构为: {"chineseText":"","wordMeta":[{"word":"","usPhonetic":"","ukPhonetic":"","pos":"","posTag":"","meaning":""}],"practiceUnits":[{"type":"sentence|chunk|combo_chunk|phrase_word","text":"","answerText":"","meta":{"meaning":""}}]}',
       '要求:',
       '0) 必须返回合法JSON对象，且包含chineseText和wordMeta字段。',
       '1) word必须与句子分词一致，不包含标点。',
       '2) usPhonetic和ukPhonetic要根据当前单词在句子中的读法给出，不确定可留空字符串。',
-      '3) pos用中文简短词性，如 名词/动词/形容词/副词/代词/介词/冠词/情态动词。',
-      '4) meaning给中文词义，简短准确。',
-      '5) chineseText必须是整句中文释义。',
-      '6) practiceUnits必须包含 sentence 类型，且其 text 和 answerText 都是原句。',
-      '7) chunk 表示常见语块，combo_chunk 表示更大的组合语块，phrase_word 表示短语或单词。',
-      '8) practiceUnits 的 meta.meaning 给该练习单元的中文提示，可为空字符串。',
-      '9) 输出必须是JSON对象，不要markdown代码块。',
+      '3) pos用中文简短词性，如 名词/动词/形容词/副词/代词/介词/冠词/情态动词/人名。',
+      '4) posTag必须输出英文枚举，只允许这些值：noun, verb, adjective, adverb, pronoun, preposition, article, modal, conjunction, interjection, phrase, person_name。',
+      '5) 如果该词是人名，pos 必须写“人名”，posTag 必须写 person_name。',
+      '6) meaning给中文词义，简短准确。',
+      '7) chineseText必须是整句中文释义。',
+      '8) practiceUnits必须包含 sentence 类型，且其 text 和 answerText 都是原句。',
+      '9) chunk 表示常见语块，combo_chunk 表示更大的组合语块，phrase_word 表示短语或单词。',
+      '10) practiceUnits 的 meta.meaning 必须是该练习单元文本本身的中文含义、直译或自然意译，可为空字符串。',
+      '11) 严禁输出“问候语块”“自我介绍语块”“时间表达”“礼貌表达”等分类标签式提示。',
+      '12) 输出必须是JSON对象，不要markdown代码块。',
       `英文句子: ${text}`,
     ].join('\n');
   }

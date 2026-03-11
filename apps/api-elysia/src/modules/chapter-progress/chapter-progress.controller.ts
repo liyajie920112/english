@@ -3,6 +3,8 @@ import {
   completeChapterPracticeSchema,
   type ChapterProgressQuery,
   type CompleteChapterPracticeInput,
+  resetChapterPracticeSchema,
+  type ResetChapterPracticeInput,
   touchChapterPracticeSchema,
   type TouchChapterPracticeInput,
 } from '@english/schemas';
@@ -29,5 +31,10 @@ export function chapterProgressController(service: ChapterProgressService) {
       const user = await authService.requireUser(headers.authorization);
       const parsed = parseOrThrow<TouchChapterPracticeInput>(touchChapterPracticeSchema, body);
       return service.touch(user.id, parsed);
+    })
+    .post('/me/chapter-progress/reset', async ({ headers, body }) => {
+      const user = await authService.requireUser(headers.authorization);
+      const parsed = parseOrThrow<ResetChapterPracticeInput>(resetChapterPracticeSchema, body);
+      return service.reset(user.id, parsed);
     });
 }

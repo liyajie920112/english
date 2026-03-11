@@ -14,6 +14,7 @@ model User {
   avatarUrl           String?
   passwordHash        String              @default("")
   ignoreCase          Boolean             @default(true)
+  ignorePersonNames   Boolean             @default(false)
   autoShowAnswerAfter Int?
   autoAddReviewAfter  Int?
   practiceDifficulty  String              @default("advanced")
@@ -98,6 +99,9 @@ model UserChapterProgress {
   totalPracticeSeconds  Int      @default(0)
   currentSentenceIndex  Int      @default(0)
   currentPracticeItemIndex Int   @default(0)
+  beginnerPracticeItemIndex Int  @default(0)
+  intermediatePracticeItemIndex Int @default(0)
+  advancedPracticeItemIndex Int  @default(0)
   lastPracticedAt       DateTime @default(now())
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt

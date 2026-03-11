@@ -47,6 +47,20 @@ export interface SentenceWordMeta {
   usPhonetic?: string | null;
   ukPhonetic?: string | null;
   pos?: string | null;
+  posTag?:
+    | 'noun'
+    | 'verb'
+    | 'adjective'
+    | 'adverb'
+    | 'pronoun'
+    | 'preposition'
+    | 'article'
+    | 'modal'
+    | 'conjunction'
+    | 'interjection'
+    | 'phrase'
+    | 'person_name'
+    | null;
   meaning?: string | null;
 }
 

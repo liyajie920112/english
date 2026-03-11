@@ -50,12 +50,14 @@ export async function getMyChapterProgress(courseId?: number) {
 
 export async function reportChapterCompletion(
   chapterId: number,
+  difficulty: import('./types').PracticeDifficulty,
   durationSeconds: number,
   currentSentenceIndex?: number,
   currentPracticeItemIndex?: number,
 ) {
   const { data } = await http.post('/me/chapter-progress/complete', {
     chapterId,
+    difficulty,
     durationSeconds,
     currentSentenceIndex,
     currentPracticeItemIndex,
@@ -65,16 +67,23 @@ export async function reportChapterCompletion(
 
 export async function touchChapterProgress(
   chapterId: number,
+  difficulty: import('./types').PracticeDifficulty,
   durationSeconds: number,
   currentSentenceIndex?: number,
   currentPracticeItemIndex?: number,
 ) {
   const { data } = await http.post('/me/chapter-progress/touch', {
     chapterId,
+    difficulty,
     durationSeconds,
     currentSentenceIndex,
     currentPracticeItemIndex,
   });
+  return data;
+}
+
+export async function resetChapterProgress(chapterId: number) {
+  const { data } = await http.post('/me/chapter-progress/reset', { chapterId });
   return data;
 }
 

@@ -9,6 +9,7 @@ function publicUser(user: {
   email: string;
   avatarUrl: string | null;
   ignoreCase: boolean;
+  ignorePersonNames: boolean;
   autoShowAnswerAfter: number | null;
   autoAddReviewAfter: number | null;
   practiceDifficulty: string;
@@ -36,6 +37,7 @@ export class AuthService {
         email: true,
         avatarUrl: true,
         ignoreCase: true,
+        ignorePersonNames: true,
         autoShowAnswerAfter: true,
         autoAddReviewAfter: true,
         practiceDifficulty: true,
@@ -55,6 +57,7 @@ export class AuthService {
         email: true,
         avatarUrl: true,
         ignoreCase: true,
+        ignorePersonNames: true,
         autoShowAnswerAfter: true,
         autoAddReviewAfter: true,
         practiceDifficulty: true,
@@ -83,6 +86,7 @@ export class AuthService {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
         ...(dto.avatarUrl !== undefined ? { avatarUrl: dto.avatarUrl ?? null } : {}),
         ...(dto.ignoreCase !== undefined ? { ignoreCase: dto.ignoreCase } : {}),
+        ...(dto.ignorePersonNames !== undefined ? { ignorePersonNames: dto.ignorePersonNames } : {}),
         ...(dto.autoShowAnswerAfter !== undefined ? { autoShowAnswerAfter: dto.autoShowAnswerAfter } : {}),
         ...(dto.autoAddReviewAfter !== undefined ? { autoAddReviewAfter: dto.autoAddReviewAfter } : {}),
         ...(dto.practiceDifficulty !== undefined ? { practiceDifficulty: dto.practiceDifficulty } : {}),
@@ -93,6 +97,7 @@ export class AuthService {
         email: true,
         avatarUrl: true,
         ignoreCase: true,
+        ignorePersonNames: true,
         autoShowAnswerAfter: true,
         autoAddReviewAfter: true,
         practiceDifficulty: true,
@@ -122,6 +127,7 @@ export class AuthService {
             email: true,
             avatarUrl: true,
             ignoreCase: true,
+            ignorePersonNames: true,
             autoShowAnswerAfter: true,
             autoAddReviewAfter: true,
             practiceDifficulty: true,

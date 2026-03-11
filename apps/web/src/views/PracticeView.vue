@@ -272,17 +272,21 @@ const nextChapterId = computed(() => {
   return lessonChapters.value[pos + 1]?.id ?? null;
 });
 const showCorrectionRow = computed(() => forcedRevealMistakes.value && wrongWordIndexes.value.length > 0);
+function difficultyCheckpointIndex(progress: ChapterProgress | null | undefined, currentDifficulty: PracticeDifficulty) {
+  if (!progress) return 0;
+  if (currentDifficulty === 'beginner') return progress.beginnerPracticeItemIndex || 0;
+  if (currentDifficulty === 'intermediate') return progress.intermediatePracticeItemIndex || 0;
+  return progress.advancedPracticeItemIndex || 0;
+}
 const resumePracticeItemIndex = computed(() => {
   if (!chapterProgress.value || !practiceItems.value.length) return 0;
-  return Math.min(Math.max(chapterProgress.value.currentPracticeItemIndex || 0, 0), practiceItems.value.length - 1);
+  return Math.min(Math.max(difficultyCheckpointIndex(chapterProgress.value, difficulty.value), 0), practiceItems.value.length - 1);
 });
 const canResumeFromCheckpoint = computed(() => {
   if (!chapterProgress.value) return false;
   if (!practiceItems.value.length) return false;
-  return (
-    chapterProgress.value.currentPracticeItemIndex > 0 &&
-    chapterProgress.value.currentPracticeItemIndex < practiceItems.value.length
-  );
+  const checkpointIndex = difficultyCheckpointIndex(chapterProgress.value, difficulty.value);
+  return checkpointIndex > 0 && checkpointIndex < practiceItems.value.length;
 });
 const currentChapter = computed(() => lessonChapters.value.find((chapter) => chapter.id === chapterId.value) || null);
 const currentSourceSentenceIndex = computed(() => {
@@ -294,6 +298,7 @@ const currentSourceSentenceIndex = computed(() => {
 const visibleReadyPromptItems = computed(() => practiceItems.value);
 const readyPromptVisible = computed(() => !!currentSentence.value && !audioUnlocked.value);
 const ignoreCaseEnabled = computed(() => currentUser.value?.ignoreCase ?? true);
+const ignorePersonNamesEnabled = computed(() => currentUser.value?.ignorePersonNames ?? false);
 const autoShowAnswerAfter = computed(() => currentUser.value?.autoShowAnswerAfter ?? 3);
 const autoAddReviewAfter = computed(() => currentUser.value?.autoAddReviewAfter ?? null);
 
@@ -302,9 +307,43 @@ function normalizeWord(value: string) {
   return ignoreCaseEnabled.value ? sanitized.toLowerCase() : sanitized;
 }
 
+function isIgnoredPersonNameWord(token: string) {
+  if (!ignorePersonNamesEnabled.value) return false;
+  const meta = findWordMeta(token.replace(/[.,!?]+$/g, ''));
+  return meta?.posTag === 'person_name';
+}
+
+function getIgnoredWordIndexes() {
+  return words.value
+    .map((word, index) => (isIgnoredPersonNameWord(word) ? index : -1))
+    .filter((index) => index !== -1);
+}
+
+function getReadonlyWordIndexes() {
+  return Array.from(new Set([...correctWordIndexes.value, ...getIgnoredWordIndexes()])).sort((a, b) => a - b);
+}
+
+function firstEditableWordIndex() {
+  for (let index = 0; index < words.value.length; index += 1) {
+    if (!isIgnoredPersonNameWord(words.value[index])) return index;
+  }
+  return 0;
+}
+
+function findNextEditableWordIndex(startIndex: number, direction: 'prev' | 'next') {
+  const step = direction === 'next' ? 1 : -1;
+  const readonlySet = new Set(getReadonlyWordIndexes());
+  let index = startIndex + step;
+  while (index >= 0 && index < words.value.length) {
+    if (!readonlySet.has(index)) return index;
+    index += step;
+  }
+  return startIndex;
+}
+
 function resetForSentence() {
-  inputWords.value = Array.from({ length: words.value.length }, () => '');
-  activeWordIndex.value = 0;
+  inputWords.value = words.value.map((word, index) => (isIgnoredPersonNameWord(word) ? word : ''));
+  activeWordIndex.value = firstEditableWordIndex();
   wrongWordIndexes.value = [];
   correctWordIndexes.value = [];
   showAnswer.value = false;
@@ -312,7 +351,7 @@ function resetForSentence() {
   answerPreviewVisible.value = false;
   solvedCurrentSentence.value = false;
   phoneticMode.value = 'us';
-  nextTick(() => rowRef.value?.focusWord(0));
+  nextTick(() => rowRef.value?.focusWord(activeWordIndex.value));
 }
 
 function resetPractice() {
@@ -463,6 +502,7 @@ async function persistExitPracticeProgress() {
       : currentSourceSentenceIndex.value;
   await touchChapterProgress(
     chapterId.value,
+    difficulty.value,
     elapsedSeconds.value,
     nextSentenceIndex,
     nextPracticeItemIndex,
@@ -601,6 +641,7 @@ function checkWord(index: number) {
     chapterCompletionReported.value = true;
     void reportChapterCompletion(
       chapterId.value,
+      difficulty.value,
       elapsedSeconds.value,
       currentSourceSentenceIndex.value,
       practiceItemIndex.value,
@@ -611,6 +652,7 @@ function checkWord(index: number) {
 
   const wrongIndexes = words.value
     .map((targetWord, wordIndex) => {
+      if (isIgnoredPersonNameWord(targetWord)) return -1;
       const typed = normalizeWord(inputWords.value[wordIndex] || '');
       const target = normalizeWord(targetWord);
       return typed !== target ? wordIndex : -1;
@@ -623,7 +665,7 @@ function checkWord(index: number) {
     const wrongSet = new Set(wrongIndexes);
     correctWordIndexes.value = words.value
       .map((_, wordIndex) => wordIndex)
-      .filter((wordIndex) => !wrongSet.has(wordIndex));
+      .filter((wordIndex) => !wrongSet.has(wordIndex) && !isIgnoredPersonNameWord(words.value[wordIndex]));
     wrongWordIndexes.value = wrongIndexes;
     wrongShakeNonce.value += 1;
     currentStreak.value = 0;
@@ -697,7 +739,11 @@ function handleSpaceWord(index: number) {
     return;
   }
 
-  const nextIndex = Math.min(index + 1, Math.max(words.value.length - 1, 0));
+  const nextIndex = findNextEditableWordIndex(index, 'next');
+  if (nextIndex === index) {
+    checkWord(index);
+    return;
+  }
   activeWordIndex.value = nextIndex;
   rowRef.value?.focusWord(nextIndex);
 }
@@ -705,7 +751,8 @@ function handleSpaceWord(index: number) {
 function handleBackspaceEmpty(index: number) {
   if (showAnswer.value || index <= 0) return;
   playKeyTapFx();
-  const prevIndex = index - 1;
+  const prevIndex = findNextEditableWordIndex(index, 'prev');
+  if (prevIndex === index) return;
   activeWordIndex.value = prevIndex;
   rowRef.value?.focusWordWithOptions(prevIndex, { select: false, toEnd: true });
 }
@@ -997,7 +1044,7 @@ onBeforeUnmount(() => {
         :words="words"
         :active-index="activeWordIndex"
         :wrong-indexes="wrongWordIndexes"
-        :readonly-indexes="correctWordIndexes"
+        :readonly-indexes="getReadonlyWordIndexes()"
         :correction-indexes="showCorrectionRow ? wrongWordIndexes : []"
         :enabled="audioUnlocked && !showAnswer"
         :wrong-shake-nonce="wrongShakeNonce"

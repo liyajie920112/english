@@ -3,7 +3,7 @@ import { Icon } from '@iconify/vue';
 import { courseIdParamSchema } from '@english/schemas';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getCourse, getMyChapterProgress } from '../api/content';
+import { getCourse, getMyChapterProgress, resetChapterProgress } from '../api/content';
 import type { ChapterProgress, Course, PracticeDifficulty } from '../api/types';
 import WebShell from '../components/WebShell.vue';
 import { useAuth } from '../composables/useAuth';
@@ -66,10 +66,29 @@ const pendingChapterProgress = computed(() => {
   if (!pendingChapterId.value) return null;
   return chapterProgress.value.find((item) => item.chapterId === pendingChapterId.value) || null;
 });
+function difficultyProgressIndex(progress: ChapterProgress | null | undefined, difficulty: PracticeDifficulty) {
+  if (!progress) return 0;
+  if (difficulty === 'beginner') return progress.beginnerPracticeItemIndex || 0;
+  if (difficulty === 'intermediate') return progress.intermediatePracticeItemIndex || 0;
+  return progress.advancedPracticeItemIndex || 0;
+}
+
+const pendingDifficultyProgressIndex = computed(() =>
+  difficultyProgressIndex(pendingChapterProgress.value, pendingDifficulty.value),
+);
 const pendingCanResume = computed(() => {
   const progress = pendingChapterProgress.value;
   if (!progress) return false;
-  return progress.currentPracticeItemIndex > 0;
+  return pendingDifficultyProgressIndex.value > 0;
+});
+const pendingHasAnyProgress = computed(() => {
+  const progress = pendingChapterProgress.value;
+  if (!progress) return false;
+  return (
+    (progress.beginnerPracticeItemIndex || 0) > 0 ||
+    (progress.intermediatePracticeItemIndex || 0) > 0 ||
+    (progress.advancedPracticeItemIndex || 0) > 0
+  );
 });
 const difficultyOptions: Array<{
   label: string;
@@ -159,6 +178,18 @@ function goPractice(chapterId: number, mode: 'restart' | 'resume') {
       difficulty: pendingDifficulty.value,
     },
   });
+}
+
+async function resetAndRestart(chapterId: number) {
+  await resetChapterProgress(chapterId);
+  if (pendingChapterProgress.value) {
+    pendingChapterProgress.value.beginnerPracticeItemIndex = 0;
+    pendingChapterProgress.value.intermediatePracticeItemIndex = 0;
+    pendingChapterProgress.value.advancedPracticeItemIndex = 0;
+    pendingChapterProgress.value.currentPracticeItemIndex = 0;
+    pendingChapterProgress.value.currentSentenceIndex = 0;
+  }
+  goPractice(chapterId, 'restart');
 }
 
 function openStartPrompt(chapterId: number) {
@@ -285,8 +316,10 @@ function formatRecentPracticeTime(value: string | null) {
                 <div class="mt-auto rounded-[1rem] bg-primary/8 px-3.5 py-3 text-xs leading-5 text-primary">
                   {{
                     pendingCanResume
-                      ? `检测到你上次练到了第 ${((pendingChapterProgress?.currentPracticeItemIndex ?? 0) + 1)} 题，可以继续练习或重新开始。`
-                      : '准备开始本章节练习，先选择本次难度。'
+                      ? `当前难度有进度，你上次练到了第 ${pendingDifficultyProgressIndex + 1} 题，可以继续练习或重新开始。`
+                      : pendingHasAnyProgress
+                        ? '其他难度存在续练进度。若切换当前难度开始练习，将清空该章节所有难度的续练断点。'
+                        : '当前章节还没有续练进度，确认难度后即可开始练习。'
                   }}
                 </div>
               </div>
@@ -349,6 +382,12 @@ function formatRecentPracticeTime(value: string | null) {
                             <p class="text-2xl font-black tracking-tight text-base-content">{{ item.label }}</p>
                             <p class="mt-1.5 text-xs leading-5 text-base-content/52">{{ item.detail }}</p>
                           </div>
+                          <span
+                            v-if="difficultyProgressIndex(pendingChapterProgress, item.value) > 0"
+                            class="inline-flex h-auto min-w-fit shrink-0 items-center whitespace-nowrap rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold leading-none text-primary-content shadow-none"
+                          >
+                            有进度
+                          </span>
                         </div>
 
                         <div class="mt-auto flex w-full items-center justify-between text-base-content/45">
@@ -363,6 +402,13 @@ function formatRecentPracticeTime(value: string | null) {
                 <div class="mt-auto border-t border-base-300/70 pt-5">
                   <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                     <button
+                      type="button"
+                      class="btn btn-ghost h-12 rounded-[0.95rem] px-6 text-base font-bold shadow-none"
+                      @click="closeStartPrompt"
+                    >
+                      取消
+                    </button>
+                    <button
                       v-if="pendingCanResume"
                       type="button"
                       class="btn btn-outline h-12 rounded-[0.95rem] border-primary/28 px-6 text-base font-bold text-primary shadow-none hover:border-primary hover:bg-primary/8"
@@ -374,9 +420,15 @@ function formatRecentPracticeTime(value: string | null) {
                     <button
                       type="button"
                       class="btn btn-primary h-12 rounded-[0.95rem] px-8 text-base font-black shadow-lg shadow-primary/20"
-                      @click="goPractice(pendingChapter.id, pendingCanResume ? 'resume' : 'restart')"
+                      @click="
+                        pendingCanResume
+                          ? goPractice(pendingChapter.id, 'resume')
+                          : pendingHasAnyProgress
+                            ? resetAndRestart(pendingChapter.id)
+                            : goPractice(pendingChapter.id, 'restart')
+                      "
                     >
-                      {{ pendingCanResume ? '继续练习' : '开始练习' }}
+                      {{ pendingCanResume ? '继续练习' : pendingHasAnyProgress ? '重置并重新开始' : '开始练习' }}
                       <Icon icon="solar:play-circle-bold" class="text-2xl" />
                     </button>
                   </div>

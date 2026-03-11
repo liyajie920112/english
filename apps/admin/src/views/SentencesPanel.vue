@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { createSentenceSchema } from '@english/schemas';
-import { Delete, Rank } from '@element-plus/icons-vue';
+import { createSentenceSchema, z } from '@english/schemas';
+import { ArrowDown, ArrowRight, Delete, Rank } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { AxiosError } from 'axios';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import { VueDraggable } from 'vue-draggable-plus';
 import { aiApi, chapterApi, sentenceApi } from '../api/content';
@@ -47,6 +47,56 @@ interface EditorValues {
   chapterId: number | undefined;
 }
 
+interface EditableWordMeta {
+  key: string;
+  expanded: boolean;
+  word: string;
+  usPhonetic: string;
+  ukPhonetic: string;
+  pos: string;
+  posTag:
+    | 'noun'
+    | 'verb'
+    | 'adjective'
+    | 'adverb'
+    | 'pronoun'
+    | 'preposition'
+    | 'article'
+    | 'modal'
+    | 'conjunction'
+    | 'interjection'
+    | 'phrase'
+    | 'person_name'
+    | '';
+  meaning: string;
+}
+
+type EditableWordPosTag = EditableWordMeta['posTag'];
+
+const WORD_POS_TAG_VALUES: Exclude<EditableWordPosTag, ''>[] = [
+  'noun',
+  'verb',
+  'adjective',
+  'adverb',
+  'pronoun',
+  'preposition',
+  'article',
+  'modal',
+  'conjunction',
+  'interjection',
+  'phrase',
+  'person_name',
+];
+
+interface EditablePracticeUnit {
+  key: string;
+  expanded: boolean;
+  type: PracticeUnit['type'];
+  text: string;
+  answerText: string;
+  meaning: string;
+}
+
 const loading = ref(false);
 const chapters = ref<Chapter[]>([]);
 const savedSentences = ref<WorkspaceSentence[]>([]);
@@ -62,6 +112,10 @@ const currentGenerating = ref(false);
 const savingCurrent = ref(false);
 const savingAll = ref(false);
 const reordering = ref(false);
+const wordMetaEntries = ref<EditableWordMeta[]>([]);
+const practiceUnitEntries = ref<EditablePracticeUnit[]>([]);
+const wordMetaSectionExpanded = ref(true);
+const practiceUnitSectionExpanded = ref(true);
 const editorInitialValues = ref<EditorValues>({
   englishText: '',
   chineseText: '',
@@ -71,6 +125,16 @@ const editorInitialValues = ref<EditorValues>({
   order: 1,
   chapterId: undefined,
 });
+
+const sentenceEditorSchema = createSentenceSchema
+  .omit({
+    wordMeta: true,
+    practiceUnits: true,
+  })
+  .extend({
+    wordMetaJson: z.string().optional(),
+    practiceUnitsJson: z.string().optional(),
+  });
 
 const chapterOptions = computed(() => chapters.value.map((c) => ({ label: c.title, value: c.id })));
 
@@ -112,6 +176,10 @@ function createEmptyEditorValues(): EditorValues {
 
 function createDraftKey() {
   return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function createEditorEntryKey(prefix: 'word' | 'unit') {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function resolveApiError(error: unknown) {
@@ -156,6 +224,7 @@ function parseWordMetaJson(raw: string | undefined) {
         usPhonetic: String((item as Record<string, unknown>).usPhonetic || '').trim() || undefined,
         ukPhonetic: String((item as Record<string, unknown>).ukPhonetic || '').trim() || undefined,
         pos: String((item as Record<string, unknown>).pos || '').trim() || undefined,
+        posTag: String((item as Record<string, unknown>).posTag || '').trim() || undefined,
         meaning: String((item as Record<string, unknown>).meaning || '').trim() || undefined,
       };
     });
@@ -205,6 +274,154 @@ function parsePracticeUnitsJson(raw: string | undefined) {
     ElMessage.error(`练习单元格式错误：${message}`);
     return null;
   }
+}
+
+function deserializeWordMeta(raw: string | undefined) {
+  const parsed = parseWordMetaJson(raw);
+  if (!parsed) return [];
+  return parsed.map((item) => ({
+    key: createEditorEntryKey('word'),
+    expanded: true,
+    word: item.word || '',
+    usPhonetic: item.usPhonetic || '',
+    ukPhonetic: item.ukPhonetic || '',
+    pos: item.pos || '',
+    posTag: normalizeEditablePosTag(item.posTag),
+    meaning: item.meaning || '',
+  }));
+}
+
+function normalizeEditablePosTag(value: unknown): EditableWordPosTag {
+  return typeof value === 'string' && WORD_POS_TAG_VALUES.includes(value as Exclude<EditableWordPosTag, ''>)
+    ? (value as Exclude<EditableWordPosTag, ''>)
+    : '';
+}
+
+function deserializePracticeUnits(raw: string | undefined) {
+  const parsed = parsePracticeUnitsJson(raw);
+  if (!parsed) return [];
+  return parsed.map((item) => ({
+    key: createEditorEntryKey('unit'),
+    expanded: true,
+    type: item.type,
+    text: item.text || '',
+    answerText: item.answerText || '',
+    meaning:
+      typeof item.meta?.meaning === 'string'
+        ? item.meta.meaning
+        : typeof item.meta?.chineseText === 'string'
+          ? item.meta.chineseText
+          : '',
+  }));
+}
+
+function serializeWordMetaEntries() {
+  const normalized = wordMetaEntries.value
+    .map((item) => ({
+      word: item.word.trim(),
+      usPhonetic: item.usPhonetic.trim() || undefined,
+      ukPhonetic: item.ukPhonetic.trim() || undefined,
+      pos: item.pos.trim() || undefined,
+      posTag: item.posTag || undefined,
+      meaning: item.meaning.trim() || undefined,
+    }))
+    .filter((item) => item.word);
+  return normalized.length ? JSON.stringify(normalized, null, 2) : '';
+}
+
+function serializePracticeUnitEntries() {
+  const normalized = practiceUnitEntries.value
+    .map((item, index) => ({
+      type: item.type,
+      text: item.text.trim(),
+      answerText: item.answerText.trim(),
+      order: index,
+      meta: item.meaning.trim() ? { meaning: item.meaning.trim() } : undefined,
+    }))
+    .filter((item) => item.text && item.answerText);
+  return normalized.length ? JSON.stringify(normalized, null, 2) : '';
+}
+
+function loadStructuredEditors(item: WorkspaceSentence | null) {
+  wordMetaEntries.value = deserializeWordMeta(item?.wordMetaJson);
+  practiceUnitEntries.value = deserializePracticeUnits(item?.practiceUnitsJson);
+}
+
+function syncStructuredEditorsToItem(item: WorkspaceSentence) {
+  item.wordMetaJson = serializeWordMetaEntries();
+  item.practiceUnitsJson = serializePracticeUnitEntries();
+
+  if (editorFormRef.value) {
+    editorFormRef.value.setFieldValue('wordMetaJson', item.wordMetaJson);
+    editorFormRef.value.setFieldValue('practiceUnitsJson', item.practiceUnitsJson);
+  }
+}
+
+function addWordMetaEntry() {
+  wordMetaEntries.value.push({
+    key: createEditorEntryKey('word'),
+    expanded: true,
+    word: '',
+    usPhonetic: '',
+    ukPhonetic: '',
+    pos: '',
+    posTag: '',
+    meaning: '',
+  });
+}
+
+function removeWordMetaEntry(key: string) {
+  wordMetaEntries.value = wordMetaEntries.value.filter((item) => item.key !== key);
+}
+
+function addPracticeUnitEntry() {
+  practiceUnitEntries.value.push({
+    key: createEditorEntryKey('unit'),
+    expanded: true,
+    type: 'chunk',
+    text: '',
+    answerText: '',
+    meaning: '',
+  });
+}
+
+function removePracticeUnitEntry(key: string) {
+  practiceUnitEntries.value = practiceUnitEntries.value.filter((item) => item.key !== key);
+}
+
+function toggleWordMetaSection() {
+  wordMetaSectionExpanded.value = !wordMetaSectionExpanded.value;
+}
+
+function togglePracticeUnitSection() {
+  practiceUnitSectionExpanded.value = !practiceUnitSectionExpanded.value;
+}
+
+function toggleWordMetaEntry(key: string) {
+  const target = wordMetaEntries.value.find((item) => item.key === key);
+  if (target) target.expanded = !target.expanded;
+}
+
+function togglePracticeUnitEntry(key: string) {
+  const target = practiceUnitEntries.value.find((item) => item.key === key);
+  if (target) target.expanded = !target.expanded;
+}
+
+function getWordMetaSummary(item: EditableWordMeta) {
+  return item.word.trim() || item.meaning.trim() || '未命名单词';
+}
+
+function getPracticeUnitTypeLabel(type: PracticeUnit['type']) {
+  if (type === 'sentence') return '整句';
+  if (type === 'chunk') return '语块';
+  if (type === 'combo_chunk') return '组合语块';
+  return '短语/单词';
+}
+
+function getPracticeUnitSummary(item: EditablePracticeUnit) {
+  const text = item.text.trim() || item.answerText.trim();
+  if (!text) return `${getPracticeUnitTypeLabel(item.type)} · 未命名单元`;
+  return `${getPracticeUnitTypeLabel(item.type)} · ${text}`;
 }
 
 function toWorkspaceSentence(sentence: Sentence): WorkspaceSentence {
@@ -265,6 +482,7 @@ function syncEditorToActiveItem() {
   const values = readEditorValues();
   if (!values) return;
   applyEditorValuesToItem(activeItem.value, values);
+  syncStructuredEditorsToItem(activeItem.value);
 }
 
 function setActiveItem(key: string | null) {
@@ -409,6 +627,7 @@ async function runAiForItem(item: WorkspaceSentence, notify = true) {
       editorFormRef.value.setFieldValue('chineseText', item.chineseText);
       editorFormRef.value.setFieldValue('wordMetaJson', item.wordMetaJson);
       editorFormRef.value.setFieldValue('practiceUnitsJson', item.practiceUnitsJson);
+      loadStructuredEditors(item);
     }
 
     if (notify) {
@@ -539,6 +758,7 @@ async function saveCurrent() {
   try {
     const values = await editorFormRef.value.submit<EditorValues>();
     applyEditorValuesToItem(activeItem.value, values);
+    syncStructuredEditorsToItem(activeItem.value);
 
     const payload = validateDraftPayload(activeItem.value);
     if (!payload) return;
@@ -683,6 +903,14 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload);
 });
+
+watch(
+  () => activeItem.value?.key ?? null,
+  () => {
+    loadStructuredEditors(activeItem.value);
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -810,26 +1038,186 @@ onBeforeUnmount(() => {
             <VForm
               :key="activeItem.key"
               ref="editorFormRef"
-              :schema="createSentenceSchema"
+              :schema="sentenceEditorSchema"
               :initial-values="editorInitialValues"
             >
               <VInput name="englishText" label="英文句子" type="textarea" placeholder="请输入英文句子" :rows="3" required />
               <VInput name="chineseText" label="中文释义" placeholder="请输入中文释义" />
               <VInput name="audioUrl" label="音频链接" placeholder="https://..." />
-              <VInput
-                name="wordMetaJson"
-                label="逐词信息(JSON)"
-                type="textarea"
-                :rows="8"
-                placeholder='示例: [{"word":"Nice","usPhonetic":"naɪs","ukPhonetic":"naɪs","pos":"形容词","meaning":"好的"}]'
-              />
-              <VInput
-                name="practiceUnitsJson"
-                label="练习单元(JSON)"
-                type="textarea"
-                :rows="8"
-                placeholder='示例: [{"type":"sentence","text":"Nice to meet you","answerText":"Nice to meet you","order":0,"meta":{"meaning":"很高兴见到你"}}]'
-              />
+              <section class="structured-editor-section">
+                <div class="structured-editor-section__header">
+                  <div>
+                    <h4>逐词信息</h4>
+                    <p>按卡片编辑单词、音标、词性和词义。</p>
+                  </div>
+                  <div class="structured-editor-section__actions">
+                    <button type="button" class="structured-editor-section__toggle" @click="toggleWordMetaSection">
+                      <el-icon>
+                        <component :is="wordMetaSectionExpanded ? ArrowDown : ArrowRight" />
+                      </el-icon>
+                      <span>{{ wordMetaSectionExpanded ? '收起' : '展开' }}</span>
+                    </button>
+                    <el-button plain @click="addWordMetaEntry">新增逐词信息</el-button>
+                  </div>
+                </div>
+                <el-empty
+                  v-if="wordMetaSectionExpanded && !wordMetaEntries.length"
+                  description="当前没有逐词信息"
+                  class="structured-editor-empty"
+                />
+                <VueDraggable
+                  v-else-if="wordMetaSectionExpanded"
+                  v-model="wordMetaEntries"
+                  item-key="key"
+                  class="structured-card-list"
+                  handle=".structured-card__handle"
+                  ghost-class="structured-card--ghost"
+                  chosen-class="structured-card--chosen"
+                  drag-class="structured-card--drag"
+                  :animation="180"
+                >
+                  <article v-for="item in wordMetaEntries" :key="item.key" class="structured-card">
+                    <div class="structured-card__toolbar">
+                      <button type="button" class="structured-card__handle">
+                        <el-icon><Rank /></el-icon>
+                      </button>
+                      <button type="button" class="structured-card__summary" @click="toggleWordMetaEntry(item.key)">
+                        <span class="structured-card__summary-title">{{ getWordMetaSummary(item) }}</span>
+                        <el-icon class="structured-card__summary-icon">
+                          <component :is="item.expanded ? ArrowDown : ArrowRight" />
+                        </el-icon>
+                      </button>
+                      <button type="button" class="structured-card__remove" @click="removeWordMetaEntry(item.key)">
+                        <el-icon><Delete /></el-icon>
+                      </button>
+                    </div>
+                    <div v-if="item.expanded" class="structured-card__grid">
+                      <label class="structured-field">
+                        <span class="structured-field__label">单词</span>
+                        <el-input v-model="item.word" placeholder="请输入单词" />
+                      </label>
+                      <label class="structured-field">
+                        <span class="structured-field__label">词性</span>
+                        <el-input v-model="item.pos" placeholder="请输入词性" />
+                      </label>
+                      <label class="structured-field">
+                        <span class="structured-field__label">词性枚举</span>
+                        <el-select v-model="item.posTag" placeholder="请选择词性枚举">
+                          <el-option label="名词 · noun" value="noun" />
+                          <el-option label="动词 · verb" value="verb" />
+                          <el-option label="形容词 · adjective" value="adjective" />
+                          <el-option label="副词 · adverb" value="adverb" />
+                          <el-option label="代词 · pronoun" value="pronoun" />
+                          <el-option label="介词 · preposition" value="preposition" />
+                          <el-option label="冠词 · article" value="article" />
+                          <el-option label="情态动词 · modal" value="modal" />
+                          <el-option label="连词 · conjunction" value="conjunction" />
+                          <el-option label="感叹词 · interjection" value="interjection" />
+                          <el-option label="短语 · phrase" value="phrase" />
+                          <el-option label="人名 · person_name" value="person_name" />
+                        </el-select>
+                      </label>
+                      <label class="structured-field">
+                        <span class="structured-field__label">美式音标</span>
+                        <el-input v-model="item.usPhonetic" placeholder="请输入美式音标" />
+                      </label>
+                      <label class="structured-field">
+                        <span class="structured-field__label">英式音标</span>
+                        <el-input v-model="item.ukPhonetic" placeholder="请输入英式音标" />
+                      </label>
+                      <label class="structured-field structured-card__full">
+                        <span class="structured-field__label">词义</span>
+                        <el-input
+                          v-model="item.meaning"
+                          type="textarea"
+                          :rows="2"
+                          placeholder="请输入中文词义"
+                        />
+                      </label>
+                    </div>
+                  </article>
+                </VueDraggable>
+              </section>
+
+              <section class="structured-editor-section">
+                <div class="structured-editor-section__header">
+                  <div>
+                    <h4>练习单元</h4>
+                    <p>按卡片编辑类型、展示文本、答案和中文提示。</p>
+                  </div>
+                  <div class="structured-editor-section__actions">
+                    <button type="button" class="structured-editor-section__toggle" @click="togglePracticeUnitSection">
+                      <el-icon>
+                        <component :is="practiceUnitSectionExpanded ? ArrowDown : ArrowRight" />
+                      </el-icon>
+                      <span>{{ practiceUnitSectionExpanded ? '收起' : '展开' }}</span>
+                    </button>
+                    <el-button plain @click="addPracticeUnitEntry">新增练习单元</el-button>
+                  </div>
+                </div>
+                <el-empty
+                  v-if="practiceUnitSectionExpanded && !practiceUnitEntries.length"
+                  description="当前没有练习单元"
+                  class="structured-editor-empty"
+                />
+                <VueDraggable
+                  v-else-if="practiceUnitSectionExpanded"
+                  v-model="practiceUnitEntries"
+                  item-key="key"
+                  class="structured-card-list"
+                  handle=".structured-card__handle"
+                  ghost-class="structured-card--ghost"
+                  chosen-class="structured-card--chosen"
+                  drag-class="structured-card--drag"
+                  :animation="180"
+                >
+                  <article v-for="item in practiceUnitEntries" :key="item.key" class="structured-card">
+                    <div class="structured-card__toolbar">
+                      <button type="button" class="structured-card__handle">
+                        <el-icon><Rank /></el-icon>
+                      </button>
+                      <button type="button" class="structured-card__summary" @click="togglePracticeUnitEntry(item.key)">
+                        <span class="structured-card__summary-title">{{ getPracticeUnitSummary(item) }}</span>
+                        <el-icon class="structured-card__summary-icon">
+                          <component :is="item.expanded ? ArrowDown : ArrowRight" />
+                        </el-icon>
+                      </button>
+                      <button type="button" class="structured-card__remove" @click="removePracticeUnitEntry(item.key)">
+                        <el-icon><Delete /></el-icon>
+                      </button>
+                    </div>
+                    <div v-if="item.expanded" class="structured-card__grid">
+                      <label class="structured-field">
+                        <span class="structured-field__label">类型</span>
+                        <el-select v-model="item.type" placeholder="请选择类型">
+                          <el-option label="整句" value="sentence" />
+                          <el-option label="语块" value="chunk" />
+                          <el-option label="组合语块" value="combo_chunk" />
+                          <el-option label="短语/单词" value="phrase_word" />
+                        </el-select>
+                      </label>
+                      <label class="structured-field structured-card__full">
+                        <span class="structured-field__label">展示文本</span>
+                        <el-input v-model="item.text" placeholder="请输入展示文本" />
+                      </label>
+                      <label class="structured-field structured-card__full">
+                        <span class="structured-field__label">标准答案</span>
+                        <el-input v-model="item.answerText" placeholder="请输入标准答案" />
+                      </label>
+                      <label class="structured-field structured-card__full">
+                        <span class="structured-field__label">中文提示</span>
+                        <el-input
+                          v-model="item.meaning"
+                          type="textarea"
+                          :rows="2"
+                          placeholder="请输入中文提示"
+                        />
+                      </label>
+                    </div>
+                  </article>
+                </VueDraggable>
+              </section>
+
               <div class="inline-fields">
                 <VNumber name="order" label="排序" :min="0" />
                 <VSelect name="chapterId" label="所属章节" :options="chapterOptions" placeholder="请选择章节" required />
@@ -1117,8 +1505,183 @@ onBeforeUnmount(() => {
   margin-top: 20px;
 }
 
+.structured-editor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.structured-editor-section__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.structured-editor-section__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.structured-editor-section__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0;
+}
+
+.structured-editor-section__toggle:hover {
+  color: var(--el-color-primary);
+}
+
+.structured-editor-section__header h4 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.structured-editor-section__header p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.structured-editor-empty {
+  padding: 0;
+}
+
+.structured-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.structured-card {
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 14px;
+  background: var(--el-fill-color-blank);
+  padding: 14px;
+}
+
+.structured-card__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.structured-card__handle,
+.structured-card__remove {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.structured-card__handle {
+  cursor: grab;
+}
+
+.structured-card__summary {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--el-text-color-primary);
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+
+.structured-card__summary-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.structured-card__summary-icon {
+  flex-shrink: 0;
+  color: var(--el-text-color-secondary);
+}
+
+.structured-card__handle:active {
+  cursor: grabbing;
+}
+
+.structured-card__handle:hover,
+.structured-card__remove:hover {
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-primary);
+}
+
+.structured-card__remove:hover {
+  color: var(--el-color-danger);
+}
+
+.structured-card__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.structured-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.structured-field__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
+  line-height: 1.2;
+}
+
+.structured-card__full {
+  grid-column: 1 / -1;
+}
+
+.structured-card--ghost {
+  opacity: 0.35;
+}
+
+.structured-card--chosen {
+  border-color: var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+}
+
+.structured-card--drag {
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
+}
+
 @media (max-width: 1200px) {
   .sentence-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .structured-card__grid {
     grid-template-columns: 1fr;
   }
 }

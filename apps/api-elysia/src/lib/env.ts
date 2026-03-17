@@ -20,4 +20,16 @@ export const env = {
       'https://api.deepseek.com').replace(/\/$/, ''),
   openaiModel:
     process.env.OPENAI_MODEL?.trim() || process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-v3.2',
+  cosSecretId: process.env.COS_SECRET_ID?.trim() || '',
+  cosSecretKey: process.env.COS_SECRET_KEY?.trim() || '',
+  cosBucket: process.env.COS_BUCKET?.trim() || '',
+  cosRegion: process.env.COS_REGION?.trim() || '',
+  cosPublicBaseUrl: process.env.COS_PUBLIC_BASE_URL?.trim().replace(/\/$/, '') || '',
+  edgeTtsPythonBin: process.env.EDGE_TTS_PYTHON_BIN?.trim() || 'python3',
+  edgeTtsDefaultUsVoice: process.env.EDGE_TTS_DEFAULT_US_VOICE?.trim() || 'en-US-JennyNeural',
+  edgeTtsDefaultUkVoice: process.env.EDGE_TTS_DEFAULT_UK_VOICE?.trim() || 'en-GB-SoniaNeural',
+  adminEmails:
+    process.env.ADMIN_EMAILS?.split(',')
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean) || ['admin@example.com'],
 };

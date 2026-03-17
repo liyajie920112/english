@@ -1,6 +1,15 @@
 const DB_NAME = 'xiaoniao_tts_cache';
 const STORE_NAME = 'audio_files';
 const CACHE_PREFIX = 'v1';
+const AUTH_TOKEN_KEY = 'english_auth_token';
+
+type TtsAudioOptions = {
+  accent?: 'us' | 'uk';
+  voice?: string;
+  volume?: number;
+  rate?: number;
+  pitch?: number;
+};
 
 type CachedAudioRecord = {
   id: string;
@@ -8,11 +17,27 @@ type CachedAudioRecord = {
   updatedAt: number;
 };
 
+function normalizeTextForCache(text: string) {
+  return text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[.!?。！？,，;；:：]+$/u, '')
+    .trim()
+    .toLowerCase();
+}
+
 let dbPromise: Promise<IDBDatabase> | null = null;
 const objectUrlCache = new Map<string, string>();
 
-function buildCacheKey(text: string) {
-  return `${CACHE_PREFIX}:${text.trim()}`;
+function buildCacheKey(text: string, options?: TtsAudioOptions) {
+  const normalized = {
+    accent: options?.accent ?? '',
+    voice: options?.voice ?? '',
+    volume: options?.volume ?? '',
+    rate: options?.rate ?? '',
+    pitch: options?.pitch ?? '',
+  };
+  return `${CACHE_PREFIX}:${normalizeTextForCache(text)}:${JSON.stringify(normalized)}`;
 }
 
 function openDb() {
@@ -59,9 +84,19 @@ async function setRecord(record: CachedAudioRecord) {
   });
 }
 
-async function fetchAudioBlob(apiBase: string, text: string) {
-  const url = `${apiBase}/tts?text=${encodeURIComponent(text)}`;
-  const response = await fetch(url);
+async function fetchAudioBlob(apiBase: string, text: string, options?: TtsAudioOptions) {
+  const params = new URLSearchParams({ text });
+
+  const headers = new Headers();
+  if (typeof window !== 'undefined') {
+    const token = window.localStorage.getItem(AUTH_TOKEN_KEY);
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+  }
+
+  const url = `${apiBase}/tts?${params.toString()}`;
+  const response = await fetch(url, { headers });
   if (!response.ok) {
     throw new Error(`tts request failed: ${response.status}`);
   }
@@ -76,14 +111,14 @@ function getObjectUrl(id: string, blob: Blob) {
   return nextUrl;
 }
 
-export async function getTtsAudioUrl(apiBase: string, text: string) {
-  const id = buildCacheKey(text);
+export async function getTtsAudioUrl(apiBase: string, text: string, options?: TtsAudioOptions) {
+  const id = buildCacheKey(text, options);
   const cachedRecord = await getRecord(id);
   if (cachedRecord?.blob) {
     return getObjectUrl(id, cachedRecord.blob);
   }
 
-  const blob = await fetchAudioBlob(apiBase, text);
+  const blob = await fetchAudioBlob(apiBase, text, options);
   await setRecord({
     id,
     blob,

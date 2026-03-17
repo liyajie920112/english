@@ -20,10 +20,10 @@ export class CourseCategoriesService {
     let currentId: number | null = parentId;
     while (currentId) {
       if (currentId === id) {
-        throw new HttpError(400, 'Parent category causes a cycle');
+        throw new HttpError(400, '父级分类不能形成循环');
       }
-      const current: { parentId: number | null } | null = await prisma.courseCategory.findUnique({
-        where: { id: currentId },
+      const current: { parentId: number | null } | null = await prisma.courseCategory.findFirst({
+        where: { id: currentId, deletedAt: null },
         select: { parentId: true },
       });
       currentId = current?.parentId ?? null;
@@ -33,8 +33,10 @@ export class CourseCategoriesService {
   async create(dto: CreateCourseCategoryInput) {
     const parentId = dto.parentId ?? null;
     if (parentId) {
-      const parent = await prisma.courseCategory.findUnique({ where: { id: parentId } });
-      if (!parent) throw new HttpError(400, 'Parent category not found');
+      const parent = await prisma.courseCategory.findFirst({
+        where: { id: parentId, deletedAt: null },
+      });
+      if (!parent) throw new HttpError(400, '父级分类不存在');
     }
     return prisma.courseCategory.create({
       data: {
@@ -47,6 +49,7 @@ export class CourseCategoriesService {
 
   findAll() {
     return prisma.courseCategory.findMany({
+      where: { deletedAt: null },
       orderBy: [{ order: 'asc' }, { id: 'asc' }],
       include: {
         _count: { select: { courses: true, children: true } },
@@ -56,6 +59,7 @@ export class CourseCategoriesService {
 
   async findTree() {
     const categories = await prisma.courseCategory.findMany({
+      where: { deletedAt: null },
       orderBy: [{ order: 'asc' }, { id: 'asc' }],
       include: {
         _count: { select: { courses: true } },
@@ -80,14 +84,18 @@ export class CourseCategoriesService {
   }
 
   async update(id: number, dto: UpdateCourseCategoryInput) {
-    const existing = await prisma.courseCategory.findUnique({ where: { id } });
-    if (!existing) throw new HttpError(400, 'Category not found');
+    const existing = await prisma.courseCategory.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!existing) throw new HttpError(400, '分类不存在');
 
     if (dto.parentId !== undefined) {
-      if (dto.parentId === id) throw new HttpError(400, 'Category cannot be its own parent');
+      if (dto.parentId === id) throw new HttpError(400, '分类不能设置自己为父级');
       if (dto.parentId !== null) {
-        const parent = await prisma.courseCategory.findUnique({ where: { id: dto.parentId } });
-        if (!parent) throw new HttpError(400, 'Parent category not found');
+        const parent = await prisma.courseCategory.findFirst({
+          where: { id: dto.parentId, deletedAt: null },
+        });
+        if (!parent) throw new HttpError(400, '父级分类不存在');
       }
       await this.assertNoCycle(id, dto.parentId);
     }
@@ -104,11 +112,14 @@ export class CourseCategoriesService {
 
   async remove(id: number) {
     const [childCount, courseCount] = await Promise.all([
-      prisma.courseCategory.count({ where: { parentId: id } }),
-      prisma.course.count({ where: { categoryId: id } }),
+      prisma.courseCategory.count({ where: { parentId: id, deletedAt: null } }),
+      prisma.course.count({ where: { categoryId: id, deletedAt: null } }),
     ]);
-    if (childCount > 0) throw new HttpError(400, 'Please delete child categories first');
-    if (courseCount > 0) throw new HttpError(400, 'Please unbind courses first');
-    return prisma.courseCategory.delete({ where: { id } });
+    if (childCount > 0) throw new HttpError(400, '该分类下仍有关联子分类，请先删除子分类');
+    if (courseCount > 0) throw new HttpError(400, '该分类下仍有关联课程，请先删除课程');
+    return prisma.courseCategory.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
   }
 }

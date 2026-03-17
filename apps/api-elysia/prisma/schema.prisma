@@ -18,7 +18,11 @@ model User {
   autoShowAnswerAfter Int?
   autoAddReviewAfter  Int?
   practiceDifficulty  String              @default("advanced")
+  ttsVoice            String              @default("en-US-JennyNeural")
+  ttsRate             Float               @default(1)
+  ttsVolume           Int                 @default(100)
   createdAt           DateTime            @default(now())
+  deletedAt           DateTime?
   updatedAt           DateTime            @updatedAt
   learnedCourses      UserLearnedCourse[]
   chapterProgresses   UserChapterProgress[]
@@ -30,8 +34,10 @@ model Course {
   id             Int                 @id @default(autoincrement())
   title          String
   description    String?
+  coverKey       String?
   categoryId     Int?
   createdAt      DateTime            @default(now())
+  deletedAt      DateTime?
   updatedAt      DateTime            @updatedAt
   category       CourseCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   chapters       Chapter[]
@@ -69,6 +75,7 @@ model CourseCategory {
   order     Int              @default(0)
   parentId  Int?
   createdAt DateTime         @default(now())
+  deletedAt DateTime?
   updatedAt DateTime         @updatedAt
   parent    CourseCategory?  @relation("CourseCategoryTree", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   children  CourseCategory[] @relation("CourseCategoryTree")
@@ -84,6 +91,7 @@ model Chapter {
   order          Int                   @default(0)
   courseId       Int
   createdAt      DateTime              @default(now())
+  deletedAt      DateTime?
   updatedAt      DateTime              @updatedAt
   course         Course                @relation(fields: [courseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   sentences      Sentence[]
@@ -102,6 +110,15 @@ model UserChapterProgress {
   beginnerPracticeItemIndex Int  @default(0)
   intermediatePracticeItemIndex Int @default(0)
   advancedPracticeItemIndex Int  @default(0)
+  translateBeginnerPracticeItemIndex Int @default(0)
+  translateIntermediatePracticeItemIndex Int @default(0)
+  translateAdvancedPracticeItemIndex Int @default(0)
+  dictationBeginnerPracticeItemIndex Int @default(0)
+  dictationIntermediatePracticeItemIndex Int @default(0)
+  dictationAdvancedPracticeItemIndex Int @default(0)
+  listeningBeginnerPracticeItemIndex Int @default(0)
+  listeningIntermediatePracticeItemIndex Int @default(0)
+  listeningAdvancedPracticeItemIndex Int @default(0)
   lastPracticedAt       DateTime @default(now())
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
@@ -123,6 +140,7 @@ model Sentence {
   order         Int      @default(0)
   chapterId     Int
   createdAt     DateTime @default(now())
+  deletedAt     DateTime?
   updatedAt     DateTime @updatedAt
   chapter       Chapter  @relation(fields: [chapterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reviewByUsers UserReviewSentence[]

@@ -5,6 +5,7 @@ export class LearnedCoursesService {
   async findByUser(userId: number) {
     const courses = await prisma.course.findMany({
       where: {
+        deletedAt: null,
         learnedByUsers: {
           some: { userId },
         },
@@ -13,6 +14,7 @@ export class LearnedCoursesService {
       include: {
         category: true,
         chapters: {
+          where: { deletedAt: null },
           orderBy: [{ order: 'asc' }, { id: 'asc' }],
           include: {
             _count: { select: { sentences: true } },
@@ -41,8 +43,8 @@ export class LearnedCoursesService {
 
   async add(userId: number, courseId: number) {
     const [user, course] = await Promise.all([
-      prisma.user.findUnique({ where: { id: userId }, select: { id: true } }),
-      prisma.course.findUnique({ where: { id: courseId }, select: { id: true } }),
+      prisma.user.findFirst({ where: { id: userId, deletedAt: null }, select: { id: true } }),
+      prisma.course.findFirst({ where: { id: courseId, deletedAt: null }, select: { id: true } }),
     ]);
 
     if (!user) throw new HttpError(404, '用户不存在');

@@ -5,7 +5,18 @@ import { prisma } from '../../lib/prisma';
 export class ReviewBookService {
   async findByUser(userId: number) {
     return prisma.userReviewSentence.findMany({
-      where: { userId },
+      where: {
+        userId,
+        sentence: {
+          deletedAt: null,
+          chapter: {
+            deletedAt: null,
+            course: {
+              deletedAt: null,
+            },
+          },
+        },
+      },
       orderBy: [{ updatedAt: 'desc' }, { sentenceId: 'desc' }],
       select: {
         sentenceId: true,
@@ -34,8 +45,17 @@ export class ReviewBookService {
   }
 
   async record(userId: number, dto: RecordReviewSentenceInput) {
-    const sentence = await prisma.sentence.findUnique({
-      where: { id: dto.sentenceId },
+    const sentence = await prisma.sentence.findFirst({
+      where: {
+        id: dto.sentenceId,
+        deletedAt: null,
+        chapter: {
+          deletedAt: null,
+          course: {
+            deletedAt: null,
+          },
+        },
+      },
       select: { id: true },
     });
 

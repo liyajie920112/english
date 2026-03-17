@@ -9,11 +9,12 @@ import {
   type UpdateSentenceInput,
 } from '@english/schemas';
 import { Elysia } from 'elysia';
+import { adminGuard } from '../../lib/admin-auth';
 import { parseOrThrow } from '../../lib/http';
 import type { SentencesService } from './sentences.service';
 
 export function sentencesController(service: SentencesService) {
-  return new Elysia({ name: 'sentences.controller' }).group('/sentences', (app) =>
+  return new Elysia({ name: 'sentences.controller' }).use(adminGuard('sentences.guard')).group('/sentences', (app) =>
     app
       .post('/', ({ body }) => service.create(parseOrThrow<CreateSentenceInput>(createSentenceSchema, body)))
       .get('/', ({ query }) => {

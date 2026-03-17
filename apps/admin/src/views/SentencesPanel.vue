@@ -847,10 +847,15 @@ async function removeCurrent() {
   }
 
   if (!activeItem.value.id) return;
-  await ElMessageBox.confirm('确认删除该句子吗？', '删除确认', { type: 'warning' });
-  await sentenceApi.remove(activeItem.value.id);
-  ElMessage.success('句子删除成功');
-  await loadSentences();
+  try {
+    await ElMessageBox.confirm('确认删除该句子吗？', '删除确认', { type: 'warning' });
+    await sentenceApi.remove(activeItem.value.id);
+    ElMessage.success('句子删除成功');
+    await loadSentences();
+  } catch (error) {
+    if (error === 'cancel' || (error instanceof Error && error.message === 'cancel')) return;
+    ElMessage.error(resolveApiError(error));
+  }
 }
 
 async function quickRemove(item: WorkspaceSentence) {
@@ -864,10 +869,15 @@ async function quickRemove(item: WorkspaceSentence) {
   }
 
   if (!item.id) return;
-  await ElMessageBox.confirm('确认删除该句子吗？', '删除确认', { type: 'warning' });
-  await sentenceApi.remove(item.id);
-  ElMessage.success('句子删除成功');
-  await loadSentences(activeKey.value === item.key ? null : activeKey.value);
+  try {
+    await ElMessageBox.confirm('确认删除该句子吗？', '删除确认', { type: 'warning' });
+    await sentenceApi.remove(item.id);
+    ElMessage.success('句子删除成功');
+    await loadSentences(activeKey.value === item.key ? null : activeKey.value);
+  } catch (error) {
+    if (error === 'cancel' || (error instanceof Error && error.message === 'cancel')) return;
+    ElMessage.error(resolveApiError(error));
+  }
 }
 
 function handleBeforeUnload(event: BeforeUnloadEvent) {

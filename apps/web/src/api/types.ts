@@ -1,4 +1,5 @@
 export type PracticeDifficulty = 'beginner' | 'intermediate' | 'advanced';
+export type PracticeMode = 'translate' | 'dictation' | 'listening';
 export type PracticeUnitType = 'sentence' | 'chunk' | 'combo_chunk' | 'phrase_word';
 
 export interface PracticeUnit {
@@ -56,6 +57,8 @@ export interface Course {
   id: number;
   title: string;
   description?: string | null;
+  coverKey?: string | null;
+  coverUrl?: string | null;
   categoryId?: number | null;
   chapters?: Chapter[];
 }
@@ -69,6 +72,15 @@ export interface ChapterProgress {
   beginnerPracticeItemIndex: number;
   intermediatePracticeItemIndex: number;
   advancedPracticeItemIndex: number;
+  translateBeginnerPracticeItemIndex: number;
+  translateIntermediatePracticeItemIndex: number;
+  translateAdvancedPracticeItemIndex: number;
+  dictationBeginnerPracticeItemIndex: number;
+  dictationIntermediatePracticeItemIndex: number;
+  dictationAdvancedPracticeItemIndex: number;
+  listeningBeginnerPracticeItemIndex: number;
+  listeningIntermediatePracticeItemIndex: number;
+  listeningAdvancedPracticeItemIndex: number;
   lastPracticedAt: string;
 }
 
@@ -90,6 +102,9 @@ export interface UserProfile {
   autoShowAnswerAfter?: number | null;
   autoAddReviewAfter?: number | null;
   practiceDifficulty: PracticeDifficulty;
+  ttsVoice: string;
+  ttsRate: number;
+  ttsVolume: number;
 }
 
 export interface AuthPayload {

@@ -4,10 +4,24 @@ export interface User {
   email: string;
 }
 
+export interface AdminUser {
+  id: number;
+  name: string;
+  email: string;
+  avatarUrl?: string | null;
+}
+
+export interface AdminAuthPayload {
+  token: string;
+  user: AdminUser;
+}
+
 export interface Course {
   id: number;
   title: string;
   description?: string | null;
+  coverKey?: string | null;
+  coverUrl?: string | null;
   categoryId?: number | null;
   category?: CourseCategory | null;
 }

@@ -176,6 +176,13 @@ const packageProgress = computed(() => Math.min(100, Math.round((ownedCount.valu
               @click="openCourse(course.id)"
             >
               <figure class="relative aspect-[4/3] overflow-hidden bg-gradient-to-br" :class="getTheme(idx).shell">
+                <img
+                  v-if="course.coverUrl"
+                  :src="course.coverUrl"
+                  :alt="course.title"
+                  class="absolute inset-0 h-full w-full object-cover"
+                />
+                <div v-if="course.coverUrl" class="absolute inset-0 bg-gradient-to-t from-black/35 via-black/10 to-transparent"></div>
                 <div class="absolute right-4 top-4 rounded-full bg-success px-3 py-1.5 text-xs font-bold text-success-content shadow-sm">
                   {{ getTheme(idx).eyebrow }}
                 </div>

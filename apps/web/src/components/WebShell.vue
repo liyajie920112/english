@@ -2,6 +2,7 @@
 import { Icon } from '@iconify/vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import UserSettingsModal from './UserSettingsModal.vue';
 import { useAuth } from '../composables/useAuth';
 import { useTheme, type ThemeMode } from '../composables/useTheme';
 
@@ -21,6 +22,7 @@ const { themeMode, setThemeMode } = useTheme();
 const { currentUser, logoutUser } = useAuth();
 const logoSrc = '/logo/xiaoniao-logo.png';
 const profileMenuOpen = ref(false);
+const settingsModalOpen = ref(false);
 const desktopMenuRef = ref<HTMLElement | null>(null);
 const desktopTriggerRef = ref<HTMLElement | null>(null);
 const mobileMenuRef = ref<HTMLElement | null>(null);
@@ -28,7 +30,7 @@ const mobileTriggerRef = ref<HTMLElement | null>(null);
 
 const profileActions = [
   { label: '个人主页', icon: 'solar:user-circle-linear', route: '/home' },
-  { label: '设置', icon: 'solar:settings-linear', route: '/settings' },
+  { label: '设置', icon: 'solar:settings-linear', action: 'open-settings' },
   { label: '升级会员', icon: 'solar:crown-minimalistic-linear' },
   { label: '邀请有礼', icon: 'solar:user-plus-linear' },
   { label: '兑换码', icon: 'solar:gift-linear' },
@@ -67,15 +69,7 @@ const menuSections = computed(() => [
       { key: 'mine', label: '我的课程包', route: '/mine', icon: 'solar:folder-with-files-linear' },
       { key: 'analysis', label: '成长分析', icon: 'solar:chart-square-linear', badge: 'NEW' },
       { key: 'market', label: '课程广场', route: '/plaza', icon: 'solar:shop-2-linear' },
-      { key: 'editor', label: '编辑端', icon: 'solar:pen-new-square-linear' },
-    ],
-  },
-  {
-    title: '社区',
-    items: [
-      { key: 'notice', label: '消息通知', icon: 'solar:bell-linear' },
-      { key: 'feed', label: '动态广场', icon: 'solar:chat-round-dots-linear' },
-      { key: 'groups', label: '学习小组', icon: 'solar:users-group-rounded-linear' },
+      { key: 'ranking', label: '排行榜', icon: 'solar:ranking-linear' },
     ],
   },
   {
@@ -83,32 +77,30 @@ const menuSections = computed(() => [
     items: [
       { key: 'mastery', label: '掌握列表', icon: 'solar:checklist-minimalistic-linear' },
       { key: 'review', label: '复习本', route: '/review-book', icon: 'solar:notebook-bookmark-linear' },
-      { key: 'mistakes', label: '错题本', icon: 'solar:document-text-linear' },
       { key: 'vocab', label: '生词本', icon: 'solar:book-bookmark-linear' },
     ],
-  },
-  {
-    title: '竞技场',
-    items: [
-      { key: 'duel', label: 'PK 对战', icon: 'solar:bolt-circle-linear' },
-      { key: 'ranking', label: '排行榜', icon: 'solar:ranking-linear' },
-    ],
-  },
-  {
-    title: '',
-    items: [{ key: 'settings', label: '设置', route: '/settings', icon: 'solar:settings-linear' }],
   },
 ]);
 
 function onMenuClick(item: { route?: string; key?: string }) {
-  if (item.route) {
+  if (item.key === 'settings') {
     profileMenuOpen.value = false;
-    router.push(item.route);
+    settingsModalOpen.value = true;
+    return;
   }
+
+  if (!item.route) return;
+  profileMenuOpen.value = false;
+  router.push(item.route);
 }
 
 function onProfileActionClick(item: { route?: string; external?: boolean; action?: string }) {
   profileMenuOpen.value = false;
+
+  if (item.action === 'open-settings') {
+    settingsModalOpen.value = true;
+    return;
+  }
 
   if (item.route) {
     router.push(item.route);
@@ -372,6 +364,8 @@ onBeforeUnmount(() => {
       <main :class="props.contentClass">
         <slot />
       </main>
+
+      <UserSettingsModal :open="settingsModalOpen" @close="settingsModalOpen = false" />
 
     </div>
 

@@ -1,5 +1,6 @@
 import { idParamSchema, type IdParam } from '@english/schemas';
 import { Elysia } from 'elysia';
+import { adminGuard } from '../../lib/admin-auth';
 import { parseOrThrow } from '../../lib/http';
 import type { AiService } from './ai.service';
 import {
@@ -8,7 +9,7 @@ import {
 } from './ai.service';
 
 export function aiController(service: AiService) {
-  return new Elysia({ name: 'ai.controller' }).group('/ai', (app) =>
+  return new Elysia({ name: 'ai.controller' }).use(adminGuard('ai.guard')).group('/ai', (app) =>
     app
       .post('/word-meta', ({ body }) => {
         const parsed = parseOrThrow(generateWordMetaBodySchema, body);

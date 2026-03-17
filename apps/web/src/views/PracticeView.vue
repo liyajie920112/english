@@ -17,6 +17,7 @@ import type {
   Chapter,
   ChapterProgress,
   PracticeDifficulty,
+  PracticeMode,
   PracticeUnit,
   PracticeUnitType,
   Sentence,
@@ -42,6 +43,10 @@ const difficulty = computed<PracticeDifficulty>(() => {
     ? value
     : (currentUser.value?.practiceDifficulty ?? 'advanced');
 });
+const practiceMode = computed<PracticeMode>(() => {
+  const value = route.query.mode;
+  return value === 'dictation' || value === 'listening' || value === 'translate' ? value : 'translate';
+});
 const sentences = ref<Sentence[]>([]);
 const practiceItemIndex = ref(0);
 const inputWords = ref<string[]>([]);
@@ -56,7 +61,6 @@ const score = ref(0);
 const completedSentenceIndexes = ref<Set<number>>(new Set());
 const answerRevealedAt = ref(0);
 const elapsedSeconds = ref(0);
-const phoneticMode = ref<'us' | 'uk'>('us');
 const answerPreviewVisible = ref(false);
 const summaryVisible = ref(false);
 const summaryShownAt = ref(0);
@@ -83,6 +87,15 @@ const rightFx = new Audio('/sounds/right.mp3');
 const rowRef = ref<InstanceType<typeof WordInputRow> | null>(null);
 let playRequestId = 0;
 
+const ttsPlaybackOptions = computed(() => ({
+  voice: currentUser.value?.ttsVoice,
+  rate: currentUser.value?.ttsRate,
+  volume: currentUser.value?.ttsVolume,
+}));
+const phoneticMode = computed<'us' | 'uk'>(() =>
+  currentUser.value?.ttsVoice?.startsWith('en-GB-') ? 'uk' : 'us',
+);
+
 interface PracticeItem {
   key: string;
   sentenceId: number;
@@ -93,6 +106,14 @@ interface PracticeItem {
   chineseText: string;
   sourceSentence: Sentence;
   wordMeta: SentenceWordMeta[];
+}
+
+function canonicalizePracticeText(value: string) {
+  return value
+    .trim()
+    .replace(/[.,!?]/g, '')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
 }
 
 const practiceItems = computed<PracticeItem[]>(() => {
@@ -124,8 +145,27 @@ const practiceItems = computed<PracticeItem[]>(() => {
         if (typeDiff !== 0) return typeDiff;
         return a.order - b.order;
       });
+    const dedupedUnits: PracticeUnit[] = [];
+    const seenByCanonical = new Map<string, number>();
 
     for (const unit of orderedUnits) {
+      const canonical = canonicalizePracticeText(unit.answerText || unit.text || '');
+      if (!canonical) continue;
+
+      const existingIndex = seenByCanonical.get(canonical);
+      if (existingIndex === undefined) {
+        dedupedUnits.push(unit);
+        seenByCanonical.set(canonical, dedupedUnits.length - 1);
+        continue;
+      }
+
+      const existingUnit = dedupedUnits[existingIndex];
+      if (unit.type === 'sentence' && existingUnit.type !== 'sentence') {
+        dedupedUnits[existingIndex] = unit;
+      }
+    }
+
+    for (const unit of dedupedUnits) {
       const answerText = (unit.answerText || unit.text || '').trim();
       if (!answerText) continue;
       const lowercaseWords = answerText
@@ -272,20 +312,37 @@ const nextChapterId = computed(() => {
   return lessonChapters.value[pos + 1]?.id ?? null;
 });
 const showCorrectionRow = computed(() => forcedRevealMistakes.value && wrongWordIndexes.value.length > 0);
-function difficultyCheckpointIndex(progress: ChapterProgress | null | undefined, currentDifficulty: PracticeDifficulty) {
+function difficultyCheckpointIndex(
+  progress: ChapterProgress | null | undefined,
+  currentMode: PracticeMode,
+  currentDifficulty: PracticeDifficulty,
+) {
   if (!progress) return 0;
-  if (currentDifficulty === 'beginner') return progress.beginnerPracticeItemIndex || 0;
-  if (currentDifficulty === 'intermediate') return progress.intermediatePracticeItemIndex || 0;
-  return progress.advancedPracticeItemIndex || 0;
+  if (currentMode === 'translate') {
+    if (currentDifficulty === 'beginner') return progress.translateBeginnerPracticeItemIndex || 0;
+    if (currentDifficulty === 'intermediate') return progress.translateIntermediatePracticeItemIndex || 0;
+    return progress.translateAdvancedPracticeItemIndex || 0;
+  }
+  if (currentMode === 'dictation') {
+    if (currentDifficulty === 'beginner') return progress.dictationBeginnerPracticeItemIndex || 0;
+    if (currentDifficulty === 'intermediate') return progress.dictationIntermediatePracticeItemIndex || 0;
+    return progress.dictationAdvancedPracticeItemIndex || 0;
+  }
+  if (currentDifficulty === 'beginner') return progress.listeningBeginnerPracticeItemIndex || 0;
+  if (currentDifficulty === 'intermediate') return progress.listeningIntermediatePracticeItemIndex || 0;
+  return progress.listeningAdvancedPracticeItemIndex || 0;
 }
 const resumePracticeItemIndex = computed(() => {
   if (!chapterProgress.value || !practiceItems.value.length) return 0;
-  return Math.min(Math.max(difficultyCheckpointIndex(chapterProgress.value, difficulty.value), 0), practiceItems.value.length - 1);
+  return Math.min(
+    Math.max(difficultyCheckpointIndex(chapterProgress.value, practiceMode.value, difficulty.value), 0),
+    practiceItems.value.length - 1,
+  );
 });
 const canResumeFromCheckpoint = computed(() => {
   if (!chapterProgress.value) return false;
   if (!practiceItems.value.length) return false;
-  const checkpointIndex = difficultyCheckpointIndex(chapterProgress.value, difficulty.value);
+  const checkpointIndex = difficultyCheckpointIndex(chapterProgress.value, practiceMode.value, difficulty.value);
   return checkpointIndex > 0 && checkpointIndex < practiceItems.value.length;
 });
 const currentChapter = computed(() => lessonChapters.value.find((chapter) => chapter.id === chapterId.value) || null);
@@ -301,6 +358,8 @@ const ignoreCaseEnabled = computed(() => currentUser.value?.ignoreCase ?? true);
 const ignorePersonNamesEnabled = computed(() => currentUser.value?.ignorePersonNames ?? false);
 const autoShowAnswerAfter = computed(() => currentUser.value?.autoShowAnswerAfter ?? 3);
 const autoAddReviewAfter = computed(() => currentUser.value?.autoAddReviewAfter ?? null);
+const shouldShowChineseHint = computed(() => practiceMode.value === 'translate');
+const isListeningMode = computed(() => practiceMode.value === 'listening');
 
 function normalizeWord(value: string) {
   const sanitized = value.trim().replace(/[.,!?]/g, '');
@@ -321,6 +380,47 @@ function getIgnoredWordIndexes() {
 
 function getReadonlyWordIndexes() {
   return Array.from(new Set([...correctWordIndexes.value, ...getIgnoredWordIndexes()])).sort((a, b) => a - b);
+}
+
+function markCurrentItemCompleted() {
+  if (completedSentenceIndexes.value.has(practiceItemIndex.value)) return;
+
+  const nextSet = new Set(completedSentenceIndexes.value);
+  nextSet.add(practiceItemIndex.value);
+  completedSentenceIndexes.value = nextSet;
+  score.value = nextSet.size;
+  solvedCurrentSentence.value = true;
+  currentStreak.value += 1;
+  maxStreak.value = Math.max(maxStreak.value, currentStreak.value);
+}
+
+function enterListeningModeItem() {
+  if (!isListeningMode.value) return;
+  forcedRevealMistakes.value = false;
+  wrongWordIndexes.value = [];
+  correctWordIndexes.value = [];
+  answerPreviewVisible.value = false;
+  showAnswer.value = true;
+  answerRevealedAt.value = Date.now();
+  markCurrentItemCompleted();
+}
+
+async function maybeReportChapterCompletionForListening() {
+  if (!isListeningMode.value) return;
+  if (chapterCompletionReported.value) return;
+  if (!practiceItems.value.length || practiceItemIndex.value !== practiceItems.value.length - 1) return;
+
+  chapterCompletionReported.value = true;
+  await reportChapterCompletion(
+    chapterId.value,
+    difficulty.value,
+    practiceMode.value,
+    elapsedSeconds.value,
+    currentSourceSentenceIndex.value,
+    practiceItemIndex.value,
+  ).catch(() => {
+    chapterCompletionReported.value = false;
+  });
 }
 
 function firstEditableWordIndex() {
@@ -350,7 +450,6 @@ function resetForSentence() {
   forcedRevealMistakes.value = false;
   answerPreviewVisible.value = false;
   solvedCurrentSentence.value = false;
-  phoneticMode.value = 'us';
   nextTick(() => rowRef.value?.focusWord(activeWordIndex.value));
 }
 
@@ -420,8 +519,8 @@ function goPrevLesson() {
     name: 'practice',
     params: { chapterId: prevChapterId.value },
     query: navCourseId.value
-      ? { courseId: String(navCourseId.value), source: source.value, difficulty: difficulty.value }
-      : { difficulty: difficulty.value },
+      ? { courseId: String(navCourseId.value), source: source.value, difficulty: difficulty.value, mode: practiceMode.value }
+      : { difficulty: difficulty.value, mode: practiceMode.value },
   });
 }
 
@@ -431,8 +530,8 @@ function goNextLesson() {
     name: 'practice',
     params: { chapterId: nextChapterId.value },
     query: navCourseId.value
-      ? { courseId: String(navCourseId.value), source: source.value, difficulty: difficulty.value }
-      : { difficulty: difficulty.value },
+      ? { courseId: String(navCourseId.value), source: source.value, difficulty: difficulty.value, mode: practiceMode.value }
+      : { difficulty: difficulty.value, mode: practiceMode.value },
   });
 }
 
@@ -451,16 +550,16 @@ async function playSentence() {
   if (!currentPracticeItem.value || !audioUnlocked.value) return;
   const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
   const requestId = ++playRequestId;
-  const fallbackUrl = `${apiBase}/tts?text=${encodeURIComponent(currentPracticeItem.value.answerText)}`;
   const cachedUrl = preloadedTtsMap.get(practiceItemIndex.value);
-  let audioUrl = cachedUrl || fallbackUrl;
+  let audioUrl = cachedUrl;
   if (!cachedUrl) {
     try {
-      audioUrl = await getTtsAudioUrl(apiBase, currentPracticeItem.value.answerText);
+      audioUrl = await getTtsAudioUrl(apiBase, currentPracticeItem.value.answerText, ttsPlaybackOptions.value);
     } catch {
-      audioUrl = fallbackUrl;
+      return;
     }
   }
+  if (!audioUrl) return;
   if (requestId !== playRequestId) return;
   preloadedTtsMap.set(practiceItemIndex.value, audioUrl);
   audioPlayer?.pause();
@@ -503,6 +602,7 @@ async function persistExitPracticeProgress() {
   await touchChapterProgress(
     chapterId.value,
     difficulty.value,
+    practiceMode.value,
     elapsedSeconds.value,
     nextSentenceIndex,
     nextPracticeItemIndex,
@@ -536,7 +636,7 @@ async function preloadSentenceTts(index: number) {
   if (preloadedTtsMap.has(index)) return;
   const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
   try {
-    const audioUrl = await getTtsAudioUrl(apiBase, item.answerText);
+    const audioUrl = await getTtsAudioUrl(apiBase, item.answerText, ttsPlaybackOptions.value);
     preloadedTtsMap.set(index, audioUrl);
   } catch {
     // Ignore preload failures and fall back to normal playback later.
@@ -548,6 +648,9 @@ function startPracticeAudio(mode: 'restart' | 'resume' = 'restart') {
   practiceItemIndex.value = mode === 'resume' && canResumeFromCheckpoint.value ? resumePracticeItemIndex.value : 0;
   resetForSentence();
   audioUnlocked.value = true;
+  if (isListeningMode.value) {
+    enterListeningModeItem();
+  }
   void playSentence();
   void preloadSentenceTts(practiceItemIndex.value + 1);
   const focusIndex = Math.max(activeWordIndex.value, 0);
@@ -642,6 +745,7 @@ function checkWord(index: number) {
     void reportChapterCompletion(
       chapterId.value,
       difficulty.value,
+      practiceMode.value,
       elapsedSeconds.value,
       currentSourceSentenceIndex.value,
       practiceItemIndex.value,
@@ -773,8 +877,10 @@ function handleActivateWord(index: number) {
 function nextSentence() {
   if (summaryVisible.value) return;
   if (showAnswer.value && practiceItemIndex.value === practiceItems.value.length - 1 && practiceItems.value.length > 0) {
-    summaryVisible.value = true;
-    summaryShownAt.value = Date.now();
+    void maybeReportChapterCompletionForListening().finally(() => {
+      summaryVisible.value = true;
+      summaryShownAt.value = Date.now();
+    });
     return;
   }
   if (practiceItemIndex.value < practiceItems.value.length - 1) {
@@ -800,7 +906,7 @@ function formatTime(seconds: number) {
 }
 
 function onGlobalKeydown(event: KeyboardEvent) {
-  if (event.ctrlKey && event.key === ';') {
+  if (!isListeningMode.value && event.ctrlKey && event.key === ';') {
     event.preventDefault();
     toggleAnswerPreview();
     return;
@@ -872,6 +978,9 @@ function answerColor(index: number) {
 watch(practiceItemIndex, () => {
   resetForSentence();
   if (audioUnlocked.value) {
+    if (isListeningMode.value) {
+      enterListeningModeItem();
+    }
     void playSentence();
     void preloadSentenceTts(practiceItemIndex.value + 1);
   }
@@ -1024,7 +1133,6 @@ onBeforeUnmount(() => {
           :items="answerDisplayItems"
           :chinese-text="currentPracticeItem?.chineseText || currentSentence?.chineseText || '暂无中文释义'"
           :phonetic-mode="phoneticMode"
-          @update:phonetic-mode="phoneticMode = $event"
           @replay="replaySentence"
         />
       </div>
@@ -1034,11 +1142,14 @@ onBeforeUnmount(() => {
       v-if="currentSentence"
       class="practice-stage mt-4 gap-6 px-4 py-10 md:px-6 md:py-10"
     >
-      <p v-if="!showAnswer" class="practice-hint max-w-4xl text-center text-lg font-semibold leading-8 text-base-content/70 md:text-2xl">
+      <p
+        v-if="!showAnswer && shouldShowChineseHint"
+        class="practice-hint max-w-4xl text-center text-lg font-semibold leading-8 text-base-content/70 md:text-2xl"
+      >
         {{ currentPracticeItem?.chineseText || currentSentence?.chineseText || '根据发音输入英文内容' }}
       </p>
       <WordInputRow
-        v-if="!showAnswer || showCorrectionRow"
+        v-if="(!showAnswer || showCorrectionRow) && !isListeningMode"
         ref="rowRef"
         v-model="inputWords"
         :words="words"
@@ -1061,7 +1172,6 @@ onBeforeUnmount(() => {
         :items="answerDisplayItems"
         :chinese-text="currentPracticeItem?.chineseText || currentSentence?.chineseText || '暂无中文释义'"
         :phonetic-mode="phoneticMode"
-        @update:phonetic-mode="phoneticMode = $event"
         @replay="replaySentence"
       />
     </section>
@@ -1095,6 +1205,7 @@ onBeforeUnmount(() => {
         </button>
 
         <button
+          v-if="!isListeningMode"
           type="button"
           class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary hover:shadow-sm"
           @click="toggleAnswerPreview"
@@ -1107,6 +1218,7 @@ onBeforeUnmount(() => {
         </button>
 
         <button
+          v-if="!isListeningMode"
           type="button"
           class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary hover:shadow-sm"
           @click="checkWord(activeWordIndex)"

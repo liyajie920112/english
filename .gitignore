@@ -11,3 +11,5 @@ apps/*/dist
 apps/*/.vite
 apps/*/.turbo
 apps/api/prisma/migrations
+.swift-module-cache
+_pf_parts

@@ -7,11 +7,12 @@ import {
   type UpdateCourseInput,
 } from '@english/schemas';
 import { Elysia } from 'elysia';
+import { adminGuard } from '../../lib/admin-auth';
 import { parseOrThrow } from '../../lib/http';
 import type { CoursesService } from './courses.service';
 
 export function coursesController(service: CoursesService) {
-  return new Elysia({ name: 'courses.controller' }).group('/courses', (app) =>
+  return new Elysia({ name: 'courses.controller' }).use(adminGuard('courses.guard')).group('/courses', (app) =>
     app
       .post('/', ({ body }) => service.create(parseOrThrow<CreateCourseInput>(createCourseSchema, body)))
       .get('/', () => service.findAll())

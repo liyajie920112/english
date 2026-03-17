@@ -9,11 +9,12 @@ import {
   type UpdateChapterInput,
 } from '@english/schemas';
 import { Elysia } from 'elysia';
+import { adminGuard } from '../../lib/admin-auth';
 import { parseOrThrow } from '../../lib/http';
 import type { ChaptersService } from './chapters.service';
 
 export function chaptersController(service: ChaptersService) {
-  return new Elysia({ name: 'chapters.controller' }).group('/chapters', (app) =>
+  return new Elysia({ name: 'chapters.controller' }).use(adminGuard('chapters.guard')).group('/chapters', (app) =>
     app
       .post('/', ({ body }) => service.create(parseOrThrow<CreateChapterInput>(createChapterSchema, body)))
       .get('/', ({ query }) => {

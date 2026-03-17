@@ -3,6 +3,7 @@ import { createChapterSchema, updateChapterSchema } from '@english/schemas';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, nextTick, onMounted, ref } from 'vue';
 import { chapterApi, courseApi } from '../api/content';
+import { resolveApiError } from '../api/http';
 import type { Chapter, Course } from '../api/types';
 import VForm from '../components/form/VForm.vue';
 import VInput from '../components/form/VInput.vue';
@@ -115,10 +116,15 @@ async function submitEdit() {
 }
 
 async function removeChapter(row: Chapter) {
-  await ElMessageBox.confirm(`确认删除章节「${row.title}」吗？`, '删除确认', { type: 'warning' });
-  await chapterApi.remove(row.id);
-  ElMessage.success('章节删除成功');
-  await loadChapters();
+  try {
+    await ElMessageBox.confirm(`确认删除章节「${row.title}」吗？`, '删除确认', { type: 'warning' });
+    await chapterApi.remove(row.id);
+    ElMessage.success('章节删除成功');
+    await loadChapters();
+  } catch (error) {
+    if (error === 'cancel' || (error instanceof Error && error.message === 'cancel')) return;
+    ElMessage.error(resolveApiError(error));
+  }
 }
 
 onMounted(async () => {

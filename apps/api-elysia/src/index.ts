@@ -6,6 +6,7 @@ import { env } from './lib/env';
 import { mapError } from './lib/http';
 import { prisma } from './lib/prisma';
 import { aiModule } from './modules/ai/ai.module';
+import { adminAuthModule } from './modules/admin-auth/admin-auth.module';
 import { authModule } from './modules/auth/auth.module';
 import { chapterProgressModule } from './modules/chapter-progress/chapter-progress.module';
 import { chaptersModule } from './modules/chapters/chapters.module';
@@ -14,12 +15,14 @@ import { coursesModule } from './modules/courses/courses.module';
 import { sentencesModule } from './modules/sentences/sentences.module';
 import { learnedCoursesModule } from './modules/learned-courses/learned-courses.module';
 import { reviewBookModule } from './modules/review-book/review-book.module';
+import { storageModule } from './modules/storage/storage.module';
 import { ttsModule } from './modules/tts/tts.module';
 import { usersModule } from './modules/users/users.module';
 
 const app = new Elysia({ adapter: node() })
   .use(cors())
   .get('/', () => ({ name: 'api-elysia', status: 'ok' }))
+  .use(adminAuthModule())
   .use(usersModule())
   .use(authModule())
   .use(chapterProgressModule())
@@ -30,6 +33,7 @@ const app = new Elysia({ adapter: node() })
   .use(reviewBookModule())
   .use(courseCategoriesModule())
   .use(ttsModule())
+  .use(storageModule())
   .use(aiModule())
   .onError(({ error, set }) => {
     const mapped = mapError(error);

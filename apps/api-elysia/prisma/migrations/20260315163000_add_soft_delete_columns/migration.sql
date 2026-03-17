@@ -1,0 +1,5 @@
+ALTER TABLE "User" ADD COLUMN "deletedAt" TIMESTAMP(3);
+ALTER TABLE "Course" ADD COLUMN "deletedAt" TIMESTAMP(3);
+ALTER TABLE "CourseCategory" ADD COLUMN "deletedAt" TIMESTAMP(3);
+ALTER TABLE "Chapter" ADD COLUMN "deletedAt" TIMESTAMP(3);
+ALTER TABLE "Sentence" ADD COLUMN "deletedAt" TIMESTAMP(3);

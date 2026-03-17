@@ -51,6 +51,7 @@ export async function getMyChapterProgress(courseId?: number) {
 export async function reportChapterCompletion(
   chapterId: number,
   difficulty: import('./types').PracticeDifficulty,
+  practiceMode: import('./types').PracticeMode,
   durationSeconds: number,
   currentSentenceIndex?: number,
   currentPracticeItemIndex?: number,
@@ -58,6 +59,7 @@ export async function reportChapterCompletion(
   const { data } = await http.post('/me/chapter-progress/complete', {
     chapterId,
     difficulty,
+    practiceMode,
     durationSeconds,
     currentSentenceIndex,
     currentPracticeItemIndex,
@@ -68,6 +70,7 @@ export async function reportChapterCompletion(
 export async function touchChapterProgress(
   chapterId: number,
   difficulty: import('./types').PracticeDifficulty,
+  practiceMode: import('./types').PracticeMode,
   durationSeconds: number,
   currentSentenceIndex?: number,
   currentPracticeItemIndex?: number,
@@ -75,6 +78,7 @@ export async function touchChapterProgress(
   const { data } = await http.post('/me/chapter-progress/touch', {
     chapterId,
     difficulty,
+    practiceMode,
     durationSeconds,
     currentSentenceIndex,
     currentPracticeItemIndex,
@@ -82,8 +86,8 @@ export async function touchChapterProgress(
   return data;
 }
 
-export async function resetChapterProgress(chapterId: number) {
-  const { data } = await http.post('/me/chapter-progress/reset', { chapterId });
+export async function resetChapterProgress(chapterId: number, practiceMode: import('./types').PracticeMode) {
+  const { data } = await http.post('/me/chapter-progress/reset', { chapterId, practiceMode });
   return data;
 }
 

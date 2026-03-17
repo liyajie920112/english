@@ -59,3 +59,21 @@ export const aiApi = {
       }>('/ai/word-meta', { englishText })
     ).data,
 };
+
+export const storageApi = {
+  upload: async (file: File, folder = 'misc') => {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('folder', folder);
+    return (
+      await http.post<{
+        key: string;
+        url: string;
+        contentType: string;
+        size: number;
+      }>('/storage/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+    ).data;
+  },
+};

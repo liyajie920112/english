@@ -88,6 +88,9 @@ export function useAuth() {
     autoShowAnswerAfter?: number | null;
     autoAddReviewAfter?: number | null;
     practiceDifficulty?: 'beginner' | 'intermediate' | 'advanced';
+    ttsVoice?: string;
+    ttsRate?: number;
+    ttsVolume?: number;
   }) {
     const user = await updateCurrentUser(input);
     currentUser.value = user;

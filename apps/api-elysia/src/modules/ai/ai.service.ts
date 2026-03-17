@@ -296,7 +296,18 @@ export class AiService {
   }
 
   async generateWordMetaForSentence(sentenceId: number, save = true) {
-    const sentence = await prisma.sentence.findUnique({ where: { id: sentenceId } });
+    const sentence = await prisma.sentence.findFirst({
+      where: {
+        id: sentenceId,
+        deletedAt: null,
+        chapter: {
+          deletedAt: null,
+          course: {
+            deletedAt: null,
+          },
+        },
+      },
+    });
     if (!sentence) {
       throw new HttpError(404, '句子不存在');
     }

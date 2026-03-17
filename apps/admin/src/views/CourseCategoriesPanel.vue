@@ -3,6 +3,7 @@ import { createCourseCategorySchema, updateCourseCategorySchema } from '@english
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, nextTick, onMounted, ref } from 'vue';
 import { courseCategoryApi } from '../api/content';
+import { resolveApiError } from '../api/http';
 import type { CourseCategory } from '../api/types';
 import VForm from '../components/form/VForm.vue';
 import VInput from '../components/form/VInput.vue';
@@ -105,10 +106,15 @@ async function submitEdit() {
 }
 
 async function removeNode(node: CourseCategory) {
-  await ElMessageBox.confirm(`确认删除分类「${node.name}」吗？`, '删除确认', { type: 'warning' });
-  await courseCategoryApi.remove(node.id);
-  ElMessage.success('分类删除成功');
-  await load();
+  try {
+    await ElMessageBox.confirm(`确认删除分类「${node.name}」吗？`, '删除确认', { type: 'warning' });
+    await courseCategoryApi.remove(node.id);
+    ElMessage.success('分类删除成功');
+    await load();
+  } catch (error) {
+    if (error === 'cancel' || (error instanceof Error && error.message === 'cancel')) return;
+    ElMessage.error(resolveApiError(error));
+  }
 }
 
 onMounted(load);

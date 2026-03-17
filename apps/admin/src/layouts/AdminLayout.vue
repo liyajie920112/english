@@ -4,12 +4,18 @@ import {
   Document,
   FolderOpened,
   HomeFilled,
+  SwitchButton,
   User,
 } from '@element-plus/icons-vue';
 import { computed } from 'vue';
+import { ElMessage } from 'element-plus';
 import { useRoute } from 'vue-router';
+import { useRouter } from 'vue-router';
+import { useAdminAuth } from '../composables/useAdminAuth';
 
 const route = useRoute();
+const router = useRouter();
+const { currentUser, logoutUser } = useAdminAuth();
 const title = computed(() => (route.meta.title as string) || '管理后台');
 const breadcrumbs = computed(() => ['管理后台', title.value]);
 const logoSrc = '/logo/xiaoniao-logo.png';
@@ -18,6 +24,12 @@ function onLogoError(event: Event) {
   const img = event.target as HTMLImageElement | null;
   if (!img || img.src.endsWith('/logo/xiaoniao-logo.png')) return;
   img.src = '/logo/xiaoniao-logo.png';
+}
+
+async function logout() {
+  await logoutUser();
+  ElMessage.success('已退出登录');
+  await router.replace({ name: 'admin-login' });
 }
 </script>
 
@@ -78,6 +90,13 @@ function onLogoError(event: Event) {
             {{ item }}
           </el-breadcrumb-item>
         </el-breadcrumb>
+        <div class="topbar-actions">
+          <span class="topbar-user">{{ currentUser?.name || currentUser?.email || '管理员' }}</span>
+          <el-button text @click="logout">
+            <el-icon><SwitchButton /></el-icon>
+            退出
+          </el-button>
+        </div>
       </header>
       <main class="content-panel">
         <router-view />

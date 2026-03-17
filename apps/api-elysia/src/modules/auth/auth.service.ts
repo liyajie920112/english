@@ -13,15 +13,21 @@ function publicUser(user: {
   autoShowAnswerAfter: number | null;
   autoAddReviewAfter: number | null;
   practiceDifficulty: string;
+  ttsVoice: string;
+  ttsRate: number;
+  ttsVolume: number;
+  deletedAt?: Date | null;
   passwordHash?: string;
 }) {
-  const { passwordHash: _passwordHash, ...safeUser } = user;
+  const { passwordHash: _passwordHash, deletedAt: _deletedAt, ...safeUser } = user;
   return safeUser;
 }
 
 export class AuthService {
   async register(dto: RegisterInput) {
-    const exists = await prisma.user.findUnique({ where: { email: dto.email } });
+    const exists = await prisma.user.findFirst({
+      where: { email: dto.email, deletedAt: null },
+    });
     if (exists) throw new HttpError(409, '邮箱已被注册');
 
     const user = await prisma.user.create({
@@ -41,6 +47,9 @@ export class AuthService {
         autoShowAnswerAfter: true,
         autoAddReviewAfter: true,
         practiceDifficulty: true,
+        ttsVoice: true,
+        ttsRate: true,
+        ttsVolume: true,
       },
     });
 
@@ -61,11 +70,15 @@ export class AuthService {
         autoShowAnswerAfter: true,
         autoAddReviewAfter: true,
         practiceDifficulty: true,
+        ttsVoice: true,
+        ttsRate: true,
+        ttsVolume: true,
+        deletedAt: true,
         passwordHash: true,
       },
     });
 
-    if (!user?.passwordHash || !verifyPassword(dto.password, user.passwordHash)) {
+    if (!user?.passwordHash || user.deletedAt || !verifyPassword(dto.password, user.passwordHash)) {
       throw new HttpError(401, '邮箱或密码错误');
     }
 
@@ -90,6 +103,9 @@ export class AuthService {
         ...(dto.autoShowAnswerAfter !== undefined ? { autoShowAnswerAfter: dto.autoShowAnswerAfter } : {}),
         ...(dto.autoAddReviewAfter !== undefined ? { autoAddReviewAfter: dto.autoAddReviewAfter } : {}),
         ...(dto.practiceDifficulty !== undefined ? { practiceDifficulty: dto.practiceDifficulty } : {}),
+        ...(dto.ttsVoice !== undefined ? { ttsVoice: dto.ttsVoice } : {}),
+        ...(dto.ttsRate !== undefined ? { ttsRate: dto.ttsRate } : {}),
+        ...(dto.ttsVolume !== undefined ? { ttsVolume: dto.ttsVolume } : {}),
       },
       select: {
         id: true,
@@ -101,6 +117,9 @@ export class AuthService {
         autoShowAnswerAfter: true,
         autoAddReviewAfter: true,
         practiceDifficulty: true,
+        ttsVoice: true,
+        ttsRate: true,
+        ttsVolume: true,
       },
     });
     return publicUser(updated);
@@ -131,12 +150,16 @@ export class AuthService {
             autoShowAnswerAfter: true,
             autoAddReviewAfter: true,
             practiceDifficulty: true,
+            ttsVoice: true,
+            ttsRate: true,
+            ttsVolume: true,
+            deletedAt: true,
           },
         },
       },
     });
 
-    if (!session || session.expiresAt < new Date()) {
+    if (!session || session.expiresAt < new Date() || !session.user || session.user.deletedAt) {
       throw new HttpError(401, '登录已失效');
     }
 

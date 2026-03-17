@@ -1,13 +1,21 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import { useAdminAuth } from '../composables/useAdminAuth';
 import AdminLayout from '../layouts/AdminLayout.vue';
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     {
+      path: '/login',
+      name: 'admin-login',
+      component: () => import('../views/LoginView.vue'),
+      meta: { title: '后台登录', requiresAuth: false },
+    },
+    {
       path: '/',
       component: AdminLayout,
       redirect: '/dashboard',
+      meta: { requiresAuth: true },
       children: [
         {
           path: 'dashboard',
@@ -48,6 +56,24 @@ const router = createRouter({
       ],
     },
   ],
+});
+
+router.beforeEach(async (to) => {
+  const { ensureAuthLoaded, isAuthenticated } = useAdminAuth();
+  await ensureAuthLoaded();
+
+  if (to.meta.requiresAuth === false) {
+    if (isAuthenticated.value) {
+      return { name: 'dashboard' };
+    }
+    return true;
+  }
+
+  if (!isAuthenticated.value) {
+    return { name: 'admin-login', query: { redirect: to.fullPath } };
+  }
+
+  return true;
 });
 
 export default router;

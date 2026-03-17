@@ -7,6 +7,7 @@ const FIELD_LABELS: Record<string, string> = {
   email: '邮箱',
   password: '密码',
   avatarUrl: '头像链接',
+  coverKey: '封面对象键',
   title: '标题',
   description: '描述',
   courseId: '课程',
@@ -39,6 +40,7 @@ const FIELD_LABELS: Record<string, string> = {
   meta: '扩展信息',
   currentPracticeItemIndex: '当前练习项序号',
   difficulty: '练习难度',
+  practiceMode: '练习模式',
 };
 
 function labelOf(issue: { path?: unknown[] }) {
@@ -144,6 +146,18 @@ const optionalAudioUrl = z.preprocess(
     .optional(),
 );
 
+const optionalCoverKey = z.preprocess(
+  (v) => {
+    if (typeof v !== 'string') return v;
+    const t = v.trim();
+    return t === '' ? undefined : t;
+  },
+  z
+    .string()
+    .max(500, { message: '封面对象键长度不能超过500个字符' })
+    .optional(),
+);
+
 const positiveInt = (label: string) =>
   z
     .coerce.number({ error: `${label}不能为空` })
@@ -188,6 +202,10 @@ const optionalPracticeThreshold = (label: string) =>
 
 export const practiceDifficultySchema = z.enum(['beginner', 'intermediate', 'advanced'], {
   error: '练习难度取值不合法',
+});
+
+export const practiceModeSchema = z.enum(['translate', 'dictation', 'listening'], {
+  error: '练习模式取值不合法',
 });
 
 export const practiceUnitTypeSchema = z.enum(['sentence', 'chunk', 'combo_chunk', 'phrase_word'], {
@@ -265,6 +283,31 @@ export const sentenceListQuerySchema = z
 export const ttsQuerySchema = z
   .object({
     text: requiredString('朗读文本', 500),
+    accent: z.enum(['us', 'uk'], { message: '发音类型必须是 us 或 uk' }).optional(),
+    voice: z
+      .string({ error: '音色不能为空' })
+      .trim()
+      .min(1, { message: '音色不能为空' })
+      .max(120, { message: '音色长度不能超过120个字符' })
+      .optional(),
+    volume: z
+      .preprocess((value) => (value === undefined || value === '' ? undefined : Number(value)), z.number().optional())
+      .refine((value) => value === undefined || (Number.isFinite(value) && value >= 0 && value <= 200), {
+        message: '音量必须是 0 到 200 之间的数字',
+      })
+      .optional(),
+    rate: z
+      .preprocess((value) => (value === undefined || value === '' ? undefined : Number(value)), z.number().optional())
+      .refine((value) => value === undefined || (Number.isFinite(value) && value >= 0.5 && value <= 2), {
+        message: '语速必须是 0.5 到 2 之间的数字',
+      })
+      .optional(),
+    pitch: z
+      .preprocess((value) => (value === undefined || value === '' ? undefined : Number(value)), z.number().optional())
+      .refine((value) => value === undefined || (Number.isFinite(value) && value >= -100 && value <= 100), {
+        message: '音高必须是 -100 到 100 之间的数字',
+      })
+      .optional(),
   })
   .strict();
 
@@ -296,20 +339,41 @@ export const loginSchema = z.object({
   password: passwordSchema,
 });
 
-export const updateProfileSchema = z.object({
-  name: requiredString('用户名', 80).optional(),
-  avatarUrl: optionalAvatarUrl,
-  ignoreCase: z.boolean().optional(),
-  ignorePersonNames: z.boolean().optional(),
-  autoShowAnswerAfter: optionalPracticeThreshold('自动显示答案'),
-  autoAddReviewAfter: optionalPracticeThreshold('记录到复习本'),
-  practiceDifficulty: practiceDifficultySchema.optional(),
-});
+export const updateProfileSchema = z
+  .object({
+    name: requiredString('用户名', 80).optional(),
+    avatarUrl: optionalAvatarUrl,
+    ignoreCase: z.boolean().optional(),
+    ignorePersonNames: z.boolean().optional(),
+    autoShowAnswerAfter: optionalPracticeThreshold('自动显示答案'),
+    autoAddReviewAfter: optionalPracticeThreshold('记录到复习本'),
+    practiceDifficulty: practiceDifficultySchema.optional(),
+    ttsVoice: z
+      .string({ error: '发音人不能为空' })
+      .trim()
+      .min(1, { message: '发音人不能为空' })
+      .max(120, { message: '发音人长度不能超过120个字符' })
+      .optional(),
+    ttsRate: z
+      .preprocess((value) => (value === undefined || value === '' ? undefined : Number(value)), z.number().optional())
+      .refine((value) => value === undefined || (Number.isFinite(value) && value >= 0.5 && value <= 2), {
+        message: '发音人语速必须是 0.5 到 2 之间的数字',
+      })
+      .optional(),
+    ttsVolume: z
+      .preprocess((value) => (value === undefined || value === '' ? undefined : Number(value)), z.number().optional())
+      .refine((value) => value === undefined || (Number.isFinite(value) && value >= 0 && value <= 100), {
+        message: '发音人音量必须是 0 到 100 之间的数字',
+      })
+      .optional(),
+  })
+  .strict();
 
 export const createCourseSchema = z.object({
   title: requiredString('课程标题', 120),
   description: optionalTrimmedString('课程描述', 500),
   categoryId: optionalCategoryId,
+  coverKey: optionalCoverKey,
 });
 
 export const updateCourseSchema = createCourseSchema.partial();
@@ -361,6 +425,7 @@ export const createLearnedCourseSchema = z.object({
 export const completeChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
   difficulty: practiceDifficultySchema,
+  practiceMode: practiceModeSchema,
   durationSeconds: nonNegativeInt('练习时长').optional(),
   currentSentenceIndex: nonNegativeInt('当前句序').optional(),
   currentPracticeItemIndex: nonNegativeInt('当前练习项序号').optional(),
@@ -369,6 +434,7 @@ export const completeChapterPracticeSchema = z.object({
 export const touchChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
   difficulty: practiceDifficultySchema,
+  practiceMode: practiceModeSchema,
   durationSeconds: nonNegativeInt('练习时长').optional(),
   currentSentenceIndex: nonNegativeInt('当前句序').optional(),
   currentPracticeItemIndex: nonNegativeInt('当前练习项序号').optional(),
@@ -376,6 +442,7 @@ export const touchChapterPracticeSchema = z.object({
 
 export const resetChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
+  practiceMode: practiceModeSchema,
 });
 
 export const recordReviewSentenceSchema = z.object({
@@ -408,6 +475,7 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type PracticeDifficulty = z.infer<typeof practiceDifficultySchema>;
+export type PracticeMode = z.infer<typeof practiceModeSchema>;
 export type PracticeUnit = z.infer<typeof practiceUnitSchema>;
 export type CreateCourseInput = z.infer<typeof createCourseSchema>;
 export type UpdateCourseInput = z.infer<typeof updateCourseSchema>;

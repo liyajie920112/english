@@ -1,9 +1,16 @@
 import { type CreateSentenceInput, type UpdateSentenceInput } from '@english/schemas';
 import type { Prisma } from '@prisma/client';
+import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 
 export class SentencesService {
-  create(dto: CreateSentenceInput) {
+  async create(dto: CreateSentenceInput) {
+    const chapter = await prisma.chapter.findFirst({
+      where: { id: dto.chapterId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!chapter) throw new HttpError(404, '所属章节不存在');
+
     const data: Prisma.SentenceUncheckedCreateInput = {
       englishText: dto.englishText,
       chineseText: dto.chineseText,
@@ -22,16 +29,33 @@ export class SentencesService {
 
   findAll(chapterId?: number) {
     return prisma.sentence.findMany({
-      where: chapterId ? { chapterId } : undefined,
+      where: {
+        deletedAt: null,
+        ...(chapterId ? { chapterId } : {}),
+      },
       orderBy: [{ order: 'asc' }, { id: 'asc' }],
     });
   }
 
   findOne(id: number) {
-    return prisma.sentence.findUnique({ where: { id } });
+    return prisma.sentence.findFirst({ where: { id, deletedAt: null } });
   }
 
-  update(id: number, dto: UpdateSentenceInput) {
+  async update(id: number, dto: UpdateSentenceInput) {
+    const sentence = await prisma.sentence.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
+    if (!sentence) throw new HttpError(404, '句子不存在');
+
+    if (dto.chapterId) {
+      const chapter = await prisma.chapter.findFirst({
+        where: { id: dto.chapterId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!chapter) throw new HttpError(404, '所属章节不存在');
+    }
+
     const { wordMeta, practiceUnits, ...rest } = dto;
     const data: Prisma.SentenceUncheckedUpdateInput = {
       ...rest,
@@ -46,6 +70,9 @@ export class SentencesService {
   }
 
   remove(id: number) {
-    return prisma.sentence.delete({ where: { id } });
+    return prisma.sentence.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
   }
 }

@@ -1,14 +1,24 @@
 import { type CreateChapterInput, type UpdateChapterInput } from '@english/schemas';
+import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 
 export class ChaptersService {
-  create(dto: CreateChapterInput) {
+  async create(dto: CreateChapterInput) {
+    const course = await prisma.course.findFirst({
+      where: { id: dto.courseId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!course) throw new HttpError(404, '所属课程不存在');
+
     return prisma.chapter.create({ data: dto });
   }
 
   findAll(courseId?: number) {
     return prisma.chapter.findMany({
-      where: courseId ? { courseId } : undefined,
+      where: {
+        deletedAt: null,
+        ...(courseId ? { courseId } : {}),
+      },
       orderBy: [{ order: 'asc' }, { id: 'asc' }],
       include: {
         _count: { select: { sentences: true } },
@@ -17,21 +27,52 @@ export class ChaptersService {
   }
 
   findOne(id: number) {
-    return prisma.chapter.findUnique({
-      where: { id },
+    return prisma.chapter.findFirst({
+      where: { id, deletedAt: null },
       include: {
         sentences: {
+          where: { deletedAt: null },
           orderBy: [{ order: 'asc' }, { id: 'asc' }],
         },
       },
     });
   }
 
-  update(id: number, dto: UpdateChapterInput) {
+  async update(id: number, dto: UpdateChapterInput) {
+    const chapter = await prisma.chapter.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
+    if (!chapter) throw new HttpError(404, '章节不存在');
+
+    if (dto.courseId) {
+      const course = await prisma.course.findFirst({
+        where: { id: dto.courseId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!course) throw new HttpError(404, '所属课程不存在');
+    }
+
     return prisma.chapter.update({ where: { id }, data: dto });
   }
 
-  remove(id: number) {
-    return prisma.chapter.delete({ where: { id } });
+  async remove(id: number) {
+    const chapter = await prisma.chapter.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
+    if (!chapter) throw new HttpError(404, '章节不存在');
+
+    const sentenceCount = await prisma.sentence.count({
+      where: { chapterId: id, deletedAt: null },
+    });
+    if (sentenceCount > 0) {
+      throw new HttpError(400, '该章节下仍有关联句子，请先删除句子');
+    }
+
+    return prisma.chapter.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
   }
 }

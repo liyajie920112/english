@@ -252,6 +252,13 @@ function openCourse(courseId: number) {
               @click="openCourse(course.id)"
             >
               <figure class="relative aspect-[4/3] overflow-hidden bg-gradient-to-br" :class="getTheme(idx).shell">
+                <img
+                  v-if="course.coverUrl"
+                  :src="course.coverUrl"
+                  :alt="course.title"
+                  class="absolute inset-0 h-full w-full object-cover"
+                />
+                <div v-if="course.coverUrl" class="absolute inset-0 bg-gradient-to-t from-black/35 via-black/10 to-transparent"></div>
                 <div class="absolute right-4 top-4 badge badge-lg border-0 bg-success px-3 py-3 font-bold text-success-content shadow-sm">
                   {{ getTheme(idx).eyebrow }}
                 </div>

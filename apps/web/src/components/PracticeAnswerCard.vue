@@ -17,7 +17,6 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: 'update:phoneticMode', value: 'us' | 'uk'): void;
   (e: 'replay'): void;
 }>();
 
@@ -31,22 +30,6 @@ function formatPhonetic(value: string) {
 
 <template>
   <section :class="['answer-showcase', { preview: props.variant === 'preview', inline: props.variant === 'inline' }]">
-    <div class="phonetic-switch">
-      <button
-        type="button"
-        :class="['dialect-btn', { active: props.phoneticMode === 'us' }]"
-        @click="emit('update:phoneticMode', 'us')"
-      >
-        美式
-      </button>
-      <button
-        type="button"
-        :class="['dialect-btn', { active: props.phoneticMode === 'uk' }]"
-        @click="emit('update:phoneticMode', 'uk')"
-      >
-        英式
-      </button>
-    </div>
     <div class="answer-words">
       <article
         v-for="(token, idx) in props.items"
@@ -102,34 +85,6 @@ function formatPhonetic(value: string) {
   box-shadow: none;
   backdrop-filter: none;
   padding: 8px 0 0;
-}
-
-.phonetic-switch {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-}
-
-.dialect-btn {
-  border: 1px solid #d4d4d8;
-  background: #f8fafc;
-  color: #334155;
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 12px;
-  cursor: pointer;
-  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
-}
-
-.dialect-btn:hover {
-  transform: translateY(-1px);
-}
-
-.dialect-btn.active {
-  background: color-mix(in srgb, var(--accent) 14%, #fff);
-  border-color: color-mix(in srgb, var(--accent) 32%, #fff);
-  color: var(--accent-strong);
-  font-weight: 600;
 }
 
 .answer-words {

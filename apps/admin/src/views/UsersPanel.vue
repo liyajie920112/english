@@ -3,6 +3,7 @@ import { createUserSchema, updateUserSchema } from '@english/schemas';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { onMounted, ref } from 'vue';
 import { userApi } from '../api/content';
+import { resolveApiError } from '../api/http';
 import type { User } from '../api/types';
 import VForm from '../components/form/VForm.vue';
 import VInput from '../components/form/VInput.vue';
@@ -69,10 +70,15 @@ async function submitEdit() {
 }
 
 async function removeUser(row: User) {
-  await ElMessageBox.confirm(`确认删除用户「${row.name}」吗？`, '删除确认', { type: 'warning' });
-  await userApi.remove(row.id);
-  ElMessage.success('用户删除成功');
-  await load();
+  try {
+    await ElMessageBox.confirm(`确认删除用户「${row.name}」吗？`, '删除确认', { type: 'warning' });
+    await userApi.remove(row.id);
+    ElMessage.success('用户删除成功');
+    await load();
+  } catch (error) {
+    if (error === 'cancel' || (error instanceof Error && error.message === 'cancel')) return;
+    ElMessage.error(resolveApiError(error));
+  }
 }
 
 onMounted(load);

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   Calendar,
+  Collection,
   Document,
   FolderOpened,
   HomeFilled,
@@ -18,6 +19,7 @@ const router = useRouter();
 const { currentUser, logoutUser } = useAdminAuth();
 const title = computed(() => (route.meta.title as string) || '管理后台');
 const breadcrumbs = computed(() => ['管理后台', title.value]);
+const activeMenu = computed(() => (route.path.startsWith('/course-studio') ? '/course-studio' : route.path));
 const logoSrc = '/logo/xiaoniao-logo.png';
 
 function onLogoError(event: Event) {
@@ -49,7 +51,7 @@ async function logout() {
       </div>
 
       <el-menu
-        :default-active="route.path"
+        :default-active="activeMenu"
         class="menu"
         router
         background-color="transparent"
@@ -79,6 +81,10 @@ async function logout() {
         <el-menu-item index="/sentences">
           <el-icon><Document /></el-icon>
           <span>句子管理</span>
+        </el-menu-item>
+        <el-menu-item index="/course-studio">
+          <el-icon><Collection /></el-icon>
+          <span>课程一体化</span>
         </el-menu-item>
       </el-menu>
     </aside>

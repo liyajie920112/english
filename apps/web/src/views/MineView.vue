@@ -14,30 +14,12 @@ const loading = ref(true);
 const keyword = ref('');
 
 const coverThemes = [
-  {
-    shell: 'from-[#dbe7ff] via-[#f4f7ff] to-[#b4ceff]',
-    eyebrow: '同步精选',
-  },
-  {
-    shell: 'from-[#38203d] via-[#661d76] to-[#ff53bf]',
-    eyebrow: '英文原版',
-  },
-  {
-    shell: 'from-[#dae9ff] via-[#fff6ef] to-[#fdd87a]',
-    eyebrow: '音乐启蒙',
-  },
-  {
-    shell: 'from-[#f4dae6] via-[#ffedf7] to-[#ffc0df]',
-    eyebrow: '口语场景',
-  },
-  {
-    shell: 'from-[#efe7d6] via-[#fffef7] to-[#d4cfbd]',
-    eyebrow: '词汇专项',
-  },
-  {
-    shell: 'from-[#0e7a73] via-[#0f9188] to-[#dff8f5]',
-    eyebrow: '音频跟练',
-  },
+  'from-[#E8EEFF] via-[#F6F8FF] to-[#C9D9FF]',
+  'from-[#2A2B61] via-[#4D3A8F] to-[#B166F8]',
+  'from-[#E7F5FF] via-[#EEFDFB] to-[#9BD8FF]',
+  'from-[#FFE9E8] via-[#FFF5F1] to-[#FFC9BC]',
+  'from-[#F3F0FF] via-[#F7F4FF] to-[#D5C7FF]',
+  'from-[#E6FFF8] via-[#ECFFF8] to-[#9EE9D3]',
 ];
 
 onMounted(loadLearnedCourses);
@@ -172,58 +154,56 @@ const packageProgress = computed(() => Math.min(100, Math.round((ownedCount.valu
             <article
               v-for="(course, idx) in filteredCourses"
               :key="course.id"
-              class="card card-border cursor-pointer overflow-hidden rounded-[1.6rem] border-[2px] border-primary/18 bg-base-100 shadow-sm transition hover:-translate-y-1 hover:shadow-lg"
+              class="group relative flex cursor-pointer flex-col overflow-hidden rounded-[1.25rem] border border-base-300/80 bg-base-100 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-primary/35 hover:shadow-xl"
               @click="openCourse(course.id)"
             >
-              <figure class="relative aspect-[4/3] overflow-hidden bg-gradient-to-br" :class="getTheme(idx).shell">
+              <figure class="relative aspect-video overflow-hidden bg-gradient-to-br" :class="getTheme(idx)">
                 <img
                   v-if="course.coverUrl"
                   :src="course.coverUrl"
                   :alt="course.title"
-                  class="absolute inset-0 h-full w-full object-cover"
+                  class="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
                 />
-                <div v-if="course.coverUrl" class="absolute inset-0 bg-gradient-to-t from-black/35 via-black/10 to-transparent"></div>
-                <div class="absolute right-4 top-4 rounded-full bg-success px-3 py-1.5 text-xs font-bold text-success-content shadow-sm">
-                  {{ getTheme(idx).eyebrow }}
+                <div
+                  v-if="course.coverUrl"
+                  class="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-black/10"
+                ></div>
+                <div class="absolute right-3 top-3 badge border-0 bg-base-100/90 px-3 py-2 text-[11px] font-semibold text-base-content shadow-md">
+                  {{ getCompletedChapterCount(course) }}/{{ course.chapters?.length || 0 }} 章节
                 </div>
                 <button
                   type="button"
-                  class="btn btn-circle btn-xs absolute left-4 top-4 border-0 bg-base-100/90 text-base-content shadow-sm hover:bg-base-100"
+                  class="btn btn-circle btn-xs absolute left-3 top-3 border-0 bg-base-100/92 text-base-content shadow-sm hover:bg-base-100"
                   @click.stop="removeCourse(course.id)"
                 >
                   <Icon icon="solar:trash-bin-minimalistic-linear" class="text-sm" />
                 </button>
-                <div class="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/18 to-transparent"></div>
-                <div class="absolute inset-x-5 bottom-5">
-                  <p class="text-[11px] uppercase tracking-[0.28em] text-base-content/40">My Course</p>
-                  <h2 class="mt-2 line-clamp-3 text-[2rem] font-black leading-[1.04] tracking-[-0.05em] text-base-content">
+                <div class="absolute inset-x-4 bottom-3">
+                  <h2 class="line-clamp-2 text-[1.08rem] font-extrabold leading-tight text-white drop-shadow-sm">
                     {{ course.title }}
                   </h2>
                 </div>
               </figure>
 
-              <div class="card-body gap-3 px-5 py-4">
-                <h3 class="line-clamp-2 text-[1.12rem] font-black leading-snug text-base-content">{{ course.title }}</h3>
-                <p class="line-clamp-2 min-h-[3.4rem] text-sm leading-6 text-base-content/60">
+              <div class="flex flex-1 flex-col gap-3 px-4 py-4">
+                <p class="line-clamp-2 min-h-[2.9rem] text-sm leading-6 text-base-content/62">
                   {{ course.description || '从基础到场景表达，适合章节化持续练习。' }}
                 </p>
 
-                <div class="space-y-2 text-sm text-base-content/60">
-                  <div class="space-y-2">
-                    <div class="flex items-center justify-between text-sm font-medium text-base-content/58">
-                      <span>{{ getCompletedChapterCount(course) }}/{{ course.chapters?.length || 0 }} 章节</span>
-                      <span>{{ getCourseProgressPercent(course) }}% 完成</span>
-                    </div>
-                    <progress class="progress progress-primary h-2 rounded-full" :value="getCourseProgressPercent(course)" max="100"></progress>
+                <div class="rounded-xl border border-base-300/70 bg-base-200/35 px-3 py-2.5">
+                  <div class="mb-2 flex items-center justify-between text-xs font-medium text-base-content/62">
+                    <span>学习进度</span>
+                    <span>{{ getCourseProgressPercent(course) }}%</span>
                   </div>
+                  <progress class="progress progress-primary h-1.5 rounded-full" :value="getCourseProgressPercent(course)" max="100"></progress>
                 </div>
 
-                <div class="flex items-center justify-between text-sm text-base-content/60">
-                  <span class="inline-flex items-center gap-2">
-                    <Icon icon="solar:bookmark-square-minimalistic-linear" class="text-base" />
+                <div class="mt-auto flex items-center justify-between border-t border-base-300/70 pt-3 text-sm text-base-content/60">
+                  <span class="inline-flex items-center gap-2 truncate">
+                    <Icon icon="solar:user-rounded-linear" class="text-base" />
                     {{ getAuthorName(course, idx) }}
                   </span>
-                  <span class="inline-flex items-center gap-2">
+                  <span class="inline-flex items-center gap-2 font-medium">
                     <Icon icon="solar:users-group-rounded-linear" class="text-base" />
                     {{ formatCount(getLearnerCount(course, idx)) }}
                   </span>

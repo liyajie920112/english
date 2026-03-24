@@ -358,7 +358,7 @@ onMounted(() => {
   caret-color: transparent;
   text-align: center;
   line-height: 1.2;
-  font-size: clamp(20px, 3.2vw, 40px);
+  font-size: clamp(26px, 4vw, 50px);
   font-weight: 500;
   color: var(--accent);
   outline: none;
@@ -396,7 +396,7 @@ onMounted(() => {
 }
 
 .word-punctuation {
-  font-size: clamp(20px, 3.2vw, 40px);
+  font-size: clamp(26px, 4vw, 50px);
   line-height: 1;
   color: color-mix(in srgb, var(--color-base-content) 88%, transparent);
   user-select: none;

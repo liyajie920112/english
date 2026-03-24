@@ -2,6 +2,7 @@ import { HttpError } from '../../lib/http';
 import { type CreateCourseInput, type UpdateCourseInput } from '@english/schemas';
 import { prisma } from '../../lib/prisma';
 import { StorageService } from '../storage/storage.service';
+import { toSentenceApiShape } from '../sentences/sentence-structure';
 
 export class CoursesService {
   private readonly storageService = new StorageService();
@@ -56,7 +57,14 @@ export class CoursesService {
       },
     });
     if (!course) return null;
-    return this.attachCoverUrl(course);
+    const normalized = {
+      ...course,
+      chapters: course.chapters.map((chapter) => ({
+        ...chapter,
+        sentences: chapter.sentences.map((sentence) => toSentenceApiShape(sentence)),
+      })),
+    };
+    return this.attachCoverUrl(normalized);
   }
 
   async update(id: number, dto: UpdateCourseInput) {

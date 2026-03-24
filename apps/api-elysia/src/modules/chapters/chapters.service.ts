@@ -1,6 +1,7 @@
 import { type CreateChapterInput, type UpdateChapterInput } from '@english/schemas';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
+import { toSentenceApiShape } from '../sentences/sentence-structure';
 
 export class ChaptersService {
   async create(dto: CreateChapterInput) {
@@ -26,8 +27,8 @@ export class ChaptersService {
     });
   }
 
-  findOne(id: number) {
-    return prisma.chapter.findFirst({
+  async findOne(id: number) {
+    const chapter = await prisma.chapter.findFirst({
       where: { id, deletedAt: null },
       include: {
         sentences: {
@@ -36,6 +37,12 @@ export class ChaptersService {
         },
       },
     });
+    return chapter
+      ? {
+          ...chapter,
+          sentences: chapter.sentences.map((sentence) => toSentenceApiShape(sentence)),
+        }
+      : null;
   }
 
   async update(id: number, dto: UpdateChapterInput) {

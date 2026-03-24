@@ -1,14 +1,5 @@
-export type PracticeDifficulty = 'beginner' | 'intermediate' | 'advanced';
 export type PracticeMode = 'translate' | 'dictation' | 'listening';
-export type PracticeUnitType = 'sentence' | 'chunk' | 'combo_chunk' | 'phrase_word';
-
-export interface PracticeUnit {
-  type: PracticeUnitType;
-  text: string;
-  answerText: string;
-  order: number;
-  meta?: Record<string, unknown> | null;
-}
+export type LearningUnitStage = 'word' | 'phrase' | 'sentence';
 
 export interface SentenceWordMeta {
   word: string;
@@ -32,13 +23,26 @@ export interface SentenceWordMeta {
   meaning?: string | null;
 }
 
+export interface LearningUnit {
+  id: string;
+  stage: LearningUnitStage;
+  text: string;
+  chineseText?: string | null;
+  usPhonetic?: string | null;
+  ukPhonetic?: string | null;
+  order: number;
+  source?: string | null;
+  role?: string | null;
+}
+
 export interface Sentence {
   id: number;
   englishText: string;
   chineseText?: string | null;
   audioUrl?: string | null;
+  analysis?: string | null;
   wordMeta?: SentenceWordMeta[] | null;
-  practiceUnits?: PracticeUnit[] | null;
+  learningUnits?: LearningUnit[] | null;
   order: number;
   chapterId: number;
 }
@@ -69,18 +73,11 @@ export interface ChapterProgress {
   totalPracticeSeconds: number;
   currentSentenceIndex: number;
   currentPracticeItemIndex: number;
-  beginnerPracticeItemIndex: number;
-  intermediatePracticeItemIndex: number;
-  advancedPracticeItemIndex: number;
-  translateBeginnerPracticeItemIndex: number;
-  translateIntermediatePracticeItemIndex: number;
-  translateAdvancedPracticeItemIndex: number;
-  dictationBeginnerPracticeItemIndex: number;
-  dictationIntermediatePracticeItemIndex: number;
-  dictationAdvancedPracticeItemIndex: number;
-  listeningBeginnerPracticeItemIndex: number;
-  listeningIntermediatePracticeItemIndex: number;
-  listeningAdvancedPracticeItemIndex: number;
+  translatePracticeItemIndex: number;
+  translateSegmentedPracticeItemIndex: number;
+  dictationPracticeItemIndex: number;
+  dictationSegmentedPracticeItemIndex: number;
+  listeningPracticeItemIndex: number;
   lastPracticedAt: string;
 }
 
@@ -101,7 +98,6 @@ export interface UserProfile {
   ignorePersonNames: boolean;
   autoShowAnswerAfter?: number | null;
   autoAddReviewAfter?: number | null;
-  practiceDifficulty: PracticeDifficulty;
   ttsVoice: string;
   ttsRate: number;
   ttsVolume: number;

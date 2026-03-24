@@ -3,12 +3,13 @@ import { Icon } from '@iconify/vue';
 import { computed, ref, watch } from 'vue';
 import WebShell from '../components/WebShell.vue';
 import { useAuth } from '../composables/useAuth';
+import { useFontPreference, type AppFontFamily } from '../composables/useFontPreference';
 import { useTheme, type ThemeMode } from '../composables/useTheme';
-import type { PracticeDifficulty } from '../api/types';
 
 type SettingsSection = 'profile' | 'answer' | 'appearance';
 
-const { themeMode, resolvedTheme, setThemeMode } = useTheme();
+const { themeMode, setThemeMode } = useTheme();
+const { fontFamily, setFontFamily } = useFontPreference();
 const { currentUser, saveProfile } = useAuth();
 
 const activeSection = ref<SettingsSection>('answer');
@@ -25,7 +26,6 @@ const answerForm = ref({
   ignorePersonNames: false,
   autoShowAnswerAfter: 3 as number | null,
   autoAddReviewAfter: null as number | null,
-  practiceDifficulty: 'advanced' as PracticeDifficulty,
 });
 
 const sections: Array<{ key: SettingsSection; label: string; icon: string; description: string }> = [
@@ -40,6 +40,18 @@ const themeOptions: Array<{ label: string; value: ThemeMode; description: string
   { label: '跟随系统', value: 'system', description: '自动跟随设备外观切换。' },
 ];
 
+const fontOptions: Array<{ label: string; value: AppFontFamily; description: string }> = [
+  { label: '系统字体', value: 'system', description: '使用系统默认字体，阅读最稳定。' },
+  { label: 'AnonymousPro', value: 'anonymouspro', description: '更有代码感和英文练习氛围。' },
+];
+
+const fontPreviewStyle = computed(() => ({
+  fontFamily:
+    fontFamily.value === 'anonymouspro'
+      ? '"Anonymous Pro", "PingFang SC", "Microsoft YaHei", monospace'
+      : '"PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+}));
+
 const thresholdOptions = [
   { label: '从不', value: null },
   { label: '错误1次后', value: 1 },
@@ -47,12 +59,6 @@ const thresholdOptions = [
   { label: '错误3次后', value: 3 },
   { label: '错误4次后', value: 4 },
   { label: '错误5次后', value: 5 },
-];
-
-const difficultyOptions: Array<{ label: string; value: PracticeDifficulty; description: string }> = [
-  { label: '初级', value: 'beginner', description: '练习句子、语块、组合语块和短语单词。' },
-  { label: '中级', value: 'intermediate', description: '练习句子、语块和组合语块。' },
-  { label: '高级', value: 'advanced', description: '只练习整句，保持当前模式。' },
 ];
 
 watch(
@@ -67,7 +73,6 @@ watch(
       ignorePersonNames: user?.ignorePersonNames ?? false,
       autoShowAnswerAfter: user?.autoShowAnswerAfter ?? 3,
       autoAddReviewAfter: user?.autoAddReviewAfter ?? null,
-      practiceDifficulty: user?.practiceDifficulty ?? 'advanced',
     };
   },
   { immediate: true },
@@ -110,7 +115,6 @@ async function submitAnswerSettings() {
       ignorePersonNames: answerForm.value.ignorePersonNames,
       autoShowAnswerAfter: answerForm.value.autoShowAnswerAfter,
       autoAddReviewAfter: answerForm.value.autoAddReviewAfter,
-      practiceDifficulty: answerForm.value.practiceDifficulty,
     });
     setMessage('success', '答题设置已保存');
   } catch (error: any) {
@@ -227,16 +231,6 @@ async function submitAnswerSettings() {
                 </div>
 
                 <div class="rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
-                  <h4 class="text-base font-bold text-base-content">练习难度</h4>
-                  <p class="mt-1 text-sm leading-6 text-base-content/58">保存你的默认练习难度。进入章节时仍可临时切换本次难度。</p>
-                  <select v-model="answerForm.practiceDifficulty" class="select select-bordered mt-4 w-full rounded-xl">
-                    <option v-for="item in difficultyOptions" :key="item.value" :value="item.value">
-                      {{ item.label }} - {{ item.description }}
-                    </option>
-                  </select>
-                </div>
-
-                <div class="rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
                   <h4 class="text-base font-bold text-base-content">自动显示答案</h4>
                   <p class="mt-1 text-sm leading-6 text-base-content/58">用户连续答错达到阈值后，自动显示顶部答案卡片。</p>
                   <select v-model="answerForm.autoShowAnswerAfter" class="select select-bordered mt-4 w-full rounded-xl">
@@ -273,33 +267,69 @@ async function submitAnswerSettings() {
                 </span>
               </div>
 
-              <div class="mt-6 grid gap-3">
+              <div class="mt-6 grid gap-2 sm:grid-cols-3">
                 <button
                   v-for="item in themeOptions"
                   :key="item.value"
                   type="button"
-                  class="btn h-auto min-h-0 justify-between rounded-[1rem] border border-base-300 bg-base-200/60 px-5 py-5 text-left normal-case hover:border-primary/40 hover:bg-base-100"
-                  :class="themeMode === item.value ? '!border-primary bg-primary/10 shadow-sm' : ''"
+                  class="rounded-[1rem] border px-4 py-3 text-left transition"
+                  :class="
+                    themeMode === item.value
+                      ? 'border-primary bg-primary/10 shadow-sm'
+                      : 'border-base-300/70 bg-base-200/35 hover:border-primary/35 hover:bg-base-100'
+                  "
                   @click="setThemeMode(item.value)"
                 >
-                  <span>
-                    <span class="block text-lg font-bold text-base-content">{{ item.label }}</span>
-                    <span class="mt-1 block whitespace-normal text-sm leading-6 text-base-content/65">{{ item.description }}</span>
-                  </span>
-                  <span
-                    class="inline-flex h-6 w-6 items-center justify-center rounded-full border-2"
-                    :class="themeMode === item.value ? 'border-primary bg-primary text-primary-content' : 'border-base-300 bg-base-100 text-transparent'"
-                  >
-                    ●
-                  </span>
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="text-sm font-bold text-base-content">{{ item.label }}</span>
+                    <span
+                      class="inline-flex h-5 w-5 items-center justify-center rounded-full border-2 text-[10px]"
+                      :class="themeMode === item.value ? 'border-primary bg-primary text-primary-content' : 'border-base-300 bg-base-100 text-transparent'"
+                    >
+                      ●
+                    </span>
+                  </div>
+                  <p class="mt-1 text-xs leading-5 text-base-content/58">{{ item.description }}</p>
                 </button>
               </div>
 
-              <div class="mt-6 rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
-                <p class="text-sm text-base-content/58">
-                  当前生效主题：
-                  <span class="font-semibold text-base-content">{{ resolvedTheme === 'dark' ? '暗黑' : '明亮' }}</span>
-                </p>
+              <div class="mt-4 rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
+                <div class="flex items-start justify-between gap-4">
+                  <div>
+                    <h4 class="text-base font-bold text-base-content">字体</h4>
+                    <p class="mt-1 text-sm leading-6 text-base-content/58">默认使用系统字体，你也可以切换到 AnonymousPro。</p>
+                  </div>
+                  <span class="badge badge-outline rounded-full px-3 py-3 text-sm font-semibold">
+                    {{ fontFamily === 'anonymouspro' ? 'AnonymousPro' : '系统字体' }}
+                  </span>
+                </div>
+
+                <div class="mt-4 grid gap-2 sm:grid-cols-2">
+                  <button
+                    v-for="item in fontOptions"
+                    :key="item.value"
+                    type="button"
+                    class="btn h-auto min-h-0 justify-between rounded-[0.95rem] border border-base-300 bg-base-100 px-4 py-3 text-left normal-case hover:border-primary/40 hover:bg-base-100"
+                    :class="fontFamily === item.value ? '!border-primary bg-primary/10 shadow-sm' : ''"
+                    @click="setFontFamily(item.value)"
+                  >
+                    <span>
+                      <span class="block text-sm font-bold text-base-content">{{ item.label }}</span>
+                      <span class="mt-1 block whitespace-normal text-xs leading-5 text-base-content/58">{{ item.description }}</span>
+                    </span>
+                    <span
+                      class="inline-flex h-5 w-5 items-center justify-center rounded-full border-2 text-[10px]"
+                      :class="fontFamily === item.value ? 'border-primary bg-primary text-primary-content' : 'border-base-300 bg-base-100 text-transparent'"
+                    >
+                      ●
+                    </span>
+                  </button>
+                </div>
+
+                <div class="mt-4 rounded-[0.95rem] border border-base-300/70 bg-base-100 px-4 py-3">
+                  <p class="text-xs uppercase tracking-[0.24em] text-base-content/36">Preview</p>
+                  <p class="mt-2 text-lg text-base-content" :style="fontPreviewStyle">Hello! Nice to meet you.</p>
+                </div>
               </div>
             </template>
           </section>

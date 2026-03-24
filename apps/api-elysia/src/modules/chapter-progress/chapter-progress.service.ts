@@ -1,7 +1,6 @@
 import {
   type ChapterProgressQuery,
   type CompleteChapterPracticeInput,
-  type PracticeDifficulty,
   type PracticeMode,
   type ResetChapterPracticeInput,
   type TouchChapterPracticeInput,
@@ -10,42 +9,14 @@ import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 
 export class ChapterProgressService {
-  private modeDifficultyCheckpointField(practiceMode: PracticeMode, difficulty: PracticeDifficulty) {
+  private modeCheckpointField(practiceMode: PracticeMode, segmented?: boolean) {
     if (practiceMode === 'translate') {
-      if (difficulty === 'beginner') return 'translateBeginnerPracticeItemIndex' as const;
-      if (difficulty === 'intermediate') return 'translateIntermediatePracticeItemIndex' as const;
-      return 'translateAdvancedPracticeItemIndex' as const;
+      return segmented ? ('translateSegmentedPracticeItemIndex' as const) : ('translatePracticeItemIndex' as const);
     }
     if (practiceMode === 'dictation') {
-      if (difficulty === 'beginner') return 'dictationBeginnerPracticeItemIndex' as const;
-      if (difficulty === 'intermediate') return 'dictationIntermediatePracticeItemIndex' as const;
-      return 'dictationAdvancedPracticeItemIndex' as const;
+      return segmented ? ('dictationSegmentedPracticeItemIndex' as const) : ('dictationPracticeItemIndex' as const);
     }
-    if (difficulty === 'beginner') return 'listeningBeginnerPracticeItemIndex' as const;
-    if (difficulty === 'intermediate') return 'listeningIntermediatePracticeItemIndex' as const;
-    return 'listeningAdvancedPracticeItemIndex' as const;
-  }
-
-  private modeCheckpointFields(practiceMode: PracticeMode) {
-    if (practiceMode === 'translate') {
-      return [
-        'translateBeginnerPracticeItemIndex',
-        'translateIntermediatePracticeItemIndex',
-        'translateAdvancedPracticeItemIndex',
-      ] as const;
-    }
-    if (practiceMode === 'dictation') {
-      return [
-        'dictationBeginnerPracticeItemIndex',
-        'dictationIntermediatePracticeItemIndex',
-        'dictationAdvancedPracticeItemIndex',
-      ] as const;
-    }
-    return [
-      'listeningBeginnerPracticeItemIndex',
-      'listeningIntermediatePracticeItemIndex',
-      'listeningAdvancedPracticeItemIndex',
-    ] as const;
+    return 'listeningPracticeItemIndex' as const;
   }
 
   async findByUser(userId: number, query: ChapterProgressQuery) {
@@ -78,18 +49,11 @@ export class ChapterProgressService {
         totalPracticeSeconds: true,
         currentSentenceIndex: true,
         currentPracticeItemIndex: true,
-        beginnerPracticeItemIndex: true,
-        intermediatePracticeItemIndex: true,
-        advancedPracticeItemIndex: true,
-        translateBeginnerPracticeItemIndex: true,
-        translateIntermediatePracticeItemIndex: true,
-        translateAdvancedPracticeItemIndex: true,
-        dictationBeginnerPracticeItemIndex: true,
-        dictationIntermediatePracticeItemIndex: true,
-        dictationAdvancedPracticeItemIndex: true,
-        listeningBeginnerPracticeItemIndex: true,
-        listeningIntermediatePracticeItemIndex: true,
-        listeningAdvancedPracticeItemIndex: true,
+        translatePracticeItemIndex: true,
+        translateSegmentedPracticeItemIndex: true,
+        dictationPracticeItemIndex: true,
+        dictationSegmentedPracticeItemIndex: true,
+        listeningPracticeItemIndex: true,
         lastPracticedAt: true,
       },
     });
@@ -108,7 +72,7 @@ export class ChapterProgressService {
     if (!chapter) throw new HttpError(404, '章节不存在');
 
     const now = new Date();
-    const checkpointField = this.modeDifficultyCheckpointField(dto.practiceMode, dto.difficulty);
+    const checkpointField = this.modeCheckpointField(dto.practiceMode, dto.segmented);
     await prisma.$transaction([
       prisma.userLearnedCourse.upsert({
         where: { userId_courseId: { userId, courseId: chapter.courseId } },
@@ -132,18 +96,11 @@ export class ChapterProgressService {
           totalPracticeSeconds: dto.durationSeconds ?? 0,
           currentSentenceIndex: 0,
           currentPracticeItemIndex: 0,
-          beginnerPracticeItemIndex: 0,
-          intermediatePracticeItemIndex: 0,
-          advancedPracticeItemIndex: 0,
-          translateBeginnerPracticeItemIndex: 0,
-          translateIntermediatePracticeItemIndex: 0,
-          translateAdvancedPracticeItemIndex: 0,
-          dictationBeginnerPracticeItemIndex: 0,
-          dictationIntermediatePracticeItemIndex: 0,
-          dictationAdvancedPracticeItemIndex: 0,
-          listeningBeginnerPracticeItemIndex: 0,
-          listeningIntermediatePracticeItemIndex: 0,
-          listeningAdvancedPracticeItemIndex: 0,
+          translatePracticeItemIndex: 0,
+          translateSegmentedPracticeItemIndex: 0,
+          dictationPracticeItemIndex: 0,
+          dictationSegmentedPracticeItemIndex: 0,
+          listeningPracticeItemIndex: 0,
           lastPracticedAt: now,
         },
       }),
@@ -165,7 +122,7 @@ export class ChapterProgressService {
     if (!chapter) throw new HttpError(404, '章节不存在');
 
     const now = new Date();
-    const checkpointField = this.modeDifficultyCheckpointField(dto.practiceMode, dto.difficulty);
+    const checkpointField = this.modeCheckpointField(dto.practiceMode, dto.segmented);
     await prisma.$transaction([
       prisma.userLearnedCourse.upsert({
         where: { userId_courseId: { userId, courseId: chapter.courseId } },
@@ -188,21 +145,13 @@ export class ChapterProgressService {
           totalPracticeSeconds: dto.durationSeconds ?? 0,
           currentSentenceIndex: dto.currentSentenceIndex ?? 0,
           currentPracticeItemIndex: dto.currentPracticeItemIndex ?? 0,
-          beginnerPracticeItemIndex: 0,
-          intermediatePracticeItemIndex: 0,
-          advancedPracticeItemIndex: 0,
-          translateBeginnerPracticeItemIndex: dto.practiceMode === 'translate' && dto.difficulty === 'beginner' ? (dto.currentPracticeItemIndex ?? 0) : 0,
-          translateIntermediatePracticeItemIndex:
-            dto.practiceMode === 'translate' && dto.difficulty === 'intermediate' ? (dto.currentPracticeItemIndex ?? 0) : 0,
-          translateAdvancedPracticeItemIndex: dto.practiceMode === 'translate' && dto.difficulty === 'advanced' ? (dto.currentPracticeItemIndex ?? 0) : 0,
-          dictationBeginnerPracticeItemIndex: dto.practiceMode === 'dictation' && dto.difficulty === 'beginner' ? (dto.currentPracticeItemIndex ?? 0) : 0,
-          dictationIntermediatePracticeItemIndex:
-            dto.practiceMode === 'dictation' && dto.difficulty === 'intermediate' ? (dto.currentPracticeItemIndex ?? 0) : 0,
-          dictationAdvancedPracticeItemIndex: dto.practiceMode === 'dictation' && dto.difficulty === 'advanced' ? (dto.currentPracticeItemIndex ?? 0) : 0,
-          listeningBeginnerPracticeItemIndex: dto.practiceMode === 'listening' && dto.difficulty === 'beginner' ? (dto.currentPracticeItemIndex ?? 0) : 0,
-          listeningIntermediatePracticeItemIndex:
-            dto.practiceMode === 'listening' && dto.difficulty === 'intermediate' ? (dto.currentPracticeItemIndex ?? 0) : 0,
-          listeningAdvancedPracticeItemIndex: dto.practiceMode === 'listening' && dto.difficulty === 'advanced' ? (dto.currentPracticeItemIndex ?? 0) : 0,
+          translatePracticeItemIndex: dto.practiceMode === 'translate' && !dto.segmented ? (dto.currentPracticeItemIndex ?? 0) : 0,
+          translateSegmentedPracticeItemIndex:
+            dto.practiceMode === 'translate' && dto.segmented ? (dto.currentPracticeItemIndex ?? 0) : 0,
+          dictationPracticeItemIndex: dto.practiceMode === 'dictation' && !dto.segmented ? (dto.currentPracticeItemIndex ?? 0) : 0,
+          dictationSegmentedPracticeItemIndex:
+            dto.practiceMode === 'dictation' && dto.segmented ? (dto.currentPracticeItemIndex ?? 0) : 0,
+          listeningPracticeItemIndex: dto.practiceMode === 'listening' ? (dto.currentPracticeItemIndex ?? 0) : 0,
           lastPracticedAt: now,
         },
       }),
@@ -223,15 +172,13 @@ export class ChapterProgressService {
 
     if (!chapter) throw new HttpError(404, '章节不存在');
 
-    const [beginnerField, intermediateField, advancedField] = this.modeCheckpointFields(dto.practiceMode);
+    const checkpointField = this.modeCheckpointField(dto.practiceMode, dto.segmented);
     await prisma.userChapterProgress.upsert({
       where: { userId_chapterId: { userId, chapterId: dto.chapterId } },
       update: {
         currentSentenceIndex: 0,
         currentPracticeItemIndex: 0,
-        [beginnerField]: 0,
-        [intermediateField]: 0,
-        [advancedField]: 0,
+        [checkpointField]: 0,
       },
       create: {
         userId,
@@ -240,18 +187,11 @@ export class ChapterProgressService {
         totalPracticeSeconds: 0,
         currentSentenceIndex: 0,
         currentPracticeItemIndex: 0,
-        beginnerPracticeItemIndex: 0,
-        intermediatePracticeItemIndex: 0,
-        advancedPracticeItemIndex: 0,
-        translateBeginnerPracticeItemIndex: 0,
-        translateIntermediatePracticeItemIndex: 0,
-        translateAdvancedPracticeItemIndex: 0,
-        dictationBeginnerPracticeItemIndex: 0,
-        dictationIntermediatePracticeItemIndex: 0,
-        dictationAdvancedPracticeItemIndex: 0,
-        listeningBeginnerPracticeItemIndex: 0,
-        listeningIntermediatePracticeItemIndex: 0,
-        listeningAdvancedPracticeItemIndex: 0,
+        translatePracticeItemIndex: 0,
+        translateSegmentedPracticeItemIndex: 0,
+        dictationPracticeItemIndex: 0,
+        dictationSegmentedPracticeItemIndex: 0,
+        listeningPracticeItemIndex: 0,
       },
     });
 

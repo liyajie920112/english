@@ -42,6 +42,7 @@ export const aiApi = {
     (
       await http.post<{
         chineseText: string;
+        analysis?: string;
         wordMeta: Array<{
           word: string;
           usPhonetic?: string;
@@ -49,12 +50,16 @@ export const aiApi = {
           pos?: string;
           meaning?: string;
         }>;
-        practiceUnits: Array<{
-          type: 'sentence' | 'chunk' | 'combo_chunk' | 'phrase_word';
+        learningUnits: Array<{
+          id: string;
+          stage: 'word' | 'phrase' | 'sentence';
           text: string;
-          answerText: string;
+          chineseText?: string;
+          usPhonetic?: string;
+          ukPhonetic?: string;
           order: number;
-          meta?: Record<string, unknown>;
+          source?: string;
+          role?: string;
         }>;
       }>('/ai/word-meta', { englishText })
     ).data,

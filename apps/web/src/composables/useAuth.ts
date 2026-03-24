@@ -87,7 +87,6 @@ export function useAuth() {
     ignorePersonNames?: boolean;
     autoShowAnswerAfter?: number | null;
     autoAddReviewAfter?: number | null;
-    practiceDifficulty?: 'beginner' | 'intermediate' | 'advanced';
     ttsVoice?: string;
     ttsRate?: number;
     ttsVolume?: number;

@@ -67,13 +67,30 @@ watch(
 </template>
 
 <style scoped>
+.workspace-shell {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.workspace-shell :deep(.studio-shell) {
+  height: 100%;
+  min-height: 0;
+}
+
 .workspace-shell :deep(.studio-shell__main) {
   gap: 0;
+  min-height: 0;
 }
 
 .workspace-shell :deep(.studio-shell__stage) {
+  height: 100%;
   padding: 0;
   overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .studio-list {

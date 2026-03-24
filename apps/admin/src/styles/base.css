@@ -134,7 +134,7 @@ body {
 .content-panel {
   flex: 1;
   min-height: 0;
-  padding: 16px;
+  padding: 0;
   overflow-y: auto;
 }
 

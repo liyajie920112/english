@@ -56,6 +56,18 @@ export interface PracticeUnit {
   meta?: Record<string, unknown> | null;
 }
 
+export interface LearningUnit {
+  id: string;
+  stage: 'word' | 'phrase' | 'sentence';
+  text: string;
+  chineseText?: string | null;
+  usPhonetic?: string | null;
+  ukPhonetic?: string | null;
+  order: number;
+  source?: string | null;
+  role?: string | null;
+}
+
 export interface SentenceWordMeta {
   word: string;
   usPhonetic?: string | null;
@@ -84,6 +96,7 @@ export interface Sentence {
   chineseText?: string | null;
   audioUrl?: string | null;
   wordMeta?: SentenceWordMeta[] | null;
+  learningUnits?: LearningUnit[] | null;
   practiceUnits?: PracticeUnit[] | null;
   order: number;
   chapterId: number;

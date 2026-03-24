@@ -106,9 +106,6 @@ const packageProgress = computed(() => Math.min(100, Math.round((ownedCount.valu
                 </div>
                 <progress class="progress progress-primary hidden h-2.5 w-32 rounded-full sm:block" :value="packageProgress" max="100"></progress>
               </div>
-              <p class="mt-2 text-sm leading-7 text-base-content/58">
-                这里只展示你已经学过的课程。开始练习后会自动加入，也可以手动移除。
-              </p>
             </div>
           </div>
         </div>

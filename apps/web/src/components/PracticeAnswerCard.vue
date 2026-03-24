@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
+import { ref } from 'vue';
 interface AnswerCardItem {
   word: string;
   punctuation: string;
@@ -12,6 +13,7 @@ interface AnswerCardItem {
 const props = defineProps<{
   items: AnswerCardItem[];
   chineseText: string;
+  overallPhonetic?: string;
   phoneticMode: 'us' | 'uk';
   variant?: 'inline' | 'preview';
 }>();
@@ -20,12 +22,22 @@ const emit = defineEmits<{
   (e: 'replay'): void;
 }>();
 
+const replayButtonRef = ref<HTMLButtonElement | null>(null);
+
 function formatPhonetic(value: string) {
   const text = value.trim();
   if (!text) return '\u00A0';
   if (text.startsWith('/') && text.endsWith('/')) return text;
   return `/${text}/`;
 }
+
+function getReplayAnchorRect() {
+  return replayButtonRef.value?.getBoundingClientRect() ?? null;
+}
+
+defineExpose({
+  getReplayAnchorRect,
+});
 </script>
 
 <template>
@@ -45,12 +57,18 @@ function formatPhonetic(value: string) {
         <span class="answer-pos" :class="{ empty: !token.pos }">{{ token.pos || '\u00A0' }}</span>
         <p class="answer-meaning" :class="{ empty: !token.meaning }">{{ token.meaning || '\u00A0' }}</p>
       </article>
-    </div>
-    <div class="answer-bottom">
-      <p class="answer-chinese">{{ props.chineseText || '暂无中文释义' }}</p>
-      <button type="button" class="answer-replay-btn" title="朗读整句" @click="emit('replay')">
-        <Icon icon="solar:volume-loud-linear" class="text-base" />
+      <button
+        ref="replayButtonRef"
+        type="button"
+        class="answer-replay-inline-btn"
+        title="朗读整句"
+        @click="emit('replay')"
+      >
+        <Icon icon="solar:volume-loud-linear" class="text-[14px]" />
       </button>
+    </div>
+    <div v-if="props.chineseText" class="answer-bottom">
+      <p class="answer-chinese">{{ props.chineseText }}</p>
     </div>
   </section>
 </template>
@@ -92,6 +110,11 @@ function formatPhonetic(value: string) {
   justify-content: center;
   flex-wrap: wrap;
   gap: 10px 12px;
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding-right: 34px;
 }
 
 .answer-word-card {
@@ -232,6 +255,14 @@ function formatPhonetic(value: string) {
 
 .answer-showcase.inline .answer-meaning {
   color: color-mix(in srgb, var(--color-primary) 72%, var(--color-base-content));
+  font-size: clamp(11px, 0.95vw, 15px);
+  font-weight: 500;
+}
+
+.answer-showcase.inline .answer-pos {
+  font-size: clamp(10px, 0.82vw, 12px);
+  min-height: 22px;
+  padding: 0 7px;
 }
 
 .answer-showcase.inline .answer-chinese {
@@ -243,6 +274,33 @@ function formatPhonetic(value: string) {
 .answer-showcase.preview .answer-replay-btn {
   width: 26px;
   height: 26px;
+}
+
+.answer-replay-inline-btn {
+  position: absolute;
+  top: 28px;
+  right: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, #d6dbea);
+  background: color-mix(in srgb, var(--accent) 8%, #f8fafc);
+  color: var(--accent-strong);
+  border-radius: 999px;
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition:
+    transform 0.16s ease,
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.answer-replay-inline-btn:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 40%, #fff);
+  background: color-mix(in srgb, var(--accent) 14%, #fff);
+  color: var(--accent);
 }
 
 .answer-bottom {
@@ -292,6 +350,7 @@ function formatPhonetic(value: string) {
 
 :global(:root[data-theme-mode='dark']) .dialect-btn,
 :global(:root[data-theme-mode='dark']) .answer-replay-btn,
+:global(:root[data-theme-mode='dark']) .answer-replay-inline-btn,
 :global(:root[data-theme-mode='dark']) .answer-pos,
 :global(:root[data-theme-mode='dark']) .answer-phonetic {
   background: #22314a;
@@ -341,10 +400,17 @@ function formatPhonetic(value: string) {
 
   .answer-words {
     gap: 10px 12px;
+    padding-right: 28px;
   }
 
   .answer-word-card {
     min-width: 62px;
+  }
+
+  .answer-replay-inline-btn {
+    top: 22px;
+    width: 24px;
+    height: 24px;
   }
 
   .answer-bottom {

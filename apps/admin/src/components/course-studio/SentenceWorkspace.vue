@@ -7,7 +7,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { VueDraggable } from 'vue-draggable-plus';
 import { aiApi, sentenceApi } from '../../api/content';
-import type { PracticeUnit, Sentence, SentenceWordMeta } from '../../api/types';
+import type { LearningUnit, PracticeUnit, Sentence, SentenceWordMeta } from '../../api/types';
 import VForm from '../form/VForm.vue';
 import VInput from '../form/VInput.vue';
 import VNumber from '../form/VNumber.vue';
@@ -77,7 +77,13 @@ interface EditablePracticeUnit {
   text: string;
   answerText: string;
   meaning: string;
+  usPhonetic: string;
+  ukPhonetic: string;
+  source: string;
+  role: string;
 }
+
+type EditorTab = 'basic' | 'wordMeta' | 'practiceUnits';
 
 const props = defineProps<{
   chapterId: number;
@@ -120,6 +126,7 @@ const wordMetaEntries = ref<EditableWordMeta[]>([]);
 const practiceUnitEntries = ref<EditablePracticeUnit[]>([]);
 const wordMetaSectionExpanded = ref(true);
 const practiceUnitSectionExpanded = ref(true);
+const activeTab = ref<EditorTab>('basic');
 const editorInitialValues = ref<EditorValues>({
   englishText: '',
   chineseText: '',
@@ -130,7 +137,7 @@ const editorInitialValues = ref<EditorValues>({
 });
 
 const sentenceEditorSchema = createSentenceSchema
-  .omit({ wordMeta: true, practiceUnits: true, chapterId: true })
+  .omit({ wordMeta: true, chapterId: true })
   .extend({
     wordMetaJson: z.string().optional(),
     practiceUnitsJson: z.string().optional(),
@@ -193,6 +200,27 @@ function stringifyWordMeta(wordMeta?: SentenceWordMeta[] | null) {
 function stringifyPracticeUnits(practiceUnits?: PracticeUnit[] | null) {
   if (!practiceUnits || practiceUnits.length === 0) return '';
   return JSON.stringify(practiceUnits, null, 2);
+}
+
+function stringifyLearningUnitsAsPracticeUnits(learningUnits?: LearningUnit[] | null) {
+  if (!learningUnits || learningUnits.length === 0) return '';
+  return JSON.stringify(
+    learningUnits.map((unit) => ({
+      type: unit.stage === 'sentence' ? 'sentence' : unit.stage === 'phrase' ? 'chunk' : 'phrase_word',
+      text: unit.text,
+      answerText: unit.text,
+      order: unit.order,
+      meta: {
+        meaning: unit.chineseText,
+        usPhonetic: unit.usPhonetic,
+        ukPhonetic: unit.ukPhonetic,
+        source: unit.source,
+        role: unit.role,
+      },
+    })),
+    null,
+    2,
+  );
 }
 
 function parseWordMetaJson(raw: string | undefined) {
@@ -270,6 +298,36 @@ function parsePracticeUnitsJson(raw: string | undefined) {
   }
 }
 
+function toLearningUnitStage(item: EditablePracticeUnit): LearningUnit['stage'] {
+  if (item.type === 'sentence') return 'sentence';
+  if (item.type === 'chunk' || item.type === 'combo_chunk') return 'phrase';
+  const normalized = item.text.trim().replace(/[.,!?;:'"()\-]/g, ' ').trim();
+  return normalized && normalized.split(/\s+/).length === 1 ? 'word' : 'phrase';
+}
+
+function buildLearningUnitsFromPracticeUnitEntries() {
+  const normalized: LearningUnit[] = [];
+
+  for (const [index, item] of practiceUnitEntries.value.entries()) {
+    const text = item.text.trim();
+    if (!text) continue;
+
+    normalized.push({
+      id: `u${index + 1}`,
+      stage: toLearningUnitStage(item),
+      text,
+      chineseText: item.meaning.trim() || undefined,
+      usPhonetic: item.usPhonetic.trim() || undefined,
+      ukPhonetic: item.ukPhonetic.trim() || undefined,
+      order: index + 1,
+      source: item.source.trim() || undefined,
+      role: item.role.trim() || undefined,
+    });
+  }
+
+  return normalized.length ? normalized : undefined;
+}
+
 function normalizeEditablePosTag(value: unknown): EditableWordPosTag {
   return typeof value === 'string' && WORD_POS_TAG_VALUES.includes(value as Exclude<EditableWordPosTag, ''>)
     ? (value as Exclude<EditableWordPosTag, ''>)
@@ -306,6 +364,10 @@ function deserializePracticeUnits(raw: string | undefined) {
         : typeof item.meta?.chineseText === 'string'
           ? item.meta.chineseText
           : '',
+    usPhonetic: typeof item.meta?.usPhonetic === 'string' ? item.meta.usPhonetic : '',
+    ukPhonetic: typeof item.meta?.ukPhonetic === 'string' ? item.meta.ukPhonetic : '',
+    source: typeof item.meta?.source === 'string' ? item.meta.source : '',
+    role: typeof item.meta?.role === 'string' ? item.meta.role : '',
   }));
 }
 
@@ -330,7 +392,16 @@ function serializePracticeUnitEntries() {
       text: item.text.trim(),
       answerText: item.answerText.trim(),
       order: index,
-      meta: item.meaning.trim() ? { meaning: item.meaning.trim() } : undefined,
+      meta:
+        item.meaning.trim() || item.usPhonetic.trim() || item.ukPhonetic.trim() || item.source.trim() || item.role.trim()
+          ? {
+              ...(item.meaning.trim() ? { meaning: item.meaning.trim() } : {}),
+              ...(item.usPhonetic.trim() ? { usPhonetic: item.usPhonetic.trim() } : {}),
+              ...(item.ukPhonetic.trim() ? { ukPhonetic: item.ukPhonetic.trim() } : {}),
+              ...(item.source.trim() ? { source: item.source.trim() } : {}),
+              ...(item.role.trim() ? { role: item.role.trim() } : {}),
+            }
+          : undefined,
     }))
     .filter((item) => item.text && item.answerText);
   return normalized.length ? JSON.stringify(normalized, null, 2) : '';
@@ -376,6 +447,10 @@ function addPracticeUnitEntry() {
     text: '',
     answerText: '',
     meaning: '',
+    usPhonetic: '',
+    ukPhonetic: '',
+    source: '',
+    role: '',
   });
 }
 
@@ -427,7 +502,7 @@ function toWorkspaceSentence(sentence: Sentence): WorkspaceSentence {
     chineseText: sentence.chineseText || '',
     audioUrl: sentence.audioUrl || '',
     wordMetaJson: stringifyWordMeta(sentence.wordMeta),
-    practiceUnitsJson: stringifyPracticeUnits(sentence.practiceUnits),
+    practiceUnitsJson: stringifyLearningUnitsAsPracticeUnits(sentence.learningUnits) || stringifyPracticeUnits(sentence.practiceUnits),
     order: sentence.order,
     chapterId: sentence.chapterId,
     status: 'saved',
@@ -479,6 +554,7 @@ function syncEditorToActiveItem() {
 function setActiveItem(key: string | null) {
   syncEditorToActiveItem();
   activeKey.value = key;
+  activeTab.value = 'basic';
   editorInitialValues.value = getEditorValuesFromItem(
     key ? workspaceItems.value.find((item) => item.key === key) || null : null,
   );
@@ -566,7 +642,23 @@ async function runAiForItem(item: WorkspaceSentence, notify = true) {
     const result = await aiApi.generateWordMeta(item.englishText.trim());
     item.chineseText = result.chineseText || '';
     item.wordMetaJson = JSON.stringify(result.wordMeta || [], null, 2);
-    item.practiceUnitsJson = JSON.stringify(result.practiceUnits || [], null, 2);
+    item.practiceUnitsJson = JSON.stringify(
+      (result.learningUnits || []).map((unit) => ({
+        type: unit.stage === 'sentence' ? 'sentence' : unit.stage === 'phrase' ? 'chunk' : 'phrase_word',
+        text: unit.text,
+        answerText: unit.text,
+        order: unit.order,
+        meta: {
+          meaning: unit.chineseText,
+          usPhonetic: unit.usPhonetic,
+          ukPhonetic: unit.ukPhonetic,
+          source: unit.source,
+          role: unit.role,
+        },
+      })),
+      null,
+      2,
+    );
     item.status = item.persisted ? 'saved' : 'draft';
 
     if (isActive(item) && editorFormRef.value) {
@@ -671,15 +763,14 @@ async function applyReorderedItems(nextItems: WorkspaceSentence[]) {
 function validateDraftPayload(item: WorkspaceSentence) {
   const wordMeta = parseWordMetaJson(item.wordMetaJson);
   if (wordMeta === null) return null;
-  const practiceUnits = parsePracticeUnitsJson(item.practiceUnitsJson);
-  if (practiceUnits === null) return null;
+  const learningUnits = buildLearningUnitsFromPracticeUnitEntries();
 
   const payload = {
     englishText: item.englishText.trim(),
     chineseText: item.chineseText || undefined,
     audioUrl: item.audioUrl || undefined,
     wordMeta,
-    practiceUnits,
+    learningUnits,
     order: item.order,
     chapterId: props.chapterId,
   };
@@ -916,86 +1007,93 @@ watch(
 
     <div class="sentence-workspace">
       <aside class="sentence-sidebar">
-        <section class="sentence-strip-card">
-          <div v-if="loading" class="panel-state">
-            <el-skeleton animated :rows="5" />
-          </div>
-          <el-empty v-else-if="!workspaceItems.length" description="当前章节还没有句子，先批量录入几条开始创作。" class="panel-empty" />
-          <VueDraggable
-            v-else
-            v-model="draggableItems"
-            class="sentence-list"
-            item-key="key"
-            handle=".drag-handle"
-            ghost-class="sentence-list-item--ghost"
-            chosen-class="sentence-list-item--chosen"
-            drag-class="sentence-list-item--drag"
-            :animation="180"
-            :disabled="reordering"
+        <div v-if="loading" class="panel-state sentence-sidebar__state">
+          <el-skeleton animated :rows="5" />
+        </div>
+        <el-empty
+          v-else-if="!workspaceItems.length"
+          description="当前章节还没有句子，先批量录入几条开始创作。"
+          class="panel-empty sentence-sidebar__state"
+        />
+        <VueDraggable
+          v-else
+          v-model="draggableItems"
+          class="sentence-list"
+          item-key="key"
+          handle=".drag-handle"
+          ghost-class="sentence-list-item--ghost"
+          chosen-class="sentence-list-item--chosen"
+          drag-class="sentence-list-item--drag"
+          :animation="180"
+          :disabled="reordering"
+        >
+          <button
+            v-for="item in workspaceItems"
+            :key="item.key"
+            type="button"
+            class="sentence-list-item"
+            :class="{
+              active: isActive(item),
+              draft: !item.persisted,
+              failed: item.status === 'ai_failed',
+            }"
+            @click="setActiveItem(item.key)"
           >
-            <button
-              v-for="item in workspaceItems"
-              :key="item.key"
-              type="button"
-              class="sentence-list-item"
-              :class="{
-                active: isActive(item),
-                draft: !item.persisted,
-                failed: item.status === 'ai_failed',
-              }"
-              @click="setActiveItem(item.key)"
-            >
-              <div class="sentence-list-item__top">
-                <div class="sentence-list-item__meta">
-                  <button type="button" class="drag-handle" @click.stop>
-                    <el-icon><Rank /></el-icon>
-                  </button>
-                  <span class="sentence-order">#{{ item.order }}</span>
-                </div>
-                <button type="button" class="quick-remove" @click.stop="quickRemove(item)">
-                  <el-icon><Delete /></el-icon>
+            <div class="sentence-list-item__top">
+              <div class="sentence-list-item__meta">
+                <button type="button" class="drag-handle" @click.stop>
+                  <el-icon><Rank /></el-icon>
                 </button>
+                <span class="sentence-order">#{{ item.order }}</span>
               </div>
-              <span class="sentence-status" :class="item.status">
-                {{
-                  item.status === 'saved'
-                    ? '已保存'
-                    : item.status === 'ai_failed'
-                      ? 'AI失败'
-                      : item.status === 'generating'
-                        ? 'AI处理中'
-                        : item.status === 'saving'
-                          ? '保存中'
-                          : '未保存'
-                }}
-              </span>
-              <p class="sentence-list-item__title">{{ item.englishText || '未填写英文句子' }}</p>
-            </button>
-          </VueDraggable>
-        </section>
+              <button type="button" class="quick-remove" @click.stop="quickRemove(item)">
+                <el-icon><Delete /></el-icon>
+              </button>
+            </div>
+            <span class="sentence-status" :class="item.status">
+              {{
+                item.status === 'saved'
+                  ? '已保存'
+                  : item.status === 'ai_failed'
+                    ? 'AI失败'
+                    : item.status === 'generating'
+                      ? 'AI处理中'
+                      : item.status === 'saving'
+                        ? '保存中'
+                        : '未保存'
+              }}
+            </span>
+            <p class="sentence-list-item__title">{{ item.englishText || '未填写英文句子' }}</p>
+          </button>
+        </VueDraggable>
       </aside>
 
-      <div class="sentence-editor-panel">
-        <section class="editor-card editor-card--form">
-          <div class="editor-card__header">
-            <div>
-              <h3>句子详情</h3>
-              <p v-if="activeItem">{{ activeItem.persisted ? '正在编辑已保存句子' : '正在编辑未保存草稿' }}</p>
-              <p v-else>先从左侧选择一句，或通过批量录入生成草稿。</p>
-            </div>
-            <div class="editor-actions">
-              <el-button type="primary" plain :disabled="!activeItem || currentGenerating" :loading="currentGenerating" @click="generateAiForCurrent">
-                AI生成当前句子
-              </el-button>
-              <el-button type="danger" plain :disabled="!activeItem" @click="removeCurrent">
-                {{ activeItem?.persisted ? '删除句子' : '移除草稿' }}
-              </el-button>
-            </div>
+      <section class="sentence-editor-panel">
+        <div class="editor-heading">
+          <div>
+            <h3>{{ activeItem?.englishText || '请选择一句句子开始编辑' }}</h3>
+            <p v-if="activeItem">{{ activeItem.persisted ? '已保存句子，可继续细化内容。' : '未保存草稿，确认后记得保存。' }}</p>
+            <p v-else>先从左侧选择一句，或通过批量录入生成草稿。</p>
           </div>
+          <div class="editor-actions">
+            <el-button type="primary" plain :disabled="!activeItem || currentGenerating" :loading="currentGenerating" @click="generateAiForCurrent">
+              AI生成当前句子
+            </el-button>
+            <el-button type="danger" plain :disabled="!activeItem" @click="removeCurrent">
+              {{ activeItem?.persisted ? '删除句子' : '移除草稿' }}
+            </el-button>
+          </div>
+        </div>
 
-          <el-empty v-if="!activeItem" description="请选择一句句子开始编辑" />
+        <el-empty v-if="!activeItem" description="请选择一句句子开始编辑" class="editor-empty" />
 
-          <template v-else>
+        <template v-else>
+          <div class="editor-tabs-shell">
+            <el-tabs v-model="activeTab" class="editor-tabs">
+              <el-tab-pane label="基本信息" name="basic" />
+              <el-tab-pane label="逐词信息" name="wordMeta" />
+              <el-tab-pane label="练习单元" name="practiceUnits" />
+            </el-tabs>
             <div class="editor-form-scroll">
               <VForm
                 :key="activeItem.key"
@@ -1003,182 +1101,189 @@ watch(
                 :schema="sentenceEditorSchema"
                 :initial-values="editorInitialValues"
               >
-                <VInput name="englishText" label="英文句子" type="textarea" placeholder="请输入英文句子" :rows="3" required />
-                <VInput name="chineseText" label="中文释义" placeholder="请输入中文释义" />
-                <VInput name="audioUrl" label="音频链接" placeholder="https://..." />
-
-                <section class="structured-editor-section">
-                  <div class="structured-editor-section__header">
-                    <div>
-                      <h4>逐词信息</h4>
-                      <p>按卡片编辑单词、音标、词性和词义。</p>
-                    </div>
-                    <div class="structured-editor-section__actions">
-                      <button type="button" class="structured-editor-section__toggle" @click="toggleWordMetaSection">
-                        <el-icon>
-                          <component :is="wordMetaSectionExpanded ? ArrowDown : ArrowRight" />
-                        </el-icon>
-                        <span>{{ wordMetaSectionExpanded ? '收起' : '展开' }}</span>
-                      </button>
-                      <el-button plain @click="addWordMetaEntry">新增逐词信息</el-button>
+                <template v-if="activeTab === 'basic'">
+                  <div class="editor-section">
+                    <VInput name="englishText" label="英文句子" type="textarea" placeholder="请输入英文句子" :rows="3" required />
+                    <VInput name="chineseText" label="中文释义" placeholder="请输入中文释义" />
+                    <VInput name="audioUrl" label="音频链接" placeholder="https://..." />
+                    <div class="inline-fields">
+                      <VNumber name="order" label="排序" :min="0" />
                     </div>
                   </div>
-                  <el-empty
-                    v-if="wordMetaSectionExpanded && !wordMetaEntries.length"
-                    description="当前没有逐词信息"
-                    class="structured-editor-empty"
-                  />
-                  <VueDraggable
-                    v-else-if="wordMetaSectionExpanded"
-                    v-model="wordMetaEntries"
-                    item-key="key"
-                    class="structured-card-list"
-                    handle=".structured-card__handle"
-                    ghost-class="structured-card--ghost"
-                    chosen-class="structured-card--chosen"
-                    drag-class="structured-card--drag"
-                    :animation="180"
-                  >
-                    <article v-for="item in wordMetaEntries" :key="item.key" class="structured-card">
-                      <div class="structured-card__toolbar">
-                        <button type="button" class="structured-card__handle">
-                          <el-icon><Rank /></el-icon>
-                        </button>
-                        <button type="button" class="structured-card__summary" @click="toggleWordMetaEntry(item.key)">
-                          <span class="structured-card__summary-title">{{ getWordMetaSummary(item) }}</span>
-                          <el-icon class="structured-card__summary-icon">
-                            <component :is="item.expanded ? ArrowDown : ArrowRight" />
-                          </el-icon>
-                        </button>
-                        <button type="button" class="structured-card__remove" @click="removeWordMetaEntry(item.key)">
-                          <el-icon><Delete /></el-icon>
-                        </button>
-                      </div>
-                      <div v-if="item.expanded" class="structured-card__grid">
-                        <label class="structured-field">
-                          <span class="structured-field__label">单词</span>
-                          <el-input v-model="item.word" placeholder="请输入单词" />
-                        </label>
-                        <label class="structured-field">
-                          <span class="structured-field__label">词性</span>
-                          <el-input v-model="item.pos" placeholder="请输入词性" />
-                        </label>
-                        <label class="structured-field">
-                          <span class="structured-field__label">词性枚举</span>
-                          <el-select v-model="item.posTag" placeholder="请选择词性枚举">
-                            <el-option label="名词 · noun" value="noun" />
-                            <el-option label="动词 · verb" value="verb" />
-                            <el-option label="形容词 · adjective" value="adjective" />
-                            <el-option label="副词 · adverb" value="adverb" />
-                            <el-option label="代词 · pronoun" value="pronoun" />
-                            <el-option label="介词 · preposition" value="preposition" />
-                            <el-option label="冠词 · article" value="article" />
-                            <el-option label="情态动词 · modal" value="modal" />
-                            <el-option label="连词 · conjunction" value="conjunction" />
-                            <el-option label="感叹词 · interjection" value="interjection" />
-                            <el-option label="短语 · phrase" value="phrase" />
-                            <el-option label="人名 · person_name" value="person_name" />
-                          </el-select>
-                        </label>
-                        <label class="structured-field">
-                          <span class="structured-field__label">美式音标</span>
-                          <el-input v-model="item.usPhonetic" placeholder="请输入美式音标" />
-                        </label>
-                        <label class="structured-field">
-                          <span class="structured-field__label">英式音标</span>
-                          <el-input v-model="item.ukPhonetic" placeholder="请输入英式音标" />
-                        </label>
-                        <label class="structured-field structured-card__full">
-                          <span class="structured-field__label">词义</span>
-                          <el-input v-model="item.meaning" type="textarea" :rows="2" placeholder="请输入中文词义" />
-                        </label>
-                      </div>
-                    </article>
-                  </VueDraggable>
-                </section>
+                </template>
 
-                <section class="structured-editor-section">
-                  <div class="structured-editor-section__header">
-                    <div>
-                      <h4>练习单元</h4>
-                      <p>按卡片编辑类型、展示文本、答案和中文提示。</p>
-                    </div>
-                    <div class="structured-editor-section__actions">
-                      <button type="button" class="structured-editor-section__toggle" @click="togglePracticeUnitSection">
-                        <el-icon>
-                          <component :is="practiceUnitSectionExpanded ? ArrowDown : ArrowRight" />
-                        </el-icon>
-                        <span>{{ practiceUnitSectionExpanded ? '收起' : '展开' }}</span>
-                      </button>
-                      <el-button plain @click="addPracticeUnitEntry">新增练习单元</el-button>
-                    </div>
-                  </div>
-                  <el-empty
-                    v-if="practiceUnitSectionExpanded && !practiceUnitEntries.length"
-                    description="当前没有练习单元"
-                    class="structured-editor-empty"
-                  />
-                  <VueDraggable
-                    v-else-if="practiceUnitSectionExpanded"
-                    v-model="practiceUnitEntries"
-                    item-key="key"
-                    class="structured-card-list"
-                    handle=".structured-card__handle"
-                    ghost-class="structured-card--ghost"
-                    chosen-class="structured-card--chosen"
-                    drag-class="structured-card--drag"
-                    :animation="180"
-                  >
-                    <article v-for="item in practiceUnitEntries" :key="item.key" class="structured-card">
-                      <div class="structured-card__toolbar">
-                        <button type="button" class="structured-card__handle">
-                          <el-icon><Rank /></el-icon>
-                        </button>
-                        <button type="button" class="structured-card__summary" @click="togglePracticeUnitEntry(item.key)">
-                          <span class="structured-card__summary-title">{{ getPracticeUnitSummary(item) }}</span>
-                          <el-icon class="structured-card__summary-icon">
-                            <component :is="item.expanded ? ArrowDown : ArrowRight" />
+                <template v-else-if="activeTab === 'wordMeta'">
+                  <section class="editor-section">
+                    <div class="section-head">
+                      <div>
+                        <h4>逐词信息</h4>
+                        <p>维护单词、词性、音标和词义。</p>
+                      </div>
+                      <div class="section-head__actions">
+                        <button type="button" class="structured-editor-section__toggle" @click="toggleWordMetaSection">
+                          <el-icon>
+                            <component :is="wordMetaSectionExpanded ? ArrowDown : ArrowRight" />
                           </el-icon>
+                          <span>{{ wordMetaSectionExpanded ? '收起' : '展开' }}</span>
                         </button>
-                        <button type="button" class="structured-card__remove" @click="removePracticeUnitEntry(item.key)">
-                          <el-icon><Delete /></el-icon>
-                        </button>
+                        <el-button plain @click="addWordMetaEntry">新增逐词信息</el-button>
                       </div>
-                      <div v-if="item.expanded" class="structured-card__grid">
-                        <label class="structured-field">
-                          <span class="structured-field__label">类型</span>
-                          <el-select v-model="item.type" placeholder="请选择类型">
-                            <el-option label="整句" value="sentence" />
-                            <el-option label="语块" value="chunk" />
-                            <el-option label="组合语块" value="combo_chunk" />
-                            <el-option label="短语/单词" value="phrase_word" />
-                          </el-select>
-                        </label>
-                        <label class="structured-field structured-card__full">
-                          <span class="structured-field__label">展示文本</span>
-                          <el-input v-model="item.text" placeholder="请输入展示文本" />
-                        </label>
-                        <label class="structured-field structured-card__full">
-                          <span class="structured-field__label">标准答案</span>
-                          <el-input v-model="item.answerText" placeholder="请输入标准答案" />
-                        </label>
-                        <label class="structured-field structured-card__full">
-                          <span class="structured-field__label">中文提示</span>
-                          <el-input v-model="item.meaning" type="textarea" :rows="2" placeholder="请输入中文提示" />
-                        </label>
-                      </div>
-                    </article>
-                  </VueDraggable>
-                </section>
+                    </div>
+                    <el-empty
+                      v-if="wordMetaSectionExpanded && !wordMetaEntries.length"
+                      description="当前没有逐词信息"
+                      class="structured-editor-empty"
+                    />
+                    <VueDraggable
+                      v-else-if="wordMetaSectionExpanded"
+                      v-model="wordMetaEntries"
+                      item-key="key"
+                      class="structured-list"
+                      handle=".structured-row__handle"
+                      ghost-class="structured-row--ghost"
+                      chosen-class="structured-row--chosen"
+                      drag-class="structured-row--drag"
+                      :animation="180"
+                    >
+                      <article v-for="item in wordMetaEntries" :key="item.key" class="structured-row">
+                        <div class="structured-row__toolbar">
+                          <button type="button" class="structured-row__handle">
+                            <el-icon><Rank /></el-icon>
+                          </button>
+                          <button type="button" class="structured-row__summary" @click="toggleWordMetaEntry(item.key)">
+                            <span class="structured-row__summary-title">{{ getWordMetaSummary(item) }}</span>
+                            <el-icon class="structured-row__summary-icon">
+                              <component :is="item.expanded ? ArrowDown : ArrowRight" />
+                            </el-icon>
+                          </button>
+                          <button type="button" class="structured-row__remove" @click="removeWordMetaEntry(item.key)">
+                            <el-icon><Delete /></el-icon>
+                          </button>
+                        </div>
+                        <div v-if="item.expanded" class="structured-row__grid">
+                          <label class="structured-field">
+                            <span class="structured-field__label">单词</span>
+                            <el-input v-model="item.word" placeholder="请输入单词" />
+                          </label>
+                          <label class="structured-field">
+                            <span class="structured-field__label">词性</span>
+                            <el-input v-model="item.pos" placeholder="请输入词性" />
+                          </label>
+                          <label class="structured-field">
+                            <span class="structured-field__label">词性枚举</span>
+                            <el-select v-model="item.posTag" placeholder="请选择词性枚举">
+                              <el-option label="名词 · noun" value="noun" />
+                              <el-option label="动词 · verb" value="verb" />
+                              <el-option label="形容词 · adjective" value="adjective" />
+                              <el-option label="副词 · adverb" value="adverb" />
+                              <el-option label="代词 · pronoun" value="pronoun" />
+                              <el-option label="介词 · preposition" value="preposition" />
+                              <el-option label="冠词 · article" value="article" />
+                              <el-option label="情态动词 · modal" value="modal" />
+                              <el-option label="连词 · conjunction" value="conjunction" />
+                              <el-option label="感叹词 · interjection" value="interjection" />
+                              <el-option label="短语 · phrase" value="phrase" />
+                              <el-option label="人名 · person_name" value="person_name" />
+                            </el-select>
+                          </label>
+                          <label class="structured-field">
+                            <span class="structured-field__label">美式音标</span>
+                            <el-input v-model="item.usPhonetic" placeholder="请输入美式音标" />
+                          </label>
+                          <label class="structured-field">
+                            <span class="structured-field__label">英式音标</span>
+                            <el-input v-model="item.ukPhonetic" placeholder="请输入英式音标" />
+                          </label>
+                          <label class="structured-field structured-field--full">
+                            <span class="structured-field__label">词义</span>
+                            <el-input v-model="item.meaning" type="textarea" :rows="2" placeholder="请输入中文词义" />
+                          </label>
+                        </div>
+                      </article>
+                    </VueDraggable>
+                  </section>
+                </template>
 
-                <div class="inline-fields">
-                  <VNumber name="order" label="排序" :min="0" />
-                </div>
+                <template v-else>
+                  <section class="editor-section">
+                    <div class="section-head">
+                      <div>
+                        <h4>练习单元</h4>
+                        <p>维护展示文本、标准答案和中文提示。</p>
+                      </div>
+                      <div class="section-head__actions">
+                        <button type="button" class="structured-editor-section__toggle" @click="togglePracticeUnitSection">
+                          <el-icon>
+                            <component :is="practiceUnitSectionExpanded ? ArrowDown : ArrowRight" />
+                          </el-icon>
+                          <span>{{ practiceUnitSectionExpanded ? '收起' : '展开' }}</span>
+                        </button>
+                        <el-button plain @click="addPracticeUnitEntry">新增练习单元</el-button>
+                      </div>
+                    </div>
+                    <el-empty
+                      v-if="practiceUnitSectionExpanded && !practiceUnitEntries.length"
+                      description="当前没有练习单元"
+                      class="structured-editor-empty"
+                    />
+                    <VueDraggable
+                      v-else-if="practiceUnitSectionExpanded"
+                      v-model="practiceUnitEntries"
+                      item-key="key"
+                      class="structured-list"
+                      handle=".structured-row__handle"
+                      ghost-class="structured-row--ghost"
+                      chosen-class="structured-row--chosen"
+                      drag-class="structured-row--drag"
+                      :animation="180"
+                    >
+                      <article v-for="item in practiceUnitEntries" :key="item.key" class="structured-row">
+                        <div class="structured-row__toolbar">
+                          <button type="button" class="structured-row__handle">
+                            <el-icon><Rank /></el-icon>
+                          </button>
+                          <button type="button" class="structured-row__summary" @click="togglePracticeUnitEntry(item.key)">
+                            <span class="structured-row__summary-title">{{ getPracticeUnitSummary(item) }}</span>
+                            <el-icon class="structured-row__summary-icon">
+                              <component :is="item.expanded ? ArrowDown : ArrowRight" />
+                            </el-icon>
+                          </button>
+                          <button type="button" class="structured-row__remove" @click="removePracticeUnitEntry(item.key)">
+                            <el-icon><Delete /></el-icon>
+                          </button>
+                        </div>
+                        <div v-if="item.expanded" class="structured-row__grid">
+                          <label class="structured-field">
+                            <span class="structured-field__label">类型</span>
+                            <el-select v-model="item.type" placeholder="请选择类型">
+                              <el-option label="整句" value="sentence" />
+                              <el-option label="语块" value="chunk" />
+                              <el-option label="组合语块" value="combo_chunk" />
+                              <el-option label="短语/单词" value="phrase_word" />
+                            </el-select>
+                          </label>
+                          <label class="structured-field structured-field--full">
+                            <span class="structured-field__label">展示文本</span>
+                            <el-input v-model="item.text" placeholder="请输入展示文本" />
+                          </label>
+                          <label class="structured-field structured-field--full">
+                            <span class="structured-field__label">标准答案</span>
+                            <el-input v-model="item.answerText" placeholder="请输入标准答案" />
+                          </label>
+                          <label class="structured-field structured-field--full">
+                            <span class="structured-field__label">中文提示</span>
+                            <el-input v-model="item.meaning" type="textarea" :rows="2" placeholder="请输入中文提示" />
+                          </label>
+                        </div>
+                      </article>
+                    </VueDraggable>
+                  </section>
+                </template>
               </VForm>
             </div>
-          </template>
-        </section>
-      </div>
+          </div>
+        </template>
+      </section>
     </div>
 
     <el-dialog
@@ -1206,9 +1311,10 @@ watch(
 <style scoped>
 .sentence-workspace-page {
   display: flex;
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
   overflow: hidden;
 }
 
@@ -1218,7 +1324,8 @@ watch(
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 4px 2px 0;
+  padding: 0 0 10px;
+  border-bottom: 1px solid #eef2f7;
 }
 
 .workspace-topbar__titles {
@@ -1242,51 +1349,21 @@ watch(
 .sentence-workspace {
   flex: 1;
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: 380px minmax(0, 1fr);
   gap: 12px;
+  height: 100%;
   min-height: 0;
   overflow: hidden;
+  padding-top: 10px;
 }
 
 .sentence-sidebar {
-  min-height: 0;
-  overflow: hidden;
-}
-
-.sentence-strip-card,
-.editor-card {
-  border: 1px solid #e5e7eb;
-  border-radius: 14px;
-  background: #fff;
-}
-
-.sentence-strip-card {
   display: flex;
-  flex-direction: column;
+  min-width: 0;
   min-height: 0;
   height: 100%;
   overflow: hidden;
-}
-
-.editor-card__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border-bottom: 1px solid #f3f4f6;
-}
-
-.editor-card__header h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.editor-card__header p {
-  margin: 4px 0 0;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
+  border-right: 1px solid #eef2f7;
 }
 
 .panel-state,
@@ -1294,35 +1371,41 @@ watch(
   padding: 14px;
 }
 
+.sentence-sidebar__state {
+  width: 100%;
+}
+
 .sentence-list {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
   flex: 1;
   min-height: 0;
+  width: 100%;
+  flex-direction: column;
+  gap: 8px;
   overflow-y: auto;
+  padding: 2px 10px 2px 0;
 }
 
 .sentence-list-item {
   width: 100%;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  background: #fff;
-  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: #fafbfc;
+  padding: 12px;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.16s ease, background-color 0.16s ease;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
 }
 
 .sentence-list-item:hover {
-  background: #fafafa;
-  border-color: #d1d5db;
+  background: #f4f7fb;
+  border-color: #dbe4ef;
+  transform: translateY(-1px);
 }
 
 .sentence-list-item.active {
-  border-color: #bfdbfe;
-  background: #eff6ff;
+  border-color: #cfdaf7;
+  background: #eef4ff;
 }
 
 .sentence-list-item.failed {
@@ -1349,6 +1432,8 @@ watch(
 }
 
 .sentence-status {
+  display: inline-flex;
+  width: fit-content;
   border-radius: 999px;
   padding: 3px 9px;
   font-size: 12px;
@@ -1412,29 +1497,6 @@ watch(
   cursor: grabbing;
 }
 
-.sentence-editor-panel {
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.editor-card--form {
-  min-height: 100%;
-}
-
-.editor-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-@media (max-width: 1080px) {
-  .sentence-workspace {
-    grid-template-columns: 1fr;
-  }
-}
-
 .quick-remove {
   cursor: pointer;
 }
@@ -1461,24 +1523,32 @@ watch(
   display: flex;
   min-width: 0;
   min-height: 0;
+  height: 100%;
   flex-direction: column;
   overflow: hidden;
 }
 
-.editor-card {
+.editor-heading {
   display: flex;
-  min-height: 0;
-  flex-direction: column;
-  padding: 0 12px 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0 10px;
+  border-bottom: 1px solid #eef2f7;
 }
 
-.editor-card :deep(.el-textarea__inner) {
-  font-family: inherit;
+.editor-heading h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: #0f172a;
 }
 
-.editor-card--form {
-  flex: 1;
-  overflow: hidden;
+.editor-heading p {
+  margin: 4px 0 0;
+  color: #667085;
+  font-size: 12px;
 }
 
 .editor-actions {
@@ -1511,21 +1581,56 @@ watch(
   box-shadow: 0 6px 16px rgba(37, 99, 235, 0.12);
 }
 
+.editor-empty {
+  margin: auto;
+}
+
+.editor-tabs-shell {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.editor-tabs {
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+
+.editor-tabs :deep(.el-tabs__header) {
+  margin: 0;
+}
+
+.editor-tabs :deep(.el-tabs__nav-wrap::after) {
+  background-color: #eef2f7;
+}
+
+.editor-tabs :deep(.el-tabs__item) {
+  height: 40px;
+  color: #667085;
+  font-weight: 600;
+}
+
+.editor-tabs :deep(.el-tabs__item.is-active) {
+  color: var(--el-color-primary);
+}
+
 .editor-form-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding-top: 10px;
+  padding: 14px 0 0;
 }
 
 .editor-form-scroll :deep(form) {
   display: flex;
+  min-height: 100%;
   flex-direction: column;
-  gap: 8px;
 }
 
 .editor-form-scroll :deep(.el-form-item) {
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 
 .editor-form-scroll :deep(.el-form-item__label) {
@@ -1584,21 +1689,36 @@ watch(
   border-bottom: 0;
 }
 
-.structured-editor-section {
+.editor-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 2px;
+  gap: 10px;
+  padding: 2px 0 20px;
 }
 
-.structured-editor-section__header {
+.section-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #f1f5f9;
 }
 
-.structured-editor-section__actions {
+.section-head h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.section-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #667085;
+}
+
+.section-head__actions {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1621,43 +1741,32 @@ watch(
   color: var(--el-color-primary);
 }
 
-.structured-editor-section__header h4 {
-  margin: 0;
-  font-size: 14px;
-}
-
-.structured-editor-section__header p {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
 .structured-editor-empty {
   padding: 0;
 }
 
-.structured-card-list {
+.structured-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
-.structured-card {
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  background: #fff;
-  padding: 10px;
+.structured-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid #eef2f7;
 }
 
-.structured-card__toolbar {
+.structured-row__toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
 }
 
-.structured-card__handle,
-.structured-card__remove {
+.structured-row__handle,
+.structured-row__remove {
   width: 28px;
   height: 28px;
   display: inline-flex;
@@ -1670,11 +1779,11 @@ watch(
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-.structured-card__handle {
+.structured-row__handle {
   cursor: grab;
 }
 
-.structured-card__summary {
+.structured-row__summary {
   flex: 1;
   min-width: 0;
   display: inline-flex;
@@ -1689,7 +1798,7 @@ watch(
   text-align: left;
 }
 
-.structured-card__summary-title {
+.structured-row__summary-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1699,29 +1808,29 @@ watch(
   line-height: 1.4;
 }
 
-.structured-card__summary-icon {
+.structured-row__summary-icon {
   flex-shrink: 0;
   color: var(--el-text-color-secondary);
 }
 
-.structured-card__handle:active {
+.structured-row__handle:active {
   cursor: grabbing;
 }
 
-.structured-card__handle:hover,
-.structured-card__remove:hover {
+.structured-row__handle:hover,
+.structured-row__remove:hover {
   background: var(--el-fill-color-light);
   color: var(--el-text-color-primary);
 }
 
-.structured-card__remove:hover {
+.structured-row__remove:hover {
   color: var(--el-color-danger);
 }
 
-.structured-card__grid {
+.structured-row__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px 12px;
 }
 
 .structured-field {
@@ -1738,26 +1847,41 @@ watch(
   line-height: 1.2;
 }
 
-.structured-card__full {
+.structured-field--full {
   grid-column: 1 / -1;
 }
 
-.structured-card--ghost {
+.structured-row--ghost {
   opacity: 0.35;
 }
 
-.structured-card--chosen {
-  border-color: var(--el-color-primary-light-5);
-  background: var(--el-color-primary-light-9);
+.structured-row--chosen {
+  background: rgba(59, 130, 246, 0.04);
 }
 
-.structured-card--drag {
-  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
+.structured-row--drag {
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.12);
 }
 
 @media (max-width: 1280px) {
-  .structured-card__grid {
+  .structured-row__grid {
     grid-template-columns: 1fr;
+  }
+
+  .editor-heading,
+  .section-head {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 1080px) {
+  .sentence-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .sentence-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid #eef2f7;
   }
 }
 </style>

@@ -129,7 +129,6 @@ const editorInitialValues = ref<EditorValues>({
 const sentenceEditorSchema = createSentenceSchema
   .omit({
     wordMeta: true,
-    practiceUnits: true,
   })
   .extend({
     wordMetaJson: z.string().optional(),
@@ -620,7 +619,23 @@ async function runAiForItem(item: WorkspaceSentence, notify = true) {
     const result = await aiApi.generateWordMeta(item.englishText.trim());
     item.chineseText = result.chineseText || '';
     item.wordMetaJson = JSON.stringify(result.wordMeta || [], null, 2);
-    item.practiceUnitsJson = JSON.stringify(result.practiceUnits || [], null, 2);
+    item.practiceUnitsJson = JSON.stringify(
+      (result.learningUnits || []).map((unit) => ({
+        type: unit.stage === 'sentence' ? 'sentence' : unit.stage === 'phrase' ? 'chunk' : 'phrase_word',
+        text: unit.text,
+        answerText: unit.text,
+        order: unit.order,
+        meta: {
+          meaning: unit.chineseText,
+          usPhonetic: unit.usPhonetic,
+          ukPhonetic: unit.ukPhonetic,
+          source: unit.source,
+          role: unit.role,
+        },
+      })),
+      null,
+      2,
+    );
     item.status = item.persisted ? 'saved' : 'draft';
 
     if (isActive(item) && editorFormRef.value) {
@@ -729,15 +744,12 @@ async function applyReorderedItems(nextItems: WorkspaceSentence[]) {
 function validateDraftPayload(item: WorkspaceSentence) {
   const wordMeta = parseWordMetaJson(item.wordMetaJson);
   if (wordMeta === null) return null;
-  const practiceUnits = parsePracticeUnitsJson(item.practiceUnitsJson);
-  if (practiceUnits === null) return null;
 
   const payload = {
     englishText: item.englishText.trim(),
     chineseText: item.chineseText || undefined,
     audioUrl: item.audioUrl || undefined,
     wordMeta,
-    practiceUnits,
     order: item.order,
     chapterId: item.chapterId,
   };

@@ -18,6 +18,7 @@ const props = withDefaults(
 const form = useForm({
   validationSchema: computed(() => toTypedSchema(props.schema as never)),
   initialValues: props.initialValues,
+  keepValuesOnUnmount: true,
 });
 
 watch(

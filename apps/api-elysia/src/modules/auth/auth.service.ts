@@ -12,7 +12,6 @@ function publicUser(user: {
   ignorePersonNames: boolean;
   autoShowAnswerAfter: number | null;
   autoAddReviewAfter: number | null;
-  practiceDifficulty: string;
   ttsVoice: string;
   ttsRate: number;
   ttsVolume: number;
@@ -46,7 +45,6 @@ export class AuthService {
         ignorePersonNames: true,
         autoShowAnswerAfter: true,
         autoAddReviewAfter: true,
-        practiceDifficulty: true,
         ttsVoice: true,
         ttsRate: true,
         ttsVolume: true,
@@ -69,7 +67,6 @@ export class AuthService {
         ignorePersonNames: true,
         autoShowAnswerAfter: true,
         autoAddReviewAfter: true,
-        practiceDifficulty: true,
         ttsVoice: true,
         ttsRate: true,
         ttsVolume: true,
@@ -102,7 +99,6 @@ export class AuthService {
         ...(dto.ignorePersonNames !== undefined ? { ignorePersonNames: dto.ignorePersonNames } : {}),
         ...(dto.autoShowAnswerAfter !== undefined ? { autoShowAnswerAfter: dto.autoShowAnswerAfter } : {}),
         ...(dto.autoAddReviewAfter !== undefined ? { autoAddReviewAfter: dto.autoAddReviewAfter } : {}),
-        ...(dto.practiceDifficulty !== undefined ? { practiceDifficulty: dto.practiceDifficulty } : {}),
         ...(dto.ttsVoice !== undefined ? { ttsVoice: dto.ttsVoice } : {}),
         ...(dto.ttsRate !== undefined ? { ttsRate: dto.ttsRate } : {}),
         ...(dto.ttsVolume !== undefined ? { ttsVolume: dto.ttsVolume } : {}),
@@ -116,7 +112,6 @@ export class AuthService {
         ignorePersonNames: true,
         autoShowAnswerAfter: true,
         autoAddReviewAfter: true,
-        practiceDifficulty: true,
         ttsVoice: true,
         ttsRate: true,
         ttsVolume: true,
@@ -149,7 +144,6 @@ export class AuthService {
             ignorePersonNames: true,
             autoShowAnswerAfter: true,
             autoAddReviewAfter: true,
-            practiceDifficulty: true,
             ttsVoice: true,
             ttsRate: true,
             ttsVolume: true,

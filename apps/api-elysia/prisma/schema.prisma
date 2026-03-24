@@ -17,7 +17,6 @@ model User {
   ignorePersonNames   Boolean             @default(false)
   autoShowAnswerAfter Int?
   autoAddReviewAfter  Int?
-  practiceDifficulty  String              @default("advanced")
   ttsVoice            String              @default("en-US-JennyNeural")
   ttsRate             Float               @default(1)
   ttsVolume           Int                 @default(100)
@@ -42,7 +41,6 @@ model Course {
   category       CourseCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   chapters       Chapter[]
   learnedByUsers UserLearnedCourse[]
-  studioDrafts   StudioCourseDraft[]
 
   @@index([categoryId])
 }
@@ -81,7 +79,6 @@ model CourseCategory {
   parent    CourseCategory?  @relation("CourseCategoryTree", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   children  CourseCategory[] @relation("CourseCategoryTree")
   courses   Course[]
-  studioDrafts StudioCourseDraft[]
 
   @@index([parentId])
 }
@@ -109,18 +106,11 @@ model UserChapterProgress {
   totalPracticeSeconds  Int      @default(0)
   currentSentenceIndex  Int      @default(0)
   currentPracticeItemIndex Int   @default(0)
-  beginnerPracticeItemIndex Int  @default(0)
-  intermediatePracticeItemIndex Int @default(0)
-  advancedPracticeItemIndex Int  @default(0)
-  translateBeginnerPracticeItemIndex Int @default(0)
-  translateIntermediatePracticeItemIndex Int @default(0)
-  translateAdvancedPracticeItemIndex Int @default(0)
-  dictationBeginnerPracticeItemIndex Int @default(0)
-  dictationIntermediatePracticeItemIndex Int @default(0)
-  dictationAdvancedPracticeItemIndex Int @default(0)
-  listeningBeginnerPracticeItemIndex Int @default(0)
-  listeningIntermediatePracticeItemIndex Int @default(0)
-  listeningAdvancedPracticeItemIndex Int @default(0)
+  translatePracticeItemIndex Int @default(0)
+  translateSegmentedPracticeItemIndex Int @default(0)
+  dictationPracticeItemIndex Int @default(0)
+  dictationSegmentedPracticeItemIndex Int @default(0)
+  listeningPracticeItemIndex Int @default(0)
   lastPracticedAt       DateTime @default(now())
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
@@ -137,8 +127,10 @@ model Sentence {
   englishText   String
   chineseText   String?
   audioUrl      String?
+  analysis      String?
   wordMeta      Json?
-  practiceUnits Json?
+  learningUnits Json?
+  teachingNotes Json?
   order         Int      @default(0)
   chapterId     Int
   createdAt     DateTime @default(now())
@@ -148,115 +140,6 @@ model Sentence {
   reviewByUsers UserReviewSentence[]
 
   @@index([chapterId])
-}
-
-model StudioCourseDraft {
-  id                Int                  @id @default(autoincrement())
-  title             String
-  description       String?
-  coverKey          String?
-  categoryId        Int?
-  publishedCourseId Int?
-  status            String               @default("draft")
-  aiSource          String?
-  aiGeneratedAt     DateTime?
-  createdAt         DateTime             @default(now())
-  deletedAt         DateTime?
-  updatedAt         DateTime             @updatedAt
-  category          CourseCategory?      @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  publishedCourse   Course?              @relation(fields: [publishedCourseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  chapters          StudioChapterDraft[]
-
-  @@index([categoryId])
-  @@index([publishedCourseId])
-}
-
-model StudioChapterDraft {
-  id           Int                  @id @default(autoincrement())
-  title        String
-  description  String?
-  order        Int                  @default(0)
-  courseDraftId Int
-  createdAt    DateTime             @default(now())
-  deletedAt    DateTime?
-  updatedAt    DateTime             @updatedAt
-  courseDraft  StudioCourseDraft    @relation(fields: [courseDraftId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  sentences    StudioSentenceDraft[]
-  stories      StudioStoryDraft[]
-
-  @@index([courseDraftId])
-}
-
-model StudioSentenceDraft {
-  id            Int                     @id @default(autoincrement())
-  englishText   String
-  chineseText   String?
-  audioUrl      String?
-  phonetics     Json?
-  keyPhrases    Json?
-  importSource  String?
-  aiStatus      String                  @default("idle")
-  aiError       String?
-  aiSource      String?
-  aiGeneratedAt DateTime?
-  order         Int                     @default(0)
-  chapterDraftId Int
-  createdAt     DateTime                @default(now())
-  deletedAt     DateTime?
-  updatedAt     DateTime                @updatedAt
-  chapterDraft  StudioChapterDraft      @relation(fields: [chapterDraftId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  chunks        StudioSentenceChunk[]
-  knowledgePoints StudioKnowledgePoint[]
-
-  @@index([chapterDraftId])
-  @@index([aiStatus])
-}
-
-model StudioSentenceChunk {
-  id             Int                 @id @default(autoincrement())
-  sentenceDraftId Int
-  text           String
-  meaning        String?
-  order          Int                 @default(0)
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  sentenceDraft  StudioSentenceDraft @relation(fields: [sentenceDraftId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-
-  @@index([sentenceDraftId])
-}
-
-model StudioKnowledgePoint {
-  id             Int                 @id @default(autoincrement())
-  sentenceDraftId Int
-  type           String
-  title          String
-  content        String
-  meta           Json?
-  order          Int                 @default(0)
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  sentenceDraft  StudioSentenceDraft @relation(fields: [sentenceDraftId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-
-  @@index([sentenceDraftId])
-}
-
-model StudioStoryDraft {
-  id                 Int                @id @default(autoincrement())
-  chapterDraftId     Int
-  title              String
-  englishContent     String
-  chineseContent     String?
-  targetWords        Json?
-  status             String             @default("draft")
-  insertedAsSentences Boolean           @default(false)
-  aiSource           String?
-  aiGeneratedAt      DateTime?
-  createdAt          DateTime           @default(now())
-  deletedAt          DateTime?
-  updatedAt          DateTime           @updatedAt
-  chapterDraft       StudioChapterDraft @relation(fields: [chapterDraftId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-
-  @@index([chapterDraftId])
 }
 
 model UserReviewSentence {

@@ -11,6 +11,8 @@
   "dependencies": {
     "@english/schemas": "workspace:*",
     "@iconify/vue": "^5.0.0",
+    "@sentry/browser": "^10.21.0",
+    "@sentry/vue": "^10.21.0",
     "axios": "^1.11.0",
     "canvas-confetti": "^1.9.4",
     "pinia": "^3.0.3",
@@ -18,13 +20,19 @@
     "vue-router": "^4.5.1"
   },
   "devDependencies": {
+    "@sentry/vite-plugin": "^4.4.1",
     "@tailwindcss/vite": "^4.2.1",
     "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^24.3.1",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-vue": "^6.0.1",
+    "agentation": "^3.0.2",
     "daisyui": "^5.5.19",
     "eslint": "^9.35.0",
     "eslint-plugin-vue": "^10.4.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
     "tailwindcss": "^4.2.1",
     "typescript": "^5.9.2",
     "vite": "^7.1.5",

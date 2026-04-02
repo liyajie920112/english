@@ -82,64 +82,17 @@ const filteredCourses = computed(() => {
   });
 });
 
-const ownedCount = computed(() => filteredCourses.value.length);
-const totalGoal = 20;
-const packageProgress = computed(() => Math.min(100, Math.round((ownedCount.value / totalGoal) * 100)));
 </script>
 
 <template>
   <WebShell active-menu="mine">
-    <div class="mx-auto flex w-full max-w-[1620px] flex-col gap-5">
-      <section class="flex flex-col gap-4 px-2 pt-1 xl:flex-row xl:items-center xl:justify-between">
-        <div class="min-w-0">
-          <div class="flex items-center gap-3">
-            <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-base-200 text-base-content">
-              <Icon icon="solar:folder-with-files-linear" class="text-2xl" />
-            </div>
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-3">
-                <h1 class="text-[1.9rem] font-black tracking-[-0.04em] text-base-content">我的课程包</h1>
-                <div class="hidden items-center gap-2 text-sm text-base-content/48 sm:flex">
-                  <span>课程包</span>
-                  <span class="text-lg font-black text-base-content">{{ ownedCount }}</span>
-                  <span>/ {{ totalGoal }}</span>
-                </div>
-                <progress class="progress progress-primary hidden h-2.5 w-32 rounded-full sm:block" :value="packageProgress" max="100"></progress>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center xl:justify-end">
-          <label class="input h-12 rounded-2xl border-base-300 bg-base-100 sm:w-[320px]">
-            <Icon icon="solar:magnifer-linear" class="text-lg text-base-content/40" />
-            <input v-model="keyword" type="text" placeholder="搜索我的课程包..." class="grow" />
-            <span class="hidden rounded-xl bg-base-200 px-2 py-1 text-[11px] text-base-content/40 lg:inline-flex">⌘ K</span>
-          </label>
-          <button type="button" class="btn btn-primary rounded-2xl px-4" @click="router.push({ name: 'plaza' })">
-            <Icon icon="solar:shop-2-linear" class="text-lg" />
-            去课程广场
-          </button>
-        </div>
-      </section>
-
+    <div class="mx-auto flex w-full max-w-[1620px] flex-col">
       <section class="px-1">
-        <div class="mb-4 flex items-center justify-between gap-3 px-1">
-          <div class="flex items-center gap-2 text-base-content/70">
-            <Icon icon="solar:widget-4-linear" class="text-lg" />
-            <span class="text-lg font-semibold">已加入 {{ courses.length }} 个课程包</span>
-          </div>
-          <div class="hidden items-center gap-2 text-sm text-base-content/45 md:flex">
-            <span class="status status-primary status-sm"></span>
-            点击课程卡片直接进入课程详情
-          </div>
-        </div>
-
         <Transition name="view-fade" mode="out-in">
           <div
             v-if="loading"
             key="loading"
-            class="flex min-h-[320px] items-center justify-center rounded-[2rem] border border-base-300/70 bg-base-100/80"
+            class="flex min-h-[320px] items-center justify-center rounded-lg bg-base-200/35"
           >
             <div class="flex flex-col items-center gap-3 text-base-content/55">
               <span class="loading loading-dots loading-lg text-primary"></span>
@@ -147,11 +100,11 @@ const packageProgress = computed(() => Math.min(100, Math.round((ownedCount.valu
             </div>
           </div>
 
-          <div v-else-if="filteredCourses.length" key="list" class="grid gap-5 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5">
+          <div v-else-if="filteredCourses.length" key="list" class="grid gap-4 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5">
             <article
               v-for="(course, idx) in filteredCourses"
               :key="course.id"
-              class="group relative flex cursor-pointer flex-col overflow-hidden rounded-[1.25rem] border border-base-300/80 bg-base-100 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-primary/35 hover:shadow-xl"
+              class="group relative flex cursor-pointer flex-col overflow-hidden rounded-lg border border-base-300/70 bg-base-100 transition duration-200 hover:border-primary/25"
               @click="openCourse(course.id)"
             >
               <figure class="relative aspect-video overflow-hidden bg-gradient-to-br" :class="getTheme(idx)">
@@ -165,12 +118,12 @@ const packageProgress = computed(() => Math.min(100, Math.round((ownedCount.valu
                   v-if="course.coverUrl"
                   class="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-black/10"
                 ></div>
-                <div class="absolute right-3 top-3 badge border-0 bg-base-100/90 px-3 py-2 text-[11px] font-semibold text-base-content shadow-md">
+                <div class="absolute right-3 top-3 badge border border-base-300/70 bg-base-100 px-3 py-2 text-[11px] font-semibold text-base-content shadow-none">
                   {{ getCompletedChapterCount(course) }}/{{ course.chapters?.length || 0 }} 章节
                 </div>
                 <button
                   type="button"
-                  class="btn btn-circle btn-xs absolute left-3 top-3 border-0 bg-base-100/92 text-base-content shadow-sm hover:bg-base-100"
+                  class="btn btn-circle btn-xs absolute left-3 top-3 border border-base-300/70 bg-base-100 text-base-content shadow-none hover:bg-base-100"
                   @click.stop="removeCourse(course.id)"
                 >
                   <Icon icon="solar:trash-bin-minimalistic-linear" class="text-sm" />
@@ -187,7 +140,7 @@ const packageProgress = computed(() => Math.min(100, Math.round((ownedCount.valu
                   {{ course.description || '从基础到场景表达，适合章节化持续练习。' }}
                 </p>
 
-                <div class="rounded-xl border border-base-300/70 bg-base-200/35 px-3 py-2.5">
+                <div class="rounded-md bg-base-200/40 px-3 py-2.5">
                   <div class="mb-2 flex items-center justify-between text-xs font-medium text-base-content/62">
                     <span>学习进度</span>
                     <span>{{ getCourseProgressPercent(course) }}%</span>
@@ -195,7 +148,7 @@ const packageProgress = computed(() => Math.min(100, Math.round((ownedCount.valu
                   <progress class="progress progress-primary h-1.5 rounded-full" :value="getCourseProgressPercent(course)" max="100"></progress>
                 </div>
 
-                <div class="mt-auto flex items-center justify-between border-t border-base-300/70 pt-3 text-sm text-base-content/60">
+                <div class="mt-auto flex items-center justify-between pt-3 text-sm text-base-content/60">
                   <span class="inline-flex items-center gap-2 truncate">
                     <Icon icon="solar:user-rounded-linear" class="text-base" />
                     {{ getAuthorName(course, idx) }}
@@ -209,7 +162,7 @@ const packageProgress = computed(() => Math.min(100, Math.round((ownedCount.valu
             </article>
           </div>
 
-          <div v-else key="empty" class="hero rounded-[2rem] border border-dashed border-base-300 bg-base-100/70 py-20">
+          <div v-else key="empty" class="hero rounded-xl border border-base-300/70 bg-base-100 py-20">
             <div class="hero-content text-center">
               <div class="max-w-md">
                 <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">

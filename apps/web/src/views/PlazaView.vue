@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { getCourseCategoryTree, getCourses } from '../api/content';
 import type { Course, CourseCategoryTreeNode } from '../api/types';
+import CourseAutoCover from '../components/CourseAutoCover.vue';
 import WebShell from '../components/WebShell.vue';
 
 const router = useRouter();
@@ -135,15 +136,19 @@ function openCourse(courseId: number) {
 
 <template>
   <WebShell active-menu="market">
-    <div class="mx-auto flex w-full max-w-[1620px] flex-col gap-5">
-      <section class="flex flex-col gap-4 px-2 pt-1 xl:flex-row xl:items-start xl:justify-between">
+    <div class="mx-auto flex w-full max-w-[1620px] flex-col gap-4">
+      <section class="flex flex-col gap-4 px-1 pb-4 pt-0 xl:flex-row xl:items-start xl:justify-between">
         <div class="min-w-0 flex-1">
-          <div class="flex flex-col gap-2.5 xl:gap-3">
-            <div class="flex flex-wrap items-center gap-x-6 gap-y-2 xl:gap-x-8">
+          <div class="rounded-lg border border-base-300/70 bg-base-200/35 px-3 py-3">
+            <div class="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                class="border-b-2 px-1 pb-1.5 text-base font-semibold transition"
-                :class="selectedCategoryPath.length === 0 ? 'border-primary text-base-content' : 'border-transparent text-base-content/55 hover:text-base-content'"
+                class="inline-flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-[12px] font-medium transition"
+                :class="
+                  selectedCategoryPath.length === 0
+                    ? 'border-primary bg-primary text-primary-content'
+                    : 'border-base-300/70 bg-base-100 text-base-content/72 hover:border-primary/35 hover:text-base-content'
+                "
                 @click="resetCategorySelection"
               >
                 全部课程
@@ -152,8 +157,12 @@ function openCourse(courseId: number) {
                 v-for="category in categoryLevels[0] || []"
                 :key="category.id"
                 type="button"
-                class="border-b-2 px-1 pb-1.5 text-base font-semibold transition"
-                :class="selectedCategoryPath[0] === category.id ? 'border-primary text-base-content' : 'border-transparent text-base-content/55 hover:text-base-content'"
+                class="inline-flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-[12px] font-medium transition"
+                :class="
+                  selectedCategoryPath[0] === category.id
+                    ? 'border-primary bg-primary text-primary-content'
+                    : 'border-base-300/70 bg-base-100 text-base-content/72 hover:border-primary/35 hover:text-base-content'
+                "
                 @click="toggleCategory(0, category.id)"
               >
                 {{ category.name }}
@@ -163,14 +172,18 @@ function openCourse(courseId: number) {
             <div
               v-for="(levelCategories, levelIndex) in categoryLevels.slice(1)"
               :key="`level-${levelIndex + 1}`"
-              class="flex flex-wrap items-center gap-x-5 gap-y-2 pl-1 xl:gap-x-6"
+              class="mt-2.5 flex flex-wrap items-center gap-2.5"
             >
               <button
                 v-for="category in levelCategories"
                 :key="category.id"
                 type="button"
-                class="border-b-2 px-1 pb-1.5 text-base font-semibold transition"
-                :class="selectedCategoryPath[levelIndex + 1] === category.id ? 'border-primary text-base-content' : 'border-transparent text-base-content/52 hover:text-base-content'"
+                class="inline-flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-[12px] font-medium transition"
+                :class="
+                  selectedCategoryPath[levelIndex + 1] === category.id
+                    ? 'border-primary/70 bg-primary/12 text-primary'
+                    : 'border-base-300/70 bg-base-100 text-base-content/62 hover:border-primary/30 hover:text-base-content'
+                "
                 @click="toggleCategory(levelIndex + 1, category.id)"
               >
                 {{ category.name }}
@@ -179,32 +192,14 @@ function openCourse(courseId: number) {
           </div>
         </div>
 
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center xl:justify-end">
-          <label class="input h-12 rounded-2xl border-base-300 bg-base-100 sm:w-[320px]">
-            <Icon icon="solar:magnifer-linear" class="text-lg text-base-content/40" />
-            <input v-model="keyword" type="text" placeholder="搜索课程广场..." class="grow" />
-            <span class="hidden rounded-xl bg-base-200 px-2 py-1 text-[11px] text-base-content/40 lg:inline-flex">⌘ K</span>
-          </label>
-        </div>
       </section>
 
       <section class="px-1">
-        <div class="mb-4 flex items-center justify-between gap-3 px-1">
-          <div class="flex items-center gap-2 text-base-content/70">
-            <Icon icon="solar:widget-4-linear" class="text-lg" />
-            <span class="text-lg font-semibold">共 {{ courses.length }} 个课程包</span>
-          </div>
-          <div class="hidden items-center gap-2 text-sm text-base-content/45 md:flex">
-            <span class="status status-primary status-sm"></span>
-            可自由选择喜欢的课程开始学习
-          </div>
-        </div>
-
         <Transition name="view-fade" mode="out-in">
           <div
             v-if="loading"
             key="loading"
-            class="flex min-h-[320px] items-center justify-center rounded-[2rem] border border-base-300/70 bg-base-100/80"
+            class="flex min-h-[320px] items-center justify-center rounded-xl border border-base-300/70 bg-base-100"
           >
             <div class="flex flex-col items-center gap-3 text-base-content/55">
               <span class="loading loading-dots loading-lg text-primary"></span>
@@ -212,54 +207,42 @@ function openCourse(courseId: number) {
             </div>
           </div>
 
-          <div v-else-if="filteredCourses.length" key="list" class="grid gap-5 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5">
+          <div v-else-if="filteredCourses.length" key="list" class="grid gap-3 md:grid-cols-3 xl:grid-cols-8">
             <article
               v-for="(course, idx) in filteredCourses"
               :key="course.id"
-              class="group relative flex cursor-pointer flex-col overflow-hidden rounded-[1.25rem] border border-base-300/80 bg-base-100 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-primary/35 hover:shadow-xl"
+              class="group relative flex cursor-pointer flex-col bg-base-100 transition-all duration-250 ease-out hover:-translate-y-0.5"
               @click="openCourse(course.id)"
             >
-              <figure class="relative aspect-video overflow-hidden bg-gradient-to-br" :class="getTheme(idx)">
+              <figure
+                class="relative aspect-[3/4] overflow-hidden rounded-lg transition-transform duration-300 ease-out group-hover:scale-[1.015]"
+                :class="course.coverUrl ? ['bg-gradient-to-br', getTheme(idx)] : ''"
+              >
                 <img
                   v-if="course.coverUrl"
                   :src="course.coverUrl"
                   :alt="course.title"
                   class="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
                 />
+                <CourseAutoCover
+                  v-if="!course.coverUrl"
+                  :title="course.title"
+                  :category-id="course.categoryId"
+                />
                 <div
                   v-if="course.coverUrl"
                   class="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-black/10"
                 ></div>
-                <div class="absolute right-3 top-3 badge border-0 bg-base-100/90 px-3 py-2 text-[11px] font-semibold text-base-content shadow-md">
-                  {{ getCourseChapters(course) }} 章节
-                </div>
-                <div class="absolute inset-x-4 bottom-3">
-                  <h2 class="line-clamp-2 text-[1.08rem] font-extrabold leading-tight text-white drop-shadow-sm">
-                    {{ course.title }}
-                  </h2>
-                </div>
               </figure>
-
-              <div class="flex flex-1 flex-col gap-3 px-4 py-4">
-                <p class="line-clamp-2 min-h-[2.9rem] text-sm leading-6 text-base-content/62">
-                  {{ course.description || '从基础到场景表达，适合章节化持续练习。' }}
-                </p>
-
-                <div class="mt-auto flex items-center justify-between border-t border-base-300/70 pt-3 text-sm text-base-content/60">
-                  <span class="inline-flex items-center gap-2 truncate">
-                    <Icon icon="solar:user-rounded-linear" class="text-base" />
-                    {{ getAuthorName(course, idx) }}
-                  </span>
-                  <span class="inline-flex items-center gap-2 font-medium">
-                    <Icon icon="solar:users-group-rounded-linear" class="text-base" />
-                    {{ formatCount(getLearnerCount(course, idx)) }}
-                  </span>
-                </div>
+              <div class="px-2.5 py-2">
+                <h2 class="line-clamp-2 text-[14px] font-black leading-[1.35] tracking-[-0.02em] text-base-content">
+                  {{ course.title }}
+                </h2>
               </div>
             </article>
           </div>
 
-          <div v-else key="empty" class="hero rounded-[2rem] border border-dashed border-base-300 bg-base-100/70 py-20">
+          <div v-else key="empty" class="hero rounded-xl border border-base-300/70 bg-base-100 py-20">
             <div class="hero-content text-center">
               <div class="max-w-md">
                 <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">

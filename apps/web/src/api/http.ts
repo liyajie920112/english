@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { captureWebHttpError } from '../lib/sentry';
 
 const AUTH_TOKEN_KEY = 'english_auth_token';
 
@@ -18,3 +19,11 @@ http.interceptors.request.use((config) => {
 
   return config;
 });
+
+http.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    captureWebHttpError(error);
+    return Promise.reject(error);
+  },
+);

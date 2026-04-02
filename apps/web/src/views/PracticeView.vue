@@ -1486,9 +1486,9 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="practice-screen">
-    <header class="flex h-[48px] items-center justify-between border-b border-base-300/70 px-3 md:h-[52px] md:px-5">
+    <header class="flex h-[48px] items-center justify-between border-b border-base-300/80 px-3 md:h-[52px] md:px-5">
       <div class="flex min-w-0 items-center gap-3">
-        <button class="btn btn-ghost btn-sm -ml-1 rounded-full md:-ml-1.5" type="button" @click="openExitPrompt">
+        <button class="btn btn-ghost btn-sm -ml-1 rounded-md shadow-none hover:bg-base-200/70 md:-ml-1.5" type="button" @click="openExitPrompt">
           <Icon icon="solar:alt-arrow-left-linear" class="text-lg" />
         </button>
         <div class="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -1498,27 +1498,27 @@ onBeforeUnmount(() => {
       </div>
       <div class="flex shrink-0 items-center gap-1.5 md:gap-2">
         <div class="tooltip tooltip-bottom" data-tip="设置">
-          <button type="button" class="btn btn-ghost btn-sm btn-circle" @click="openSettingsModal">
+          <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="openSettingsModal">
             <Icon icon="solar:settings-linear" class="text-lg" />
           </button>
         </div>
         <div class="tooltip tooltip-bottom" data-tip="练习内容">
-          <button type="button" class="btn btn-ghost btn-sm btn-circle" @click="openLearningContent">
+          <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="openLearningContent">
             <Icon icon="solar:list-check-linear" class="text-lg" />
           </button>
         </div>
         <div class="tooltip tooltip-bottom" data-tip="练习模式">
-          <button type="button" class="btn btn-ghost btn-sm btn-circle" @click="openPracticeModeModal">
+          <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="openPracticeModeModal">
             <Icon icon="solar:tuning-square-2-linear" class="text-lg" />
           </button>
         </div>
         <div class="tooltip tooltip-bottom" data-tip="暂停练习">
-          <button type="button" class="btn btn-ghost btn-sm btn-circle" @click="openPausePrompt">
+          <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="openPausePrompt">
             <Icon icon="solar:pause-circle-linear" class="text-lg" />
           </button>
         </div>
         <div class="tooltip tooltip-bottom" data-tip="重置进度">
-          <button type="button" class="btn btn-ghost btn-sm btn-circle text-error hover:bg-error/10" @click="openResetPrompt">
+          <button type="button" class="btn btn-ghost btn-sm btn-circle text-error shadow-none hover:bg-error/10" @click="openResetPrompt">
             <Icon icon="solar:restart-linear" class="text-lg" />
           </button>
         </div>
@@ -1546,7 +1546,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="space-y-4 px-5 py-5 md:px-6 md:py-6">
-          <div role="alert" class="alert border-0 rounded-2xl bg-primary/8 px-4 py-3 text-primary">
+          <div role="alert" class="alert rounded-md border border-primary/15 bg-primary/6 px-4 py-3 text-primary shadow-none">
             <span class="justify-center text-center text-sm font-semibold leading-6 md:text-base">
               每一次的进步都值得骄傲，休息后再继续前进吧！
             </span>
@@ -1555,7 +1555,7 @@ onBeforeUnmount(() => {
           <div class="grid gap-3">
             <button
               type="button"
-              class="btn btn-ghost h-14 justify-between rounded-[1rem] border border-base-300 bg-base-100 px-4 text-left text-base font-bold shadow-none hover:border-primary/30 hover:bg-base-200/55 md:h-16 md:px-5 md:text-lg"
+              class="btn btn-ghost h-14 justify-between rounded-lg border border-base-300/70 bg-base-100 px-4 text-left text-base font-bold shadow-none hover:border-primary/40 hover:bg-primary/5 md:h-16 md:px-5 md:text-lg"
               @click="leaveToHome"
             >
               <span class="inline-flex items-center gap-3">
@@ -1567,7 +1567,7 @@ onBeforeUnmount(() => {
 
           <button
               type="button"
-              class="btn btn-ghost h-14 justify-between rounded-[1rem] border border-base-300 bg-base-100 px-4 text-left text-base font-bold shadow-none hover:border-primary/30 hover:bg-base-200/55 md:h-16 md:px-5 md:text-lg"
+              class="btn btn-ghost h-14 justify-between rounded-lg border border-base-300/70 bg-base-100 px-4 text-left text-base font-bold shadow-none hover:border-primary/40 hover:bg-primary/5 md:h-16 md:px-5 md:text-lg"
               @click="leaveToChapterList"
             >
               <span class="inline-flex items-center gap-3">
@@ -1578,7 +1578,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <button type="button" class="btn btn-primary btn-md btn-block rounded-[0.95rem] md:btn-lg" @click="closeExitPrompt">
+          <button type="button" class="btn btn-primary btn-md btn-block rounded-lg md:btn-lg" @click="closeExitPrompt">
             <Icon icon="solar:play-line-duotone" class="text-xl md:text-2xl" />
             <span>继续游戏</span>
           </button>
@@ -1599,7 +1599,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="space-y-4 px-5 py-5 md:px-6 md:py-6">
-          <div role="alert" class="alert border-0 rounded-2xl bg-primary/8 px-4 py-3 text-primary">
+          <div role="alert" class="alert rounded-md border border-primary/15 bg-primary/6 px-4 py-3 text-primary shadow-none">
             <span class="justify-center text-center text-sm font-semibold leading-6 md:text-base">
               当前练习可以先暂停一下，稍后回来我们会接着这次进度继续。
             </span>
@@ -1608,7 +1608,7 @@ onBeforeUnmount(() => {
           <div class="grid gap-3">
             <button
               type="button"
-              class="btn btn-ghost h-14 justify-between rounded-[1rem] border border-base-300 bg-base-100 px-4 text-left text-base font-bold shadow-none hover:border-primary/30 hover:bg-base-200/55 md:h-16 md:px-5 md:text-lg"
+              class="btn btn-ghost h-14 justify-between rounded-lg border border-base-300/70 bg-base-100 px-4 text-left text-base font-bold shadow-none hover:border-primary/40 hover:bg-primary/5 md:h-16 md:px-5 md:text-lg"
               @click="leaveToHome"
             >
               <span class="inline-flex items-center gap-3">
@@ -1620,7 +1620,7 @@ onBeforeUnmount(() => {
 
             <button
               type="button"
-              class="btn btn-ghost h-14 justify-between rounded-[1rem] border border-base-300 bg-base-100 px-4 text-left text-base font-bold shadow-none hover:border-primary/30 hover:bg-base-200/55 md:h-16 md:px-5 md:text-lg"
+              class="btn btn-ghost h-14 justify-between rounded-lg border border-base-300/70 bg-base-100 px-4 text-left text-base font-bold shadow-none hover:border-primary/40 hover:bg-primary/5 md:h-16 md:px-5 md:text-lg"
               @click="leaveToChapterList"
             >
               <span class="inline-flex items-center gap-3">
@@ -1631,7 +1631,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <button type="button" class="btn btn-primary btn-md btn-block rounded-[0.95rem] md:btn-lg" @click="closePausePrompt">
+          <button type="button" class="btn btn-primary btn-md btn-block rounded-lg md:btn-lg" @click="closePausePrompt">
             <Icon icon="solar:play-line-duotone" class="text-xl md:text-2xl" />
             <span>继续练习</span>
           </button>
@@ -1738,7 +1738,7 @@ onBeforeUnmount(() => {
         <button
           v-if="practiceItemIndex > 0"
           type="button"
-          class="btn btn-ghost h-10 w-10 min-h-0 rounded-lg border border-base-300/70 bg-base-100 p-0 text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary hover:shadow-sm"
+          class="btn btn-ghost h-10 w-10 min-h-0 rounded-lg border border-base-300/70 bg-base-100 p-0 text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary"
           title="上一句 (Shift + ←)"
           @click="prevSentence"
         >
@@ -1747,7 +1747,7 @@ onBeforeUnmount(() => {
 
         <button
           type="button"
-          class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary hover:shadow-sm"
+          class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary"
           @click="replaySentence"
         >
           <span class="flex items-center gap-0.5">
@@ -1761,7 +1761,7 @@ onBeforeUnmount(() => {
           v-if="!isListeningMode"
           type="button"
           data-answer-preview-toggle="true"
-          class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary hover:shadow-sm"
+          class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary"
           @click="toggleAnswerPreview"
         >
           <span class="flex items-center gap-0.5">
@@ -1774,7 +1774,7 @@ onBeforeUnmount(() => {
         <button
           v-if="!isListeningMode"
           type="button"
-          class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary hover:shadow-sm"
+          class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary"
           @click="checkWord(activeWordIndex)"
         >
           <span class="badge badge-ghost badge-sm font-mono">Enter</span>
@@ -1784,7 +1784,7 @@ onBeforeUnmount(() => {
         <button
           v-if="practiceItemIndex < practiceItems.length - 1"
           type="button"
-          class="btn btn-ghost h-10 w-10 min-h-0 rounded-lg border border-base-300/70 bg-base-100 p-0 text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary hover:shadow-sm"
+          class="btn btn-ghost h-10 w-10 min-h-0 rounded-lg border border-base-300/70 bg-base-100 p-0 text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary"
           title="下一句 (Shift + →)"
           @click="nextSentence"
         >
@@ -1801,7 +1801,7 @@ onBeforeUnmount(() => {
           </div>
           <button
             type="button"
-            class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-base-content/72 transition hover:bg-primary/8 hover:text-primary"
+            class="inline-flex h-9 w-9 items-center justify-center rounded-md bg-transparent text-base-content/72 transition hover:bg-primary/8 hover:text-primary"
             @click="audioUnlocked ? closeLearningContent() : startPracticeAudio(startMode)"
           >
             <Icon icon="mdi:close" class="text-[1.35rem]" />
@@ -1812,11 +1812,11 @@ onBeforeUnmount(() => {
           <div
             v-for="(item, index) in visibleReadyPromptItems"
             :key="item.key"
-            class="rounded-xl px-3 py-2 text-sm leading-6 text-base-content/76"
+            class="rounded-md px-3 py-2 text-sm leading-6 text-base-content/76"
             :class="
               index === resumePracticeItemIndex && canResumeFromCheckpoint
-                ? 'bg-primary/10 font-semibold text-primary'
-                : 'bg-base-200/45'
+                ? 'bg-primary/8 font-semibold text-primary'
+                : 'bg-base-100'
             "
           >
             <span class="mr-2 text-xs font-semibold text-base-content/38">{{ index + 1 }}.</span>

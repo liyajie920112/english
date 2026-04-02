@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import UserSettingsModal from './UserSettingsModal.vue';
 import { useAuth } from '../composables/useAuth';
@@ -13,7 +13,7 @@ const props = withDefaults(
   }>(),
   {
     activeMenu: 'mine',
-    contentClass: 'flex-1 overflow-x-hidden p-3 md:p-4 xl:p-5',
+    contentClass: 'flex-1 overflow-x-hidden px-5 pt-4 pb-4',
   },
 );
 
@@ -27,6 +27,7 @@ const desktopMenuRef = ref<HTMLElement | null>(null);
 const desktopTriggerRef = ref<HTMLElement | null>(null);
 const mobileMenuRef = ref<HTMLElement | null>(null);
 const mobileTriggerRef = ref<HTMLElement | null>(null);
+const sidebarCollapsed = ref(false);
 
 const profileActions = [
   { label: '个人主页', icon: 'solar:user-circle-linear', route: '/home' },
@@ -54,6 +55,7 @@ const userHandle = computed(() => {
   if (!email) return '@guest';
   return `@${email.split('@')[0]}`;
 });
+const desktopSidebarWidthClass = computed(() => (sidebarCollapsed.value ? 'w-[76px]' : 'w-60'));
 
 function onLogoError(event: Event) {
   const img = event.target as HTMLImageElement | null;
@@ -81,6 +83,10 @@ const menuSections = computed(() => [
     ],
   },
 ]);
+const currentMenuTitle = computed(() => {
+  const allItems = menuSections.value.flatMap((section) => section.items);
+  return allItems.find((item) => item.key === props.activeMenu)?.label || '学习空间';
+});
 
 function onMenuClick(item: { route?: string; key?: string }) {
   if (item.key === 'settings') {
@@ -122,6 +128,10 @@ function toggleProfileMenu() {
   profileMenuOpen.value = !profileMenuOpen.value;
 }
 
+function toggleSidebarCollapsed() {
+  sidebarCollapsed.value = !sidebarCollapsed.value;
+}
+
 function closeProfileMenu() {
   profileMenuOpen.value = false;
 }
@@ -146,8 +156,16 @@ function onDocumentKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
+  if (typeof window !== 'undefined') {
+    sidebarCollapsed.value = window.localStorage.getItem('web-shell-sidebar-collapsed') === 'true';
+  }
   document.addEventListener('pointerdown', onDocumentPointerDown);
   document.addEventListener('keydown', onDocumentKeydown);
+});
+
+watch(sidebarCollapsed, (value) => {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem('web-shell-sidebar-collapsed', String(value));
 });
 
 onBeforeUnmount(() => {
@@ -157,11 +175,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="drawer lg:drawer-open min-h-screen bg-base-200/70">
+  <div class="drawer lg:drawer-open min-h-screen bg-base-100">
     <input id="shell-drawer" type="checkbox" class="drawer-toggle" />
 
     <div class="drawer-content flex min-h-screen flex-col">
-      <div class="navbar h-[60px] min-h-[60px] border-b border-base-300/70 bg-base-100/88 px-4 backdrop-blur lg:hidden">
+      <div class="navbar h-[56px] min-h-[56px] border-b border-base-300/80 bg-base-100 px-4 lg:hidden">
         <div class="navbar-start">
           <label for="shell-drawer" class="btn btn-ghost btn-sm btn-circle">
             <Icon icon="solar:hamburger-menu-linear" class="text-lg" />
@@ -170,7 +188,7 @@ onBeforeUnmount(() => {
         <div class="navbar-center">
           <div class="flex items-center gap-2">
             <div class="avatar">
-              <div class="w-9 rounded-xl bg-base-100 p-1 shadow-sm">
+              <div class="w-9 rounded-md bg-base-200/55 p-1">
                 <img :src="logoSrc" alt="小鸟英语 Logo" @error="onLogoError" />
               </div>
             </div>
@@ -180,7 +198,7 @@ onBeforeUnmount(() => {
         <div class="navbar-end">
           <div class="relative">
             <div ref="mobileTriggerRef" role="button" class="avatar cursor-pointer" tabindex="0" @click="toggleProfileMenu">
-              <div class="w-9 rounded-full ring ring-base-300 ring-offset-2 ring-offset-base-100">
+              <div class="w-9 rounded-full">
                 <img :src="userAvatar" alt="用户头像" />
               </div>
             </div>
@@ -188,24 +206,23 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <header class="hidden h-[60px] border-b border-base-300/70 bg-base-100/88 backdrop-blur lg:block">
-        <div class="navbar h-[60px] min-h-0 px-5 py-0 xl:px-6">
+      <header class="hidden h-[56px] bg-base-100 lg:block">
+        <div class="navbar h-[56px] min-h-0 px-4 py-0 xl:px-5">
           <div class="navbar-start">
-            <div class="breadcrumbs text-sm text-base-content/45">
-              <ul>
-                <li><a>小鸟英语</a></li>
-                <li><a>学习空间</a></li>
-              </ul>
+            <div class="flex items-center gap-2.5">
+              <button
+                type="button"
+                class="-ml-1 btn btn-ghost h-9 min-h-0 w-9 rounded-md p-0 shadow-none hover:bg-base-200/80"
+                :title="sidebarCollapsed ? '展开菜单' : '收起菜单'"
+                @click="toggleSidebarCollapsed"
+              >
+                <Icon :icon="sidebarCollapsed ? 'solar:hamburger-menu-linear' : 'solar:sidebar-minimalistic-outline'" class="text-lg" />
+              </button>
+              <span class="text-[15px] font-black tracking-[-0.02em] text-base-content/86">{{ currentMenuTitle }}</span>
             </div>
           </div>
           <div class="navbar-end gap-2.5">
-            <button type="button" class="btn btn-ghost h-10 min-h-0 rounded-2xl border border-base-300 bg-base-100 px-4 text-sm font-medium">
-              推广赚佣金
-            </button>
-            <button type="button" class="btn btn-ghost h-10 min-h-0 rounded-2xl border border-base-300 bg-base-100 px-4 text-sm font-medium">
-              建议反馈
-            </button>
-            <div class="flex h-10 items-center gap-3 rounded-2xl border border-base-300 bg-base-100 px-4 text-sm text-base-content/65">
+            <div class="flex h-9 items-center gap-3 rounded-full border border-base-300 bg-base-100 px-3.5 text-sm text-base-content/65">
               <span class="inline-flex items-center gap-1 font-semibold text-warning">
                 <Icon icon="solar:medal-star-linear" class="text-base" />
                 0
@@ -218,7 +235,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="relative">
               <div ref="desktopTriggerRef" role="button" class="avatar cursor-pointer" tabindex="0" @click="toggleProfileMenu">
-                <div class="w-11 rounded-full ring ring-primary/18 ring-offset-2 ring-offset-base-100">
+                <div class="w-10 rounded-full">
                   <img :src="userAvatar" alt="用户头像" />
                 </div>
               </div>
@@ -230,12 +247,12 @@ onBeforeUnmount(() => {
       <div
         v-show="profileMenuOpen"
         ref="mobileMenuRef"
-        class="fixed right-3 top-16 z-[160] w-[16rem] rounded-2xl border border-base-300 bg-base-100 shadow-2xl lg:hidden"
+        class="fixed right-3 top-16 z-[160] w-[16rem] rounded-lg border border-base-300/80 bg-base-100 shadow-none lg:hidden"
       >
         <div class="border-b border-base-300/70 px-3.5 py-3.5">
           <div class="flex items-center gap-3">
             <div class="avatar">
-              <div class="w-10 rounded-full ring ring-primary/15 ring-offset-2 ring-offset-base-100">
+              <div class="w-10 rounded-full">
                 <img :src="userAvatar" alt="用户头像" />
               </div>
             </div>
@@ -266,12 +283,12 @@ onBeforeUnmount(() => {
             <div>
               <h4 class="text-sm font-bold text-base-content">主题</h4>
             </div>
-            <div class="join rounded-lg border border-base-300 bg-base-200/70 p-1">
+            <div class="join rounded-full border border-base-300 bg-base-100 p-1">
               <button
                 v-for="item in themeItems"
                 :key="item.value"
                 type="button"
-                class="btn join-item btn-ghost btn-xs rounded-md border-0 px-2"
+              class="btn join-item btn-ghost btn-xs rounded-full border-0 px-2"
                 :class="themeMode === item.value ? 'bg-base-100 text-primary shadow-sm' : 'text-base-content/55'"
                 :title="item.label"
                 @click="setThemeMode(item.value)"
@@ -297,12 +314,12 @@ onBeforeUnmount(() => {
       <div
         v-show="profileMenuOpen"
         ref="desktopMenuRef"
-        class="fixed right-8 top-[5.25rem] z-[160] hidden w-[16rem] rounded-2xl border border-base-300 bg-base-100 shadow-2xl lg:block"
+        class="fixed right-8 top-[5rem] z-[160] hidden w-[16rem] rounded-lg border border-base-300/80 bg-base-100 shadow-none lg:block"
       >
         <div class="border-b border-base-300/70 px-3.5 py-3.5">
           <div class="flex items-center gap-3">
             <div class="avatar">
-              <div class="w-10 rounded-full ring ring-primary/15 ring-offset-2 ring-offset-base-100">
+              <div class="w-10 rounded-full">
                 <img :src="userAvatar" alt="用户头像" />
               </div>
             </div>
@@ -333,12 +350,12 @@ onBeforeUnmount(() => {
             <div>
               <h4 class="text-sm font-bold text-base-content">主题</h4>
             </div>
-            <div class="join rounded-lg border border-base-300 bg-base-200/70 p-1">
+            <div class="join rounded-full border border-base-300 bg-base-100 p-1">
               <button
                 v-for="item in themeItems"
                 :key="item.value"
                 type="button"
-                class="btn join-item btn-ghost btn-xs rounded-md border-0 px-2"
+              class="btn join-item btn-ghost btn-xs rounded-full border-0 px-2"
                 :class="themeMode === item.value ? 'bg-base-100 text-primary shadow-sm' : 'text-base-content/55'"
                 :title="item.label"
                 @click="setThemeMode(item.value)"
@@ -371,15 +388,18 @@ onBeforeUnmount(() => {
 
     <div class="drawer-side z-40">
       <label for="shell-drawer" aria-label="close sidebar" class="drawer-overlay"></label>
-      <aside class="flex h-screen w-60 flex-col overflow-hidden border-r border-base-300/70 bg-base-100">
+      <aside
+        class="flex h-screen flex-col overflow-hidden bg-base-200/60 transition-[width] duration-200 ease-out"
+        :class="desktopSidebarWidthClass"
+      >
         <div class="shrink-0 px-4 pb-2.5 pt-4">
-          <div class="flex items-center gap-3">
+          <div class="flex items-center" :class="sidebarCollapsed ? 'justify-center' : 'gap-3'">
             <div class="avatar">
-              <div class="w-11 rounded-2xl bg-base-100 p-1 shadow-sm ring ring-base-300/70">
+              <div class="w-11 rounded-md bg-base-200/55 p-1">
                 <img :src="logoSrc" alt="小鸟英语 Logo" @error="onLogoError" />
               </div>
             </div>
-            <div>
+            <div v-if="!sidebarCollapsed">
               <p class="text-[11px] uppercase tracking-[0.35em] text-base-content/35">Bird Club</p>
               <h1 class="text-xl font-black tracking-tight">小鸟英语</h1>
             </div>
@@ -389,23 +409,25 @@ onBeforeUnmount(() => {
         <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           <template v-for="section in menuSections" :key="section.title || section.items[0]?.key">
             <div class="menu menu-md w-full gap-1 rounded-box bg-transparent p-0">
-              <div v-if="section.title" class="menu-title px-3 pb-1 pt-2.5 text-[11px] font-semibold text-base-content/38">
+              <div v-if="section.title && !sidebarCollapsed" class="menu-title px-3 pb-1 pt-2.5 text-[11px] font-semibold text-base-content/38">
                 {{ section.title }}
               </div>
               <ul class="menu w-full gap-1 rounded-box bg-transparent p-0">
                 <li v-for="item in section.items" :key="item.key">
                   <button
                     type="button"
-                    class="flex !w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold shadow-none transition"
+                    class="flex !w-full items-center rounded-xl border px-3 py-2.5 text-sm font-semibold shadow-none transition"
                     :class="activeMenu === item.key
-                      ? 'menu-active bg-base-200 text-base-content shadow-none'
-                      : 'text-base-content/68 hover:bg-base-200/70'"
+                      ? 'menu-active border-primary/30 bg-primary/10 text-primary shadow-none'
+                      : 'border-transparent text-base-content/68 hover:border-base-300 hover:bg-base-100'"
+                    :title="sidebarCollapsed ? item.label : undefined"
+                    :aria-label="item.label"
                     @click="onMenuClick(item)"
                   >
-                    <Icon :icon="item.icon" class="text-lg" />
-                    <span class="flex-1 text-left">{{ item.label }}</span>
+                    <Icon :icon="item.icon" class="shrink-0 text-lg" :class="sidebarCollapsed ? 'mx-auto' : ''" />
+                    <span v-if="!sidebarCollapsed" class="flex-1 text-left">{{ item.label }}</span>
                     <span
-                      v-if="item.badge"
+                      v-if="item.badge && !sidebarCollapsed"
                       class="badge border-none px-2 text-[11px]"
                       :class="item.badge === 'NEW' ? 'badge-error text-white' : 'badge-primary text-primary-content'"
                     >

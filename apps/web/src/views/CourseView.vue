@@ -218,9 +218,9 @@ function formatRecentPracticeTime(value: string | null) {
 <template>
   <WebShell
     :active-menu="activeMenu"
-    content-class="flex-1 overflow-x-hidden px-3 pb-3 pt-0 md:px-4 md:pb-4 md:pt-0 xl:px-5 xl:pb-5 xl:pt-0"
+    content-class="flex-1 overflow-x-hidden px-5 pt-4 pb-4"
   >
-    <div class="-mx-3 md:-mx-4 xl:-mx-5 flex min-h-full flex-col">
+    <div class="-mx-5 flex min-h-full flex-col">
       <PracticeModeModal
         :open="startPromptVisible && !!pendingChapter"
         :chapter-title="pendingChapter?.title || ''"
@@ -230,37 +230,47 @@ function formatRecentPracticeTime(value: string | null) {
         @submit="handlePracticeModeSubmit"
       />
 
-      <header class="sticky top-0 z-20 h-10 border-b border-base-300/70 bg-base-100/94 backdrop-blur">
-        <div class="flex h-full items-center gap-3 px-2 md:px-3">
-          <div class="flex min-w-0 items-center gap-2 md:gap-2.5">
-            <button
-              type="button"
-              class="inline-flex h-8 min-h-0 items-center gap-1.5 rounded-full px-2.5 text-sm font-medium text-base-content/72 transition hover:bg-base-200/80 hover:text-base-content focus:outline-none"
-              @click="backToSource"
-            >
-              <Icon icon="solar:alt-arrow-left-linear" class="text-base" />
-              <span>返回</span>
-            </button>
-            <div class="flex min-w-0 items-center gap-2">
-              <p class="truncate text-sm font-black tracking-tight md:text-[15px]">{{ course?.title || '课程详情' }}</p>
-              <span class="badge badge-outline rounded-full border-base-300/80 px-2 text-[10px] font-medium text-base-content/50">
-                {{ chapterCount }} 个章节
-              </span>
+      <header class="sticky top-0 z-20 border-b border-base-300/80 bg-base-100">
+        <div class="flex min-h-[68px] w-full items-center justify-between gap-4 px-5 py-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-3">
+              <div class="flex h-11 w-11 items-center justify-center rounded-md bg-base-200/55 text-base-content">
+                <Icon icon="solar:folder-with-files-linear" class="text-2xl" />
+              </div>
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-3">
+                  <h1 class="truncate text-2xl font-black tracking-[-0.04em] text-base-content">
+                    {{ course?.title || '课程详情' }}
+                  </h1>
+                  <div class="hidden items-center gap-2 text-sm text-base-content/48 sm:flex">
+                    <span>章节</span>
+                    <span class="text-lg font-black text-base-content">{{ chapterCount }}</span>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm h-10 min-h-0 rounded-md px-3 text-sm font-medium normal-case text-base-content/72 shadow-none hover:bg-base-200/80 hover:text-base-content"
+            @click="backToSource"
+          >
+            <Icon icon="solar:alt-arrow-left-linear" class="text-base" />
+            <span>返回</span>
+          </button>
         </div>
       </header>
 
-      <div class="mx-auto flex w-full max-w-[1280px] flex-1 flex-col gap-3 p-4">
-        <section class="overflow-hidden rounded-[12px] border border-base-300/70 bg-base-100 shadow-sm">
+      <div class="flex w-full flex-1 flex-col gap-3 px-5 py-4">
+        <section class="overflow-hidden rounded-lg border border-base-300/55 bg-base-100">
           <div class="grid gap-0 bg-base-100 xl:grid-cols-[220px_minmax(0,1fr)]">
-            <div class="border-b border-base-300/60 bg-base-100 p-3.5 xl:border-b-0">
+            <div class="border-b border-base-300/80 bg-base-100 p-3.5 xl:border-b-0 xl:border-r">
               <div
-                class="relative flex h-full min-h-[136px] items-start overflow-hidden rounded-[12px] border border-white/40 p-4"
+                class="relative flex h-full min-h-[136px] items-start overflow-hidden rounded-lg p-4"
                 :class="
                   course?.coverUrl
                     ? 'bg-base-200'
-                    : 'bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.62),transparent_22%),radial-gradient(circle_at_bottom_left,rgba(247,134,49,0.22),transparent_34%),linear-gradient(145deg,rgba(255,224,207,0.95),rgba(255,248,240,0.94)_45%,rgba(146,228,215,0.92))]'
+                    : 'bg-[linear-gradient(180deg,#fffaf3,#fffdf8)]'
                 "
               >
                 <img
@@ -292,7 +302,7 @@ function formatRecentPracticeTime(value: string | null) {
                 <button
                   v-if="recentPracticeChapter"
                   type="button"
-                  class="btn btn-ghost btn-sm h-8 min-h-0 shrink-0 rounded-full px-3 text-sm font-medium normal-case text-primary hover:bg-primary/10"
+                  class="btn btn-ghost btn-sm h-8 min-h-0 shrink-0 rounded-md px-3 text-sm font-medium normal-case text-primary shadow-none hover:bg-primary/8"
                   @click="continueLearning"
                 >
                   <Icon icon="solar:play-circle-linear" class="text-base" />
@@ -329,7 +339,7 @@ function formatRecentPracticeTime(value: string | null) {
           </div>
         </section>
 
-        <section class="pb-4 pt-0">
+        <section class="border-t border-base-300/80 pb-4 pt-4">
           <div class="mb-4 flex items-center justify-between">
             <h2 class="text-base font-black tracking-tight text-base-content">课程大纲</h2>
           </div>
@@ -338,7 +348,7 @@ function formatRecentPracticeTime(value: string | null) {
             <article
               v-for="(chapter, idx) in orderedChapters"
               :key="chapter.id"
-              class="cursor-pointer overflow-hidden rounded-[12px] border border-base-300/70 bg-base-100 shadow-sm transition duration-200 hover:border-primary/40 hover:bg-primary/5 hover:shadow-sm"
+              class="cursor-pointer overflow-hidden border border-base-300/80 bg-base-100 transition duration-200 hover:border-primary/40 hover:bg-primary/5"
               @click="startPractice(chapter.id)"
             >
               <div class="flex items-start justify-between gap-3 px-4 pb-2 pt-4">
@@ -347,7 +357,7 @@ function formatRecentPracticeTime(value: string | null) {
                     {{ chapter.title }}
                   </h3>
                 </div>
-                <div class="badge badge-primary rounded-full border-0 text-xs text-primary-content shadow-none">#{{ idx + 1 }}</div>
+                <div class="badge badge-primary rounded-md border-0 text-xs text-primary-content shadow-none">#{{ idx + 1 }}</div>
               </div>
               <div class="px-4 pb-4 pt-1">
                 <p class="line-clamp-2 min-h-[2.75rem] text-sm leading-5 text-base-content/58">

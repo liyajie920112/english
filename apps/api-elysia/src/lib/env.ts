@@ -28,6 +28,9 @@ export const env = {
   edgeTtsPythonBin: process.env.EDGE_TTS_PYTHON_BIN?.trim() || 'python3',
   edgeTtsDefaultUsVoice: process.env.EDGE_TTS_DEFAULT_US_VOICE?.trim() || 'en-US-JennyNeural',
   edgeTtsDefaultUkVoice: process.env.EDGE_TTS_DEFAULT_UK_VOICE?.trim() || 'en-GB-SoniaNeural',
+  sentryDsn: process.env.SENTRY_DSN?.trim() || '',
+  sentryEnvironment: process.env.SENTRY_ENVIRONMENT?.trim() || '',
+  appRelease: process.env.APP_RELEASE?.trim() || '',
   adminEmails:
     process.env.ADMIN_EMAILS?.split(',')
       .map((item) => item.trim().toLowerCase())

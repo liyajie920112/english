@@ -5,6 +5,7 @@ import './lib/env';
 import { env } from './lib/env';
 import { mapError } from './lib/http';
 import { prisma } from './lib/prisma';
+import { captureApiException, initApiSentry } from './lib/sentry';
 import { aiModule } from './modules/ai/ai.module';
 import { adminAuthModule } from './modules/admin-auth/admin-auth.module';
 import { authModule } from './modules/auth/auth.module';
@@ -35,11 +36,19 @@ const app = new Elysia({ adapter: node() })
   .use(ttsModule())
   .use(storageModule())
   .use(aiModule())
-  .onError(({ error, set }) => {
+  .onError((context) => {
+    const { error, set } = context;
     const mapped = mapError(error);
+    captureApiException(error, {
+      status: mapped.status,
+      path: (context as { path?: string }).path,
+      method: (context as { request?: Request }).request?.method,
+    });
     set.status = mapped.status;
     return mapped.body;
   });
+
+initApiSentry();
 
 await prisma.$connect();
 

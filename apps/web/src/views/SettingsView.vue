@@ -299,7 +299,7 @@ async function submitAnswerSettings() {
                     <h4 class="text-base font-bold text-base-content">字体</h4>
                     <p class="mt-1 text-sm leading-6 text-base-content/58">默认使用系统字体，你也可以切换到 AnonymousPro。</p>
                   </div>
-                  <span class="badge badge-outline rounded-full px-3 py-3 text-sm font-semibold">
+                <span class="badge badge-outline rounded-full px-3 py-3 text-sm font-semibold">
                     {{ fontFamily === 'anonymouspro' ? 'AnonymousPro' : '系统字体' }}
                   </span>
                 </div>

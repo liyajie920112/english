@@ -130,7 +130,7 @@ const filteredCourses = computed(() => {
 });
 
 function openCourse(courseId: number) {
-  router.push({ name: 'course', params: { courseId }, query: { source: 'plaza' } });
+  router.push({ name: 'course-plaza', params: { courseId } });
 }
 </script>
 

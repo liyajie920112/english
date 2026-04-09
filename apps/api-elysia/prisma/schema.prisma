@@ -10,7 +10,8 @@ datasource db {
 model User {
   id                  Int                 @id @default(autoincrement())
   name                String
-  email               String              @unique
+  phoneHash           String?             @unique
+  phoneEncrypted      String?
   avatarUrl           String?
   passwordHash        String              @default("")
   ignoreCase          Boolean             @default(true)

@@ -97,7 +97,7 @@ async function logout() {
           </el-breadcrumb-item>
         </el-breadcrumb>
         <div class="topbar-actions">
-          <span class="topbar-user">{{ currentUser?.name || currentUser?.email || '管理员' }}</span>
+          <span class="topbar-user">{{ currentUser?.name || currentUser?.phone || '管理员' }}</span>
           <el-button text @click="logout">
             <el-icon><SwitchButton /></el-icon>
             退出

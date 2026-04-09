@@ -1,4 +1,14 @@
-import type { LoginInput, RegisterInput, UpdateProfileInput } from '@english/schemas';
+import type {
+  LoginInput,
+  PhoneCodeLoginInput,
+  PhonePasswordLoginInput,
+  ResetPasswordByCodeInput,
+  PhoneSendCodeInput,
+  PhoneRegisterInput,
+  RegisterInput,
+  UpdateProfileInput,
+  VerifyResetCodeInput,
+} from '@english/schemas';
 import { http } from './http';
 import type { AuthPayload, UserProfile } from './types';
 
@@ -9,6 +19,42 @@ export async function login(data: LoginInput) {
 
 export async function register(data: RegisterInput) {
   const response = await http.post<AuthPayload>('/auth/register', data);
+  return response.data;
+}
+
+export async function loginByPhonePassword(data: PhonePasswordLoginInput) {
+  const response = await http.post<AuthPayload>('/auth/login/password', data);
+  return response.data;
+}
+
+export async function loginByPhoneCode(data: PhoneCodeLoginInput) {
+  const response = await http.post<AuthPayload>('/auth/login/code', data);
+  return response.data;
+}
+
+export async function sendPhoneCode(data: PhoneSendCodeInput) {
+  const response = await http.post<{ success: boolean; retryAfterSeconds: number; expireAfterSeconds: number }>(
+    '/auth/sms-code',
+    data,
+  );
+  return response.data;
+}
+
+export async function registerByPhone(data: PhoneRegisterInput) {
+  const response = await http.post<AuthPayload>('/auth/register/phone', data);
+  return response.data;
+}
+
+export async function verifyResetCode(data: VerifyResetCodeInput) {
+  const response = await http.post<{ success: boolean; resetToken: string; expireAfterSeconds: number }>(
+    '/auth/password-reset/verify-code',
+    data,
+  );
+  return response.data;
+}
+
+export async function resetPasswordByCode(data: ResetPasswordByCodeInput) {
+  const response = await http.post<{ success: boolean }>('/auth/password-reset', data);
   return response.data;
 }
 

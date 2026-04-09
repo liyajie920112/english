@@ -48,6 +48,27 @@ export const aiApi = {
           usPhonetic?: string;
           ukPhonetic?: string;
           pos?: string;
+          posName?: string;
+          tag?: string;
+          tagName?: string;
+          entType?:
+            | 'PERSON'
+            | 'ORG'
+            | 'GPE'
+            | 'LOC'
+            | 'PRODUCT'
+            | 'EVENT'
+            | 'WORK_OF_ART'
+            | 'LAW'
+            | 'LANGUAGE'
+            | 'DATE'
+            | 'TIME'
+            | 'PERCENT'
+            | 'MONEY'
+            | 'QUANTITY'
+            | 'ORDINAL'
+            | 'CARDINAL';
+          entTypeName?: string;
           meaning?: string;
         }>;
         learningUnits: Array<{
@@ -61,7 +82,31 @@ export const aiApi = {
           source?: string;
           role?: string;
         }>;
+        notice?: string;
       }>('/ai/word-meta', { englishText })
+    ).data,
+  generateCourseCover: async (payload: {
+    title: string;
+    categoryName?: string;
+    description?: string;
+    prompt?: string;
+    size?: string;
+    quality?: 'standard' | 'hd';
+    watermarkEnabled?: boolean;
+    persistToStorage?: boolean;
+  }) =>
+    (
+      await http.post<{
+        model: string;
+        imageUrl: string;
+        prompt: string;
+        persisted: boolean;
+        coverKey?: string;
+        coverUrl?: string;
+        contentType?: string;
+        size?: number;
+        notice?: string;
+      }>('/ai/course-cover', payload)
     ).data,
 };
 

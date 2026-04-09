@@ -4,7 +4,11 @@ export { z } from 'zod';
 const FIELD_LABELS: Record<string, string> = {
   id: 'ID',
   name: '名称',
-  email: '邮箱',
+  phone: '手机号',
+  account: '手机号/邮箱',
+  code: '验证码',
+  resetToken: '重置令牌',
+  confirmPassword: '确认密码',
   password: '密码',
   avatarUrl: '头像链接',
   coverKey: '封面对象键',
@@ -25,8 +29,12 @@ const FIELD_LABELS: Record<string, string> = {
   usPhonetic: '美式音标',
   ukPhonetic: '英式音标',
   pos: '词性',
+  posName: '词性名称',
+  tag: '词法标签',
+  tagName: '词法标签名称',
+  entType: '实体类型',
+  entTypeName: '实体类型名称',
   meaning: '词义',
-  posTag: '词性枚举',
   analysis: '学习解析',
   learningUnits: '学习单元',
   teachingNotes: '教研备注',
@@ -132,6 +140,29 @@ const passwordSchema = z
   .min(6, { message: '密码长度不能少于6个字符' })
   .max(100, { message: '密码长度不能超过100个字符' });
 
+const phoneSchema = z
+  .string({ error: '手机号不能为空' })
+  .trim()
+  .regex(/^1\d{10}$/, { message: '手机号格式不正确' });
+
+const emailSchema = z
+  .string({ error: '邮箱不能为空' })
+  .trim()
+  .email({ message: '邮箱格式不正确' });
+
+const accountSchema = z
+  .string({ error: '手机号/邮箱不能为空' })
+  .trim()
+  .min(1, { message: '手机号/邮箱不能为空' })
+  .refine((value) => /^1\d{10}$/.test(value) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value), {
+    message: '请输入正确的手机号或邮箱',
+  });
+
+const codeSchema = z
+  .string({ error: '验证码不能为空' })
+  .trim()
+  .regex(/^\d{4,8}$/, { message: '验证码格式不正确' });
+
 const optionalAudioUrl = z.preprocess(
   (v) => {
     if (typeof v !== 'string') return v;
@@ -207,23 +238,97 @@ export const learningUnitStageSchema = z.enum(['word', 'phrase', 'sentence'], {
   error: '学习单元阶段取值不合法',
 });
 
-export const wordPosTagSchema = z.enum(
-  [
-    'noun',
-    'verb',
-    'adjective',
-    'adverb',
-    'pronoun',
-    'preposition',
-    'article',
-    'modal',
-    'conjunction',
-    'interjection',
-    'phrase',
-    'person_name',
-  ],
+export const SPACY_POS_NAME_MAP = {
+  ADJ: '形容词',
+  ADP: '介词',
+  ADV: '副词',
+  AUX: '助动词',
+  CCONJ: '并列连词',
+  DET: '限定词',
+  INTJ: '感叹词',
+  NOUN: '普通名词',
+  NUM: '数词',
+  PART: '小品词',
+  PRON: '代词',
+  PROPN: '专有名词',
+  PUNCT: '标点符号',
+  SCONJ: '从属连词',
+  SYM: '符号',
+  VERB: '动词',
+  X: '未知词',
+  SPACE: '空格',
+} as const;
+
+export const SPACY_TAG_NAME_MAP = {
+  CC: '并列连词',
+  CD: '基数词',
+  DT: '限定词',
+  EX: '存在句 there',
+  FW: '外来词',
+  IN: '介词或从属连词',
+  JJ: '形容词',
+  JJR: '形容词比较级',
+  JJS: '形容词最高级',
+  LS: '列表标记',
+  MD: '情态动词',
+  NN: '单数名词',
+  NNS: '复数名词',
+  NNP: '单数专有名词',
+  NNPS: '复数专有名词',
+  PDT: '前位限定词',
+  POS: '所有格',
+  PRP: '人称代词',
+  'PRP$': '物主代词',
+  RB: '副词',
+  RBR: '副词比较级',
+  RBS: '副词最高级',
+  RP: '小品词',
+  SYM: '符号',
+  TO: '不定式 to',
+  UH: '感叹词',
+  VB: '动词原形',
+  VBD: '动词过去式',
+  VBG: '现在分词',
+  VBN: '过去分词',
+  VBP: '现在时（非三单）',
+  VBZ: '现在时（三单）',
+  WDT: '疑问限定词',
+  WP: '疑问代词',
+  'WP$': '疑问物主代词',
+  WRB: '疑问副词',
+} as const;
+
+export const SPACY_ENT_TYPE_NAME_MAP = {
+  PERSON: '人物姓名',
+  ORG: '组织机构',
+  GPE: '国家城市地区',
+  LOC: '自然地理位置',
+  PRODUCT: '产品',
+  EVENT: '事件',
+  WORK_OF_ART: '艺术作品',
+  LAW: '法律',
+  LANGUAGE: '语言',
+  DATE: '日期',
+  TIME: '时间',
+  PERCENT: '百分比',
+  MONEY: '金额',
+  QUANTITY: '数量',
+  ORDINAL: '序数',
+  CARDINAL: '基数',
+} as const;
+
+export const spacyPosCodeSchema = z.enum(Object.keys(SPACY_POS_NAME_MAP) as [keyof typeof SPACY_POS_NAME_MAP, ...(keyof typeof SPACY_POS_NAME_MAP)[]], {
+  error: 'POS取值不合法',
+});
+
+export const spacyTagCodeSchema = z.enum(Object.keys(SPACY_TAG_NAME_MAP) as [keyof typeof SPACY_TAG_NAME_MAP, ...(keyof typeof SPACY_TAG_NAME_MAP)[]], {
+  error: 'TAG取值不合法',
+});
+
+export const spacyEntTypeCodeSchema = z.enum(
+  Object.keys(SPACY_ENT_TYPE_NAME_MAP) as [keyof typeof SPACY_ENT_TYPE_NAME_MAP, ...(keyof typeof SPACY_ENT_TYPE_NAME_MAP)[]],
   {
-    error: '词性枚举取值不合法',
+    error: '实体类型取值不合法',
   },
 );
 
@@ -314,31 +419,76 @@ export const ttsQuerySchema = z
 
 export const createUserSchema = z.object({
   name: requiredString('用户名', 80),
-  email: z
-    .string({ error: '邮箱不能为空' })
-    .email({ message: '邮箱格式不正确' })
-    .max(255, { message: '邮箱长度不能超过255个字符' }),
+  phone: phoneSchema,
 });
 
 export const updateUserSchema = createUserSchema.partial();
 
 export const registerSchema = z.object({
   name: requiredString('用户名', 80),
-  email: z
-    .string({ error: '邮箱不能为空' })
-    .email({ message: '邮箱格式不正确' })
-    .max(255, { message: '邮箱长度不能超过255个字符' }),
+  phone: phoneSchema,
   password: passwordSchema,
   avatarUrl: optionalAvatarUrl,
 });
 
 export const loginSchema = z.object({
-  email: z
-    .string({ error: '邮箱不能为空' })
-    .email({ message: '邮箱格式不正确' })
-    .max(255, { message: '邮箱长度不能超过255个字符' }),
+  phone: phoneSchema,
   password: passwordSchema,
 });
+
+export const phonePasswordLoginSchema = z.object({
+  account: accountSchema,
+  password: passwordSchema,
+});
+
+export const phoneCodeLoginSchema = z.object({
+  account: accountSchema,
+  code: codeSchema,
+});
+
+export const phoneSendCodeSchema = z.object({
+  account: accountSchema,
+  scene: z.enum(['login', 'register', 'reset-password']).optional(),
+});
+
+export const phoneRegisterSchema = z
+  .object({
+    account: accountSchema,
+    code: codeSchema,
+    password: passwordSchema,
+    confirmPassword: passwordSchema,
+  })
+  .superRefine((value, ctx) => {
+    if (value.password !== value.confirmPassword) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['confirmPassword'],
+        message: '两次输入的密码不一致',
+      });
+    }
+  });
+
+export const verifyResetCodeSchema = z.object({
+  account: accountSchema,
+  code: codeSchema,
+});
+
+export const resetPasswordByCodeSchema = z
+  .object({
+    account: accountSchema,
+    resetToken: requiredString('重置令牌', 200),
+    password: passwordSchema,
+    confirmPassword: passwordSchema,
+  })
+  .superRefine((value, ctx) => {
+    if (value.password !== value.confirmPassword) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['confirmPassword'],
+        message: '两次输入的密码不一致',
+      });
+    }
+  });
 
 export const updateProfileSchema = z
   .object({
@@ -406,8 +556,12 @@ export const createSentenceSchema = z.object({
         word: requiredString('单词', 80),
         usPhonetic: optionalTrimmedString('美式音标', 120),
         ukPhonetic: optionalTrimmedString('英式音标', 120),
-        pos: optionalTrimmedString('词性', 50),
-        posTag: wordPosTagSchema.optional(),
+        pos: spacyPosCodeSchema.optional(),
+        posName: optionalTrimmedString('词性名称', 50),
+        tag: spacyTagCodeSchema.optional(),
+        tagName: optionalTrimmedString('词法标签名称', 80),
+        entType: spacyEntTypeCodeSchema.optional(),
+        entTypeName: optionalTrimmedString('实体类型名称', 80),
         meaning: optionalTrimmedString('词义', 200),
       }),
     )
@@ -476,6 +630,12 @@ export type CreateUserInput = z.infer<typeof createUserSchema>;
 export type UpdateUserInput = z.infer<typeof updateUserSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type PhonePasswordLoginInput = z.infer<typeof phonePasswordLoginSchema>;
+export type PhoneCodeLoginInput = z.infer<typeof phoneCodeLoginSchema>;
+export type PhoneSendCodeInput = z.infer<typeof phoneSendCodeSchema>;
+export type PhoneRegisterInput = z.infer<typeof phoneRegisterSchema>;
+export type VerifyResetCodeInput = z.infer<typeof verifyResetCodeSchema>;
+export type ResetPasswordByCodeInput = z.infer<typeof resetPasswordByCodeSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type PracticeMode = z.infer<typeof practiceModeSchema>;
 export type LearningUnitStage = z.infer<typeof learningUnitStageSchema>;

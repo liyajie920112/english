@@ -3,6 +3,7 @@ import { useAuth } from '../composables/useAuth';
 import HomeView from '../views/HomeView.vue';
 import MineView from '../views/MineView.vue';
 import CourseView from '../views/CourseView.vue';
+import PlazaCourseView from '../views/PlazaCourseView.vue';
 import PracticeView from '../views/PracticeView.vue';
 import SettingsView from '../views/SettingsView.vue';
 import PlazaView from '../views/PlazaView.vue';
@@ -16,7 +17,15 @@ const router = createRouter({
     { path: '/', redirect: '/home' },
     { path: '/home', name: 'HomeView', component: HomeView },
     { path: '/mine', name: 'mine', component: MineView },
-    { path: '/course/:courseId', name: 'course', component: CourseView },
+    {
+      path: '/course/:courseId',
+      redirect: (to) => ({
+        name: to.query.source === 'plaza' ? 'course-plaza' : 'course-mine',
+        params: to.params,
+      }),
+    },
+    { path: '/mine/course/:courseId', name: 'course-mine', component: CourseView },
+    { path: '/plaza/course/:courseId', name: 'course-plaza', component: PlazaCourseView },
     { path: '/practice/:chapterId', name: 'practice', component: PracticeView },
     { path: '/settings', name: 'settings', component: SettingsView },
     { path: '/review-book', name: 'review-book', component: ReviewBookView },

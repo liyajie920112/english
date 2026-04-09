@@ -1,12 +1,74 @@
-import { type LoginInput, type RegisterInput, type UpdateProfileInput } from '@english/schemas';
+import {
+  type LoginInput,
+  type RegisterInput,
+  type ResetPasswordByCodeInput,
+  type UpdateProfileInput,
+  type VerifyResetCodeInput,
+} from '@english/schemas';
+import type { Transporter } from 'nodemailer';
+import nodemailer from 'nodemailer';
+import { env } from '../../lib/env';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
-import { createSessionToken, extractBearerToken, hashPassword, verifyPassword } from '../../lib/auth';
+import {
+  createSessionToken,
+  decryptPhone,
+  encryptPhone,
+  extractBearerToken,
+  hashPassword,
+  hashPhone,
+  verifyPassword,
+} from '../../lib/auth';
+
+const AUTH_CODE_EXPIRE_MS = 5 * 60 * 1000;
+const AUTH_CODE_COOLDOWN_MS = 60 * 1000;
+const RESET_TOKEN_EXPIRE_MS = 10 * 60 * 1000;
+
+const authCodeStore = new Map<
+  string,
+  {
+    code: string;
+    expiresAt: number;
+    lastSentAt: number;
+  }
+>();
+
+const passwordResetTokenStore = new Map<
+  string,
+  {
+    token: string;
+    expiresAt: number;
+  }
+>();
+
+const USER_PUBLIC_SELECT = {
+  id: true,
+  name: true,
+  phoneHash: true,
+  phoneEncrypted: true,
+  avatarUrl: true,
+  ignoreCase: true,
+  ignorePersonNames: true,
+  autoShowAnswerAfter: true,
+  autoAddReviewAfter: true,
+  ttsVoice: true,
+  ttsRate: true,
+  ttsVolume: true,
+} as const;
+
+function isPhoneAccount(value: string) {
+  return /^1\d{10}$/.test(value);
+}
+
+function isEmailAccount(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
 
 function publicUser(user: {
   id: number;
   name: string;
-  email: string;
+  phoneHash?: string | null;
+  phoneEncrypted?: string | null;
   avatarUrl: string | null;
   ignoreCase: boolean;
   ignorePersonNames: boolean;
@@ -18,37 +80,245 @@ function publicUser(user: {
   deletedAt?: Date | null;
   passwordHash?: string;
 }) {
-  const { passwordHash: _passwordHash, deletedAt: _deletedAt, ...safeUser } = user;
-  return safeUser;
+  const {
+    passwordHash: _passwordHash,
+    deletedAt: _deletedAt,
+    phoneHash: _phoneHash,
+    phoneEncrypted,
+    ...safeUser
+  } = user;
+
+  const account = decryptPhone(phoneEncrypted);
+
+  return {
+    ...safeUser,
+    // 兼容前端既有字段：此字段现在承载手机号或邮箱
+    phone: account || null,
+  };
 }
 
 export class AuthService {
-  async register(dto: RegisterInput) {
-    const exists = await prisma.user.findFirst({
-      where: { email: dto.email, deletedAt: null },
+  private mailTransporter: Transporter | null = null;
+
+  private normalizeAccount(account: string) {
+    const trimmed = account.trim();
+    return isEmailAccount(trimmed) ? trimmed.toLowerCase() : trimmed;
+  }
+
+  private assertAuthCode(account: string, code: string) {
+    const normalizedAccount = this.normalizeAccount(account);
+    const now = Date.now();
+    const record = authCodeStore.get(normalizedAccount);
+    const inputCode = code.trim();
+
+    if (record && record.expiresAt >= now && record.code === inputCode) {
+      authCodeStore.delete(normalizedAccount);
+      return;
+    }
+
+    if (inputCode !== env.authSmsTestCode) {
+      throw new HttpError(401, '验证码错误');
+    }
+  }
+
+  private generateVerifyCode() {
+    return Math.floor(100000 + Math.random() * 900000).toString();
+  }
+
+  private maskAccount(account: string) {
+    if (isPhoneAccount(account)) {
+      return `${account.slice(0, 3)}****${account.slice(-4)}`;
+    }
+    const [name, domain] = account.split('@');
+    if (!name || !domain) return '***';
+    const maskedName = `${name.slice(0, 2)}***`;
+    return `${maskedName}@${domain}`;
+  }
+
+  private getMailTransporter() {
+    if (this.mailTransporter) return this.mailTransporter;
+
+    if (
+      !env.authEmailSmtpHost ||
+      !Number.isFinite(env.authEmailSmtpPort) ||
+      !env.authEmailSmtpUser ||
+      !env.authEmailSmtpPass ||
+      !env.authEmailFrom
+    ) {
+      throw new HttpError(
+        500,
+        '邮箱验证码服务未配置，请先设置 AUTH_EMAIL_SMTP_HOST/PORT/USER/PASS/FROM',
+      );
+    }
+
+    this.mailTransporter = nodemailer.createTransport({
+      host: env.authEmailSmtpHost,
+      port: env.authEmailSmtpPort,
+      secure: env.authEmailSmtpSecure,
+      auth: {
+        user: env.authEmailSmtpUser,
+        pass: env.authEmailSmtpPass,
+      },
     });
-    if (exists) throw new HttpError(409, '邮箱已被注册');
+
+    return this.mailTransporter;
+  }
+
+  private async sendEmailCode(email: string, code: string) {
+    const transporter = this.getMailTransporter();
+
+    await transporter.sendMail({
+      from: env.authEmailFrom,
+      to: email,
+      subject: env.authEmailCodeSubject,
+      text: `您的验证码为 ${code}，5 分钟内有效。`,
+      html: `<div style="font-family:Arial,Helvetica,sans-serif;color:#222">
+  <p>您的验证码为：</p>
+  <p style="font-size:28px;font-weight:700;letter-spacing:6px;margin:8px 0">${code}</p>
+  <p style="color:#666">5 分钟内有效，请勿泄露给他人。</p>
+</div>`,
+    });
+  }
+
+  private createResetToken() {
+    return createSessionToken();
+  }
+
+  async sendSmsCode(dto: { account: string; scene?: 'login' | 'register' | 'reset-password' }) {
+    const account = this.normalizeAccount(dto.account);
+    const scene = dto.scene || 'login';
+    const existingUser = await this.findUserByAccount(account);
+
+    if (scene === 'register' && existingUser) {
+      throw new HttpError(409, '手机号/邮箱已注册，请直接登录');
+    }
+    if (scene === 'reset-password' && !existingUser) {
+      throw new HttpError(404, '账号未注册，请先注册账号');
+    }
+
+    const now = Date.now();
+    const existing = authCodeStore.get(account);
+    if (existing) {
+      const cooldownRemaining = AUTH_CODE_COOLDOWN_MS - (now - existing.lastSentAt);
+      if (cooldownRemaining > 0) {
+        throw new HttpError(429, `请在 ${Math.ceil(cooldownRemaining / 1000)} 秒后重试`);
+      }
+    }
+
+    const channel = isEmailAccount(account) ? 'email' : 'sms';
+    const code = channel === 'email' ? this.generateVerifyCode() : env.authSmsTestCode;
+
+    if (channel === 'email') {
+      await this.sendEmailCode(account, code);
+      console.info(`[auth:email] scene=${scene} email=${this.maskAccount(account)} code=${code}`);
+    } else {
+      // 短信通道先预留，后续接入真实 SMS Provider。
+      console.info(`[auth:sms:pending] scene=${scene} phone=${this.maskAccount(account)} code=${code}`);
+    }
+
+    authCodeStore.set(account, {
+      code,
+      expiresAt: now + AUTH_CODE_EXPIRE_MS,
+      lastSentAt: now,
+    });
+
+    return {
+      success: true,
+      retryAfterSeconds: Math.ceil(AUTH_CODE_COOLDOWN_MS / 1000),
+      expireAfterSeconds: Math.ceil(AUTH_CODE_EXPIRE_MS / 1000),
+      channel,
+      notice: channel === 'sms' ? '短信服务待接入，当前可使用测试验证码' : undefined,
+    };
+  }
+
+  private createUserNameByAccount(account: string) {
+    if (isPhoneAccount(account)) {
+      return `用户${account.slice(-4)}`;
+    }
+    const name = account.split('@')[0] || '用户';
+    return name.slice(0, 16) || '用户';
+  }
+
+  private async getPublicUserById(id: number) {
+    const user = await prisma.user.findUnique({
+      where: { id },
+      select: USER_PUBLIC_SELECT,
+    });
+    if (!user) throw new HttpError(404, '用户不存在');
+    return publicUser(user);
+  }
+
+  private async upgradeLegacyAccountStorage(
+    user: {
+      id: number;
+      phoneHash?: string | null;
+      phoneEncrypted?: string | null;
+    },
+    normalizedAccount: string,
+  ) {
+    const patch: {
+      phoneHash?: string;
+      phoneEncrypted?: string;
+    } = {};
+
+    if (!user.phoneHash) {
+      patch.phoneHash = hashPhone(normalizedAccount);
+    }
+    if (!user.phoneEncrypted) {
+      patch.phoneEncrypted = encryptPhone(normalizedAccount);
+    }
+
+    if (Object.keys(patch).length) {
+      await prisma.user.update({ where: { id: user.id }, data: patch });
+    }
+  }
+
+  private async findUserByAccount(account: string) {
+    const accountHash = hashPhone(account);
+    const select = { ...USER_PUBLIC_SELECT, deletedAt: true, passwordHash: true };
+
+    let user = await prisma.user.findFirst({
+      where: {
+        deletedAt: null,
+        phoneHash: accountHash,
+      },
+      select,
+    });
+
+    if (!user) {
+      const candidates = await prisma.user.findMany({
+        where: { deletedAt: null, phoneHash: null, phoneEncrypted: { not: null } },
+        select,
+      });
+      user = candidates.find((item) => decryptPhone(item.phoneEncrypted) === account) || null;
+    }
+
+    return user;
+  }
+
+  async register(dto: RegisterInput) {
+    const account = this.normalizeAccount(dto.phone);
+    const accountHash = hashPhone(account);
+
+    const exists = await prisma.user.findFirst({
+      where: {
+        deletedAt: null,
+        phoneHash: accountHash,
+      },
+      select: { id: true },
+    });
+
+    if (exists) throw new HttpError(409, '手机号/邮箱已注册');
 
     const user = await prisma.user.create({
       data: {
         name: dto.name,
-        email: dto.email,
+        phoneHash: accountHash,
+        phoneEncrypted: encryptPhone(account),
         avatarUrl: dto.avatarUrl ?? null,
         passwordHash: hashPassword(dto.password),
       },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        avatarUrl: true,
-        ignoreCase: true,
-        ignorePersonNames: true,
-        autoShowAnswerAfter: true,
-        autoAddReviewAfter: true,
-        ttsVoice: true,
-        ttsRate: true,
-        ttsVolume: true,
-      },
+      select: USER_PUBLIC_SELECT,
     });
 
     const token = await this.createSession(user.id);
@@ -56,36 +326,123 @@ export class AuthService {
   }
 
   async login(dto: LoginInput) {
-    const user = await prisma.user.findUnique({
-      where: { email: dto.email },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        avatarUrl: true,
-        ignoreCase: true,
-        ignorePersonNames: true,
-        autoShowAnswerAfter: true,
-        autoAddReviewAfter: true,
-        ttsVoice: true,
-        ttsRate: true,
-        ttsVolume: true,
-        deletedAt: true,
-        passwordHash: true,
-      },
-    });
+    return this.loginByPhonePassword({ account: dto.phone, password: dto.password });
+  }
 
-    if (!user?.passwordHash || user.deletedAt || !verifyPassword(dto.password, user.passwordHash)) {
-      throw new HttpError(401, '邮箱或密码错误');
-    }
+  async registerByPhone(dto: { account: string; code: string; password: string }) {
+    const account = this.normalizeAccount(dto.account);
+    const accountHash = hashPhone(account);
+    this.assertAuthCode(account, dto.code);
+
+    const exists = await prisma.user.findFirst({
+      where: {
+        deletedAt: null,
+        phoneHash: accountHash,
+      },
+      select: { id: true },
+    });
+    if (exists) throw new HttpError(409, '手机号/邮箱已注册');
+
+    const user = await prisma.user.create({
+      data: {
+        name: this.createUserNameByAccount(account),
+        phoneHash: accountHash,
+        phoneEncrypted: encryptPhone(account),
+        avatarUrl: null,
+        passwordHash: hashPassword(dto.password),
+      },
+      select: USER_PUBLIC_SELECT,
+    });
 
     const token = await this.createSession(user.id);
     return { token, user: publicUser(user) };
   }
 
+  async loginByPhonePassword(dto: { account: string; password: string }) {
+    const account = this.normalizeAccount(dto.account);
+
+    const user = await this.findUserByAccount(account);
+
+    if (!user?.passwordHash || user.deletedAt || !verifyPassword(dto.password, user.passwordHash)) {
+      throw new HttpError(401, '手机号/邮箱或密码错误');
+    }
+
+    await this.upgradeLegacyAccountStorage(user, account);
+
+    const token = await this.createSession(user.id);
+    return { token, user: await this.getPublicUserById(user.id) };
+  }
+
+  async loginByPhoneCode(dto: { account: string; code: string }) {
+    const account = this.normalizeAccount(dto.account);
+    this.assertAuthCode(account, dto.code);
+
+    const user = await this.findUserByAccount(account);
+
+    if (!user) {
+      throw new HttpError(404, '账号未注册，请先注册账号');
+    }
+
+    await this.upgradeLegacyAccountStorage(user, account);
+
+    const token = await this.createSession(user.id);
+    return { token, user: await this.getPublicUserById(user.id) };
+  }
+
+  async verifyResetCode(dto: VerifyResetCodeInput) {
+    const account = this.normalizeAccount(dto.account);
+    this.assertAuthCode(account, dto.code);
+
+    const user = await this.findUserByAccount(account);
+    if (!user) {
+      throw new HttpError(404, '账号未注册，请先注册账号');
+    }
+
+    const resetToken = this.createResetToken();
+    passwordResetTokenStore.set(account, {
+      token: resetToken,
+      expiresAt: Date.now() + RESET_TOKEN_EXPIRE_MS,
+    });
+
+    return {
+      success: true,
+      resetToken,
+      expireAfterSeconds: Math.ceil(RESET_TOKEN_EXPIRE_MS / 1000),
+    };
+  }
+
+  async resetPasswordByCode(dto: ResetPasswordByCodeInput) {
+    const account = this.normalizeAccount(dto.account);
+    const user = await this.findUserByAccount(account);
+    if (!user) {
+      throw new HttpError(404, '账号未注册，请先注册账号');
+    }
+
+    const record = passwordResetTokenStore.get(account);
+    const now = Date.now();
+    if (!record || record.expiresAt < now || record.token !== dto.resetToken.trim()) {
+      throw new HttpError(401, '重置凭证无效或已过期，请重新验证验证码');
+    }
+
+    passwordResetTokenStore.delete(account);
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash: hashPassword(dto.password),
+        },
+      }),
+      prisma.userSession.deleteMany({
+        where: { userId: user.id },
+      }),
+    ]);
+
+    return { success: true };
+  }
+
   async me(authorization?: string | null) {
-    const user = await this.requireUser(authorization);
-    return publicUser(user);
+    return this.requireUser(authorization);
   }
 
   async updateMe(authorization: string | null | undefined, dto: UpdateProfileInput) {
@@ -103,19 +460,7 @@ export class AuthService {
         ...(dto.ttsRate !== undefined ? { ttsRate: dto.ttsRate } : {}),
         ...(dto.ttsVolume !== undefined ? { ttsVolume: dto.ttsVolume } : {}),
       },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        avatarUrl: true,
-        ignoreCase: true,
-        ignorePersonNames: true,
-        autoShowAnswerAfter: true,
-        autoAddReviewAfter: true,
-        ttsVoice: true,
-        ttsRate: true,
-        ttsVolume: true,
-      },
+      select: USER_PUBLIC_SELECT,
     });
     return publicUser(updated);
   }
@@ -136,17 +481,7 @@ export class AuthService {
       include: {
         user: {
           select: {
-            id: true,
-            name: true,
-            email: true,
-            avatarUrl: true,
-            ignoreCase: true,
-            ignorePersonNames: true,
-            autoShowAnswerAfter: true,
-            autoAddReviewAfter: true,
-            ttsVoice: true,
-            ttsRate: true,
-            ttsVolume: true,
+            ...USER_PUBLIC_SELECT,
             deletedAt: true,
           },
         },
@@ -157,7 +492,7 @@ export class AuthService {
       throw new HttpError(401, '登录已失效');
     }
 
-    return session.user;
+    return publicUser(session.user);
   }
 
   private async createSession(userId: number) {

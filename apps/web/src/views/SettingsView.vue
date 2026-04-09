@@ -180,7 +180,7 @@ async function submitAnswerSettings() {
                 </div>
                 <div>
                   <p class="text-lg font-bold">{{ currentUser?.name }}</p>
-                  <p class="mt-1 text-sm leading-6 text-base-content/65">{{ currentUser?.email }}</p>
+                  <p class="mt-1 text-sm leading-6 text-base-content/65">{{ currentUser?.phone || '未绑定手机号/邮箱' }}</p>
                 </div>
               </div>
 

@@ -1,10 +1,22 @@
 import {
   loginSchema,
+  phoneCodeLoginSchema,
+  phonePasswordLoginSchema,
+  phoneSendCodeSchema,
+  phoneRegisterSchema,
+  resetPasswordByCodeSchema,
   registerSchema,
   updateProfileSchema,
+  verifyResetCodeSchema,
   type LoginInput,
+  type PhoneCodeLoginInput,
+  type PhonePasswordLoginInput,
+  type PhoneSendCodeInput,
+  type PhoneRegisterInput,
+  type ResetPasswordByCodeInput,
   type RegisterInput,
   type UpdateProfileInput,
+  type VerifyResetCodeInput,
 } from '@english/schemas';
 import { Elysia } from 'elysia';
 import { parseOrThrow } from '../../lib/http';
@@ -14,7 +26,23 @@ export function authController(service: AuthService) {
   return new Elysia({ name: 'auth.controller' }).group('/auth', (app) =>
     app
       .post('/register', ({ body }) => service.register(parseOrThrow<RegisterInput>(registerSchema, body)))
+      .post('/sms-code', ({ body }) => service.sendSmsCode(parseOrThrow<PhoneSendCodeInput>(phoneSendCodeSchema, body)))
+      .post('/register/phone', ({ body }) =>
+        service.registerByPhone(parseOrThrow<PhoneRegisterInput>(phoneRegisterSchema, body)),
+      )
       .post('/login', ({ body }) => service.login(parseOrThrow<LoginInput>(loginSchema, body)))
+      .post('/login/password', ({ body }) =>
+        service.loginByPhonePassword(parseOrThrow<PhonePasswordLoginInput>(phonePasswordLoginSchema, body)),
+      )
+      .post('/login/code', ({ body }) =>
+        service.loginByPhoneCode(parseOrThrow<PhoneCodeLoginInput>(phoneCodeLoginSchema, body)),
+      )
+      .post('/password-reset/verify-code', ({ body }) =>
+        service.verifyResetCode(parseOrThrow<VerifyResetCodeInput>(verifyResetCodeSchema, body)),
+      )
+      .post('/password-reset', ({ body }) =>
+        service.resetPasswordByCode(parseOrThrow<ResetPasswordByCodeInput>(resetPasswordByCodeSchema, body)),
+      )
       .get('/me', ({ headers }) => service.me(headers.authorization))
       .patch('/me', ({ headers, body }) =>
         service.updateMe(headers.authorization, parseOrThrow<UpdateProfileInput>(updateProfileSchema, body)),

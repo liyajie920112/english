@@ -1,21 +1,65 @@
 import { type CreateUserInput, type UpdateUserInput } from '@english/schemas';
+import { decryptPhone, encryptPhone, hashPhone } from '../../lib/auth';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 
 export class UsersService {
-  create(dto: CreateUserInput) {
-    return prisma.user.create({ data: dto });
+  private selectUserFields = {
+    id: true,
+    name: true,
+    phoneHash: true,
+    phoneEncrypted: true,
+    avatarUrl: true,
+    createdAt: true,
+    updatedAt: true,
+  } as const;
+
+  private toPublicUser(user: {
+    id: number;
+    name: string;
+    phoneHash: string | null;
+    phoneEncrypted: string | null;
+    avatarUrl: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }) {
+    return {
+      id: user.id,
+      name: user.name,
+      phone: decryptPhone(user.phoneEncrypted) || '',
+      avatarUrl: user.avatarUrl,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
   }
 
-  findAll() {
-    return prisma.user.findMany({
+  async create(dto: CreateUserInput) {
+    const user = await prisma.user.create({
+      data: {
+        name: dto.name,
+        phoneHash: hashPhone(dto.phone),
+        phoneEncrypted: encryptPhone(dto.phone),
+      },
+      select: this.selectUserFields,
+    });
+    return this.toPublicUser(user);
+  }
+
+  async findAll() {
+    const users = await prisma.user.findMany({
       where: { deletedAt: null },
+      select: this.selectUserFields,
       orderBy: { id: 'asc' },
     });
+    return users.map((item) => this.toPublicUser(item));
   }
 
-  findOne(id: number) {
-    return prisma.user.findFirst({ where: { id, deletedAt: null } });
+  async findOne(id: number) {
+    const user = await prisma.user.findFirst({
+      where: { id, deletedAt: null },
+      select: this.selectUserFields,
+    });
+    return user ? this.toPublicUser(user) : null;
   }
 
   async update(id: number, dto: UpdateUserInput) {
@@ -24,7 +68,20 @@ export class UsersService {
       select: { id: true },
     });
     if (!user) throw new HttpError(404, '用户不存在');
-    return prisma.user.update({ where: { id }, data: dto });
+    const updated = await prisma.user.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.phone !== undefined
+          ? {
+              phoneHash: hashPhone(dto.phone),
+              phoneEncrypted: encryptPhone(dto.phone),
+            }
+          : {}),
+      },
+      select: this.selectUserFields,
+    });
+    return this.toPublicUser(updated);
   }
 
   async remove(id: number) {

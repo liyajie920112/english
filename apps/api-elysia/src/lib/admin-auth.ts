@@ -5,13 +5,14 @@ import { AuthService } from '../modules/auth/auth.service';
 
 const authService = new AuthService();
 
-export function isAdminEmail(email: string) {
-  return env.adminEmails.includes(email.trim().toLowerCase());
+export function isAdminPhone(phone: string) {
+  return env.adminPhones.includes(phone.trim());
 }
 
 export async function requireAdmin(authorization?: string | null) {
   const user = await authService.requireUser(authorization);
-  if (!isAdminEmail(user.email)) {
+  const phone = typeof user.phone === 'string' ? user.phone : '';
+  if (!isAdminPhone(phone)) {
     throw new HttpError(403, '无后台访问权限');
   }
   return user;

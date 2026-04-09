@@ -1,12 +1,24 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { config } from 'dotenv';
 
-const envPath = resolve(process.cwd(), '.env');
+const currentFileDir = dirname(fileURLToPath(import.meta.url));
+const envPaths = [
+  resolve(process.cwd(), '.env'),
+  resolve(process.cwd(), 'apps/api-elysia/.env'),
+  resolve(currentFileDir, '../../.env'),
+];
 
-if (existsSync(envPath)) {
-  config({ path: envPath, override: false });
+for (const envPath of envPaths) {
+  if (existsSync(envPath)) {
+    config({ path: envPath, override: false });
+  }
 }
+
+const parsedAdminPhones = (process.env.ADMIN_PHONES?.split(',') || process.env.ADMIN_EMAILS?.split(',') || [])
+  .map((item) => item.trim())
+  .filter((item) => /^1\d{10}$/.test(item));
 
 export const env = {
   port: Number(process.env.PORT || 3000),
@@ -20,6 +32,21 @@ export const env = {
       'https://api.deepseek.com').replace(/\/$/, ''),
   openaiModel:
     process.env.OPENAI_MODEL?.trim() || process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-v3.2',
+  bigmodelApiKey: process.env.BIGMODEL_API_KEY?.trim() || process.env.ZHIPU_API_KEY?.trim() || '',
+  bigmodelBaseUrl:
+    (process.env.BIGMODEL_BASE_URL?.trim() || 'https://open.bigmodel.cn/api/paas/v4').replace(/\/$/, ''),
+  bigmodelImageModel: process.env.BIGMODEL_IMAGE_MODEL?.trim() || 'cogview-3-flash',
+  bigmodelTimeoutMs: Number(process.env.BIGMODEL_TIMEOUT_MS || 60000),
+  spacyAnalyzeUrl:
+    process.env.SPACY_ANALYZE_URL?.trim() || 'http://127.0.0.1:8000/analyze?fields=spacy',
+  spacyTimeoutMs: Number(process.env.SPACY_TIMEOUT_MS || 10000),
+  authEmailSmtpHost: process.env.AUTH_EMAIL_SMTP_HOST?.trim() || '',
+  authEmailSmtpPort: Number(process.env.AUTH_EMAIL_SMTP_PORT || 587),
+  authEmailSmtpSecure: process.env.AUTH_EMAIL_SMTP_SECURE === 'true',
+  authEmailSmtpUser: process.env.AUTH_EMAIL_SMTP_USER?.trim() || '',
+  authEmailSmtpPass: process.env.AUTH_EMAIL_SMTP_PASS?.trim() || '',
+  authEmailFrom: process.env.AUTH_EMAIL_FROM?.trim() || '',
+  authEmailCodeSubject: process.env.AUTH_EMAIL_CODE_SUBJECT?.trim() || '【小鸟英语】验证码',
   cosSecretId: process.env.COS_SECRET_ID?.trim() || '',
   cosSecretKey: process.env.COS_SECRET_KEY?.trim() || '',
   cosBucket: process.env.COS_BUCKET?.trim() || '',
@@ -28,11 +55,11 @@ export const env = {
   edgeTtsPythonBin: process.env.EDGE_TTS_PYTHON_BIN?.trim() || 'python3',
   edgeTtsDefaultUsVoice: process.env.EDGE_TTS_DEFAULT_US_VOICE?.trim() || 'en-US-JennyNeural',
   edgeTtsDefaultUkVoice: process.env.EDGE_TTS_DEFAULT_UK_VOICE?.trim() || 'en-GB-SoniaNeural',
+  authSmsTestCode: process.env.AUTH_SMS_TEST_CODE?.trim() || '123456',
+  phoneEncryptionSecret:
+    process.env.PHONE_ENCRYPTION_SECRET?.trim() || process.env.AUTH_PHONE_SECRET?.trim() || 'english-phone-secret-dev',
   sentryDsn: process.env.SENTRY_DSN?.trim() || '',
   sentryEnvironment: process.env.SENTRY_ENVIRONMENT?.trim() || '',
   appRelease: process.env.APP_RELEASE?.trim() || '',
-  adminEmails:
-    process.env.ADMIN_EMAILS?.split(',')
-      .map((item) => item.trim().toLowerCase())
-      .filter(Boolean) || ['admin@example.com'],
+  adminPhones: parsedAdminPhones.length ? parsedAdminPhones : ['17600000000'],
 };

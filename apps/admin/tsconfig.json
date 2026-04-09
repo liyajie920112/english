@@ -6,7 +6,10 @@
     "target": "ES2022",
     "useDefineForClassFields": true,
     "jsx": "preserve",
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": {
+      "@english/schemas": ["../../packages/schemas/src/index.ts"]
+    }
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue"]
 }

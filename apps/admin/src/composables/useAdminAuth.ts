@@ -54,8 +54,8 @@ export function useAdminAuth() {
     await loadingPromise;
   }
 
-  async function loginWithPassword(email: string, password: string) {
-    const payload = await adminLogin({ email, password });
+  async function loginWithPassword(phone: string, password: string) {
+    const payload = await adminLogin({ phone, password });
     persistToken(payload.token);
     currentUser.value = payload.user;
     authLoaded.value = true;

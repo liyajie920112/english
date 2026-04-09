@@ -2,7 +2,7 @@
 import { createCourseSchema, updateCourseSchema } from '@english/schemas';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, nextTick, onMounted, ref } from 'vue';
-import { courseApi, courseCategoryApi, storageApi } from '../api/content';
+import { aiApi, courseApi, courseCategoryApi, storageApi } from '../api/content';
 import { resolveApiError } from '../api/http';
 import type { Course, CourseCategory } from '../api/types';
 import VForm from '../components/form/VForm.vue';
@@ -13,6 +13,7 @@ interface FormExpose {
   submit: <T = Record<string, unknown>>() => Promise<T>;
   reset: (values?: Record<string, unknown>) => void;
   setFieldValue: (name: string, value: unknown) => void;
+  values: Record<string, unknown>;
 }
 
 const loading = ref(false);
@@ -27,6 +28,8 @@ const createCoverInputRef = ref<HTMLInputElement | null>(null);
 const editCoverInputRef = ref<HTMLInputElement | null>(null);
 const createUploading = ref(false);
 const editUploading = ref(false);
+const createGeneratingCover = ref(false);
+const editGeneratingCover = ref(false);
 const createCoverPreview = ref('');
 const editCoverPreview = ref('');
 const editInitialValues = ref<{ title: string; description: string; coverKey: string; categoryId: number | null }>({
@@ -145,6 +148,66 @@ function pickCover(target: 'create' | 'edit') {
   editCoverInputRef.value?.click();
 }
 
+function getCategoryNameById(categoryId: number | null | undefined) {
+  if (!categoryId) return undefined;
+  return flatCategoryOptions.value.find((item) => item.id === categoryId)?.label;
+}
+
+async function generateAiCover(target: 'create' | 'edit') {
+  const isCreate = target === 'create';
+  const formRef = isCreate ? createFormRef.value : editFormRef.value;
+  if (!formRef) return;
+
+  const title = String(formRef.values?.title ?? '').trim();
+  const description = String(formRef.values?.description ?? '').trim();
+  const categoryIdRaw = formRef.values?.categoryId;
+  const categoryId = typeof categoryIdRaw === 'number' ? categoryIdRaw : null;
+  const categoryName = getCategoryNameById(categoryId);
+
+  if (!title) {
+    ElMessage.warning('请先填写课程标题，再生成封面');
+    return;
+  }
+
+  if (isCreate) createGeneratingCover.value = true;
+  else editGeneratingCover.value = true;
+
+  try {
+    const result = await aiApi.generateCourseCover({
+      title,
+      categoryName,
+      description: description || undefined,
+      size: '960x1280',
+      persistToStorage: true,
+      watermarkEnabled: false,
+    });
+
+    if (result.coverKey) {
+      formRef.setFieldValue('coverKey', result.coverKey);
+    }
+
+    const previewUrl = result.coverUrl || result.imageUrl;
+    if (isCreate) createCoverPreview.value = previewUrl || '';
+    else editCoverPreview.value = previewUrl || '';
+
+    if (!result.coverKey) {
+      ElMessage.warning(result.notice || '封面已生成，但未回填 COS key，请重试或手动上传');
+      return;
+    }
+
+    if (result.notice) {
+      ElMessage.warning(`封面已生成：${result.notice}`);
+    } else {
+      ElMessage.success('AI 封面生成成功（3:4，960×1280）');
+    }
+  } catch (error) {
+    ElMessage.error(resolveApiError(error));
+  } finally {
+    if (isCreate) createGeneratingCover.value = false;
+    else editGeneratingCover.value = false;
+  }
+}
+
 async function handleCoverChange(event: Event, target: 'create' | 'edit') {
   const input = event.target as HTMLInputElement | null;
   const file = input?.files?.[0];
@@ -221,6 +284,12 @@ onMounted(load);
               <el-button :loading="createUploading" @click="pickCover('create')">上传到 COS</el-button>
               <input ref="createCoverInputRef" type="file" accept="image/*" class="hidden" @change="handleCoverChange($event, 'create')" />
             </div>
+            <div class="flex items-center gap-3">
+              <el-button type="primary" plain :loading="createGeneratingCover" @click="generateAiCover('create')">
+                AI 生成封面
+              </el-button>
+              <span class="text-xs text-slate-500">固定比例 3:4（960 × 1280）</span>
+            </div>
           </div>
         </el-form-item>
         <VSelect name="categoryId" label="课程分类" placeholder="可选分类" :options="categoryOptions" clearable />
@@ -250,6 +319,12 @@ onMounted(load);
             <div class="flex items-center gap-3">
               <el-button :loading="editUploading" @click="pickCover('edit')">上传到 COS</el-button>
               <input ref="editCoverInputRef" type="file" accept="image/*" class="hidden" @change="handleCoverChange($event, 'edit')" />
+            </div>
+            <div class="flex items-center gap-3">
+              <el-button type="primary" plain :loading="editGeneratingCover" @click="generateAiCover('edit')">
+                AI 生成封面
+              </el-button>
+              <span class="text-xs text-slate-500">固定比例 3:4（960 × 1280）</span>
             </div>
           </div>
         </el-form-item>

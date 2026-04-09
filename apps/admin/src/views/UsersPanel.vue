@@ -31,14 +31,14 @@ async function load() {
 }
 
 function openCreate() {
-  createFormRef.value?.reset({ name: '', email: '' });
+  createFormRef.value?.reset({ name: '', phone: '' });
   createDialogVisible.value = true;
 }
 
 async function submitCreate() {
   if (!createFormRef.value) return;
   try {
-    const values = await createFormRef.value.submit<{ name: string; email: string }>();
+    const values = await createFormRef.value.submit<{ name: string; phone: string }>();
     await userApi.create(values);
     ElMessage.success('用户创建成功');
     createDialogVisible.value = false;
@@ -51,14 +51,14 @@ async function submitCreate() {
 
 function openEdit(row: User) {
   editingId.value = row.id;
-  editFormRef.value?.reset({ name: row.name, email: row.email });
+  editFormRef.value?.reset({ name: row.name, phone: row.phone });
   editDialogVisible.value = true;
 }
 
 async function submitEdit() {
   if (!editFormRef.value || !editingId.value) return;
   try {
-    const values = await editFormRef.value.submit<{ name?: string; email?: string }>();
+    const values = await editFormRef.value.submit<{ name?: string; phone?: string }>();
     await userApi.update(editingId.value, values);
     ElMessage.success('用户更新成功');
     editDialogVisible.value = false;
@@ -93,7 +93,7 @@ onMounted(load);
     <el-table :data="users" v-loading="loading" border class="admin-table">
       <el-table-column type="index" label="序号" width="80" fixed="left" />
       <el-table-column prop="name" label="用户名" min-width="220" />
-      <el-table-column prop="email" label="邮箱" min-width="280" />
+      <el-table-column prop="phone" label="手机号" min-width="220" />
       <el-table-column label="操作" width="220" fixed="right">
         <template #default="{ row }">
           <el-button size="small" type="primary" plain @click="openEdit(row)">编辑</el-button>
@@ -103,9 +103,9 @@ onMounted(load);
     </el-table>
 
     <el-dialog v-model="createDialogVisible" title="新增用户" width="520px" :close-on-click-modal="false" :close-on-press-escape="false">
-      <VForm ref="createFormRef" :schema="createUserSchema" :initial-values="{ name: '', email: '' }">
+      <VForm ref="createFormRef" :schema="createUserSchema" :initial-values="{ name: '', phone: '' }">
         <VInput name="name" label="用户名" placeholder="请输入用户名" required />
-        <VInput name="email" label="邮箱" placeholder="请输入邮箱" required />
+        <VInput name="phone" label="手机号" placeholder="请输入手机号" required />
       </VForm>
       <template #footer>
         <el-button @click="createDialogVisible = false">取消</el-button>
@@ -114,9 +114,9 @@ onMounted(load);
     </el-dialog>
 
     <el-dialog v-model="editDialogVisible" title="编辑用户" width="520px" :close-on-click-modal="false" :close-on-press-escape="false">
-      <VForm ref="editFormRef" :schema="updateUserSchema" :initial-values="{ name: '', email: '' }">
+      <VForm ref="editFormRef" :schema="updateUserSchema" :initial-values="{ name: '', phone: '' }">
         <VInput name="name" label="用户名" placeholder="请输入用户名" required />
-        <VInput name="email" label="邮箱" placeholder="请输入邮箱" required />
+        <VInput name="phone" label="手机号" placeholder="请输入手机号" required />
       </VForm>
       <template #footer>
         <el-button @click="editDialogVisible = false">取消</el-button>

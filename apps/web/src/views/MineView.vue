@@ -39,7 +39,7 @@ async function removeCourse(courseId: number) {
 }
 
 function openCourse(courseId: number) {
-  router.push({ name: 'course', params: { courseId }, query: { source: 'mine' } });
+  router.push({ name: 'course-mine', params: { courseId } });
 }
 
 function getTheme(index: number) {

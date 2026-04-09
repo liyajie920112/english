@@ -51,24 +51,49 @@ interface EditableWordMeta {
   usPhonetic: string;
   ukPhonetic: string;
   pos: string;
-  posTag:
-    | 'noun'
-    | 'verb'
-    | 'adjective'
-    | 'adverb'
-    | 'pronoun'
-    | 'preposition'
-    | 'article'
-    | 'modal'
-    | 'conjunction'
-    | 'interjection'
-    | 'phrase'
-    | 'person_name'
-    | '';
+  posName: string;
+  tag: string;
+  tagName: string;
+  entType:
+    | ''
+    | 'PERSON'
+    | 'ORG'
+    | 'GPE'
+    | 'LOC'
+    | 'PRODUCT'
+    | 'EVENT'
+    | 'WORK_OF_ART'
+    | 'LAW'
+    | 'LANGUAGE'
+    | 'DATE'
+    | 'TIME'
+    | 'PERCENT'
+    | 'MONEY'
+    | 'QUANTITY'
+    | 'ORDINAL'
+    | 'CARDINAL';
+  entTypeName: string;
   meaning: string;
 }
 
-type EditableWordPosTag = EditableWordMeta['posTag'];
+const SPACY_ENT_TYPES = [
+  'PERSON',
+  'ORG',
+  'GPE',
+  'LOC',
+  'PRODUCT',
+  'EVENT',
+  'WORK_OF_ART',
+  'LAW',
+  'LANGUAGE',
+  'DATE',
+  'TIME',
+  'PERCENT',
+  'MONEY',
+  'QUANTITY',
+  'ORDINAL',
+  'CARDINAL',
+] as const;
 
 interface EditablePracticeUnit {
   key: string;
@@ -94,21 +119,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   back: [];
 }>();
-
-const WORD_POS_TAG_VALUES: Exclude<EditableWordPosTag, ''>[] = [
-  'noun',
-  'verb',
-  'adjective',
-  'adverb',
-  'pronoun',
-  'preposition',
-  'article',
-  'modal',
-  'conjunction',
-  'interjection',
-  'phrase',
-  'person_name',
-];
 
 const loading = ref(false);
 const savedSentences = ref<WorkspaceSentence[]>([]);
@@ -246,7 +256,11 @@ function parseWordMetaJson(raw: string | undefined) {
         usPhonetic: String((item as Record<string, unknown>).usPhonetic || '').trim() || undefined,
         ukPhonetic: String((item as Record<string, unknown>).ukPhonetic || '').trim() || undefined,
         pos: String((item as Record<string, unknown>).pos || '').trim() || undefined,
-        posTag: String((item as Record<string, unknown>).posTag || '').trim() || undefined,
+        posName: String((item as Record<string, unknown>).posName || '').trim() || undefined,
+        tag: String((item as Record<string, unknown>).tag || '').trim() || undefined,
+        tagName: String((item as Record<string, unknown>).tagName || '').trim() || undefined,
+        entType: String((item as Record<string, unknown>).entType || '').trim() || undefined,
+        entTypeName: String((item as Record<string, unknown>).entTypeName || '').trim() || undefined,
         meaning: String((item as Record<string, unknown>).meaning || '').trim() || undefined,
       };
     });
@@ -328,12 +342,6 @@ function buildLearningUnitsFromPracticeUnitEntries() {
   return normalized.length ? normalized : undefined;
 }
 
-function normalizeEditablePosTag(value: unknown): EditableWordPosTag {
-  return typeof value === 'string' && WORD_POS_TAG_VALUES.includes(value as Exclude<EditableWordPosTag, ''>)
-    ? (value as Exclude<EditableWordPosTag, ''>)
-    : '';
-}
-
 function deserializeWordMeta(raw: string | undefined) {
   const parsed = parseWordMetaJson(raw);
   if (!parsed) return [];
@@ -344,9 +352,22 @@ function deserializeWordMeta(raw: string | undefined) {
     usPhonetic: item.usPhonetic || '',
     ukPhonetic: item.ukPhonetic || '',
     pos: item.pos || '',
-    posTag: normalizeEditablePosTag(item.posTag),
+    posName: item.posName || '',
+    tag: item.tag || '',
+    tagName: item.tagName || '',
+    entType: normalizeEntType(item.entType),
+    entTypeName: item.entTypeName || '',
     meaning: item.meaning || '',
   }));
+}
+
+function normalizeEntType(value: string | null | undefined): EditableWordMeta['entType'] {
+  const code = String(value || '')
+    .trim()
+    .toUpperCase();
+  return (SPACY_ENT_TYPES as readonly string[]).includes(code)
+    ? (code as (typeof SPACY_ENT_TYPES)[number])
+    : '';
 }
 
 function deserializePracticeUnits(raw: string | undefined) {
@@ -378,7 +399,11 @@ function serializeWordMetaEntries() {
       usPhonetic: item.usPhonetic.trim() || undefined,
       ukPhonetic: item.ukPhonetic.trim() || undefined,
       pos: item.pos.trim() || undefined,
-      posTag: item.posTag || undefined,
+      posName: item.posName.trim() || undefined,
+      tag: item.tag.trim() || undefined,
+      tagName: item.tagName.trim() || undefined,
+      entType: item.entType || undefined,
+      entTypeName: item.entTypeName.trim() || undefined,
       meaning: item.meaning.trim() || undefined,
     }))
     .filter((item) => item.word);
@@ -430,7 +455,11 @@ function addWordMetaEntry() {
     usPhonetic: '',
     ukPhonetic: '',
     pos: '',
-    posTag: '',
+    posName: '',
+    tag: '',
+    tagName: '',
+    entType: '',
+    entTypeName: '',
     meaning: '',
   });
 }
@@ -1170,21 +1199,41 @@ watch(
                             <el-input v-model="item.pos" placeholder="请输入词性" />
                           </label>
                           <label class="structured-field">
-                            <span class="structured-field__label">词性枚举</span>
-                            <el-select v-model="item.posTag" placeholder="请选择词性枚举">
-                              <el-option label="名词 · noun" value="noun" />
-                              <el-option label="动词 · verb" value="verb" />
-                              <el-option label="形容词 · adjective" value="adjective" />
-                              <el-option label="副词 · adverb" value="adverb" />
-                              <el-option label="代词 · pronoun" value="pronoun" />
-                              <el-option label="介词 · preposition" value="preposition" />
-                              <el-option label="冠词 · article" value="article" />
-                              <el-option label="情态动词 · modal" value="modal" />
-                              <el-option label="连词 · conjunction" value="conjunction" />
-                              <el-option label="感叹词 · interjection" value="interjection" />
-                              <el-option label="短语 · phrase" value="phrase" />
-                              <el-option label="人名 · person_name" value="person_name" />
+                            <span class="structured-field__label">词性中文名</span>
+                            <el-input v-model="item.posName" placeholder="例如：动词" />
+                          </label>
+                          <label class="structured-field">
+                            <span class="structured-field__label">TAG</span>
+                            <el-input v-model="item.tag" placeholder="例如：VBG" />
+                          </label>
+                          <label class="structured-field">
+                            <span class="structured-field__label">TAG中文名</span>
+                            <el-input v-model="item.tagName" placeholder="例如：现在分词" />
+                          </label>
+                          <label class="structured-field">
+                            <span class="structured-field__label">实体类型</span>
+                            <el-select v-model="item.entType" placeholder="请选择实体类型">
+                              <el-option label="人物姓名 · PERSON" value="PERSON" />
+                              <el-option label="组织机构 · ORG" value="ORG" />
+                              <el-option label="国家城市地区 · GPE" value="GPE" />
+                              <el-option label="自然地理位置 · LOC" value="LOC" />
+                              <el-option label="产品 · PRODUCT" value="PRODUCT" />
+                              <el-option label="事件 · EVENT" value="EVENT" />
+                              <el-option label="艺术作品 · WORK_OF_ART" value="WORK_OF_ART" />
+                              <el-option label="法律 · LAW" value="LAW" />
+                              <el-option label="语言 · LANGUAGE" value="LANGUAGE" />
+                              <el-option label="日期 · DATE" value="DATE" />
+                              <el-option label="时间 · TIME" value="TIME" />
+                              <el-option label="百分比 · PERCENT" value="PERCENT" />
+                              <el-option label="金额 · MONEY" value="MONEY" />
+                              <el-option label="数量 · QUANTITY" value="QUANTITY" />
+                              <el-option label="序数 · ORDINAL" value="ORDINAL" />
+                              <el-option label="基数 · CARDINAL" value="CARDINAL" />
                             </el-select>
+                          </label>
+                          <label class="structured-field">
+                            <span class="structured-field__label">实体中文名</span>
+                            <el-input v-model="item.entTypeName" placeholder="例如：人物姓名" />
                           </label>
                           <label class="structured-field">
                             <span class="structured-field__label">美式音标</span>

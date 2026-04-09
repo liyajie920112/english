@@ -1,5 +1,14 @@
 import { computed, ref } from 'vue';
-import { getCurrentUser, login, logout, register, updateCurrentUser } from '../api/auth';
+import {
+  getCurrentUser,
+  loginByPhoneCode,
+  loginByPhonePassword,
+  logout,
+  resetPasswordByCode,
+  registerByPhone,
+  verifyResetCode,
+  updateCurrentUser,
+} from '../api/auth';
 import type { UserProfile } from '../api/types';
 
 export const AUTH_TOKEN_KEY = 'english_auth_token';
@@ -54,8 +63,16 @@ export function useAuth() {
     await loadingPromise;
   }
 
-  async function loginWithPassword(email: string, password: string) {
-    const payload = await login({ email, password });
+  async function loginWithPassword(account: string, password: string) {
+    const payload = await loginByPhonePassword({ account, password });
+    persistToken(payload.token);
+    currentUser.value = payload.user;
+    authLoaded.value = true;
+    return payload.user;
+  }
+
+  async function loginWithCode(account: string, code: string) {
+    const payload = await loginByPhoneCode({ account, code });
     persistToken(payload.token);
     currentUser.value = payload.user;
     authLoaded.value = true;
@@ -63,16 +80,29 @@ export function useAuth() {
   }
 
   async function registerWithPassword(input: {
-    name: string;
-    email: string;
+    account: string;
+    code: string;
     password: string;
-    avatarUrl?: string;
+    confirmPassword: string;
   }) {
-    const payload = await register(input);
+    const payload = await registerByPhone(input);
     persistToken(payload.token);
     currentUser.value = payload.user;
     authLoaded.value = true;
     return payload.user;
+  }
+
+  async function verifyResetCodeForAccount(account: string, code: string) {
+    return verifyResetCode({ account, code });
+  }
+
+  async function resetPasswordForAccount(input: {
+    account: string;
+    resetToken: string;
+    password: string;
+    confirmPassword: string;
+  }) {
+    return resetPasswordByCode(input);
   }
 
   async function loadCurrentUserProfile() {
@@ -114,7 +144,10 @@ export function useAuth() {
     ensureAuthLoaded,
     loadCurrentUser: loadCurrentUserProfile,
     loginWithPassword,
+    loginWithCode,
     registerWithPassword,
+    verifyResetCodeForAccount,
+    resetPasswordForAccount,
     saveProfile,
     logoutUser,
     clearAuth,

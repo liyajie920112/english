@@ -5,19 +5,27 @@ export interface SentenceWordMetaItem {
   usPhonetic?: string;
   ukPhonetic?: string;
   pos?: string;
-  posTag?:
-    | 'noun'
-    | 'verb'
-    | 'adjective'
-    | 'adverb'
-    | 'pronoun'
-    | 'preposition'
-    | 'article'
-    | 'modal'
-    | 'conjunction'
-    | 'interjection'
-    | 'phrase'
-    | 'person_name';
+  posName?: string;
+  tag?: string;
+  tagName?: string;
+  entType?:
+    | 'PERSON'
+    | 'ORG'
+    | 'GPE'
+    | 'LOC'
+    | 'PRODUCT'
+    | 'EVENT'
+    | 'WORK_OF_ART'
+    | 'LAW'
+    | 'LANGUAGE'
+    | 'DATE'
+    | 'TIME'
+    | 'PERCENT'
+    | 'MONEY'
+    | 'QUANTITY'
+    | 'ORDINAL'
+    | 'CARDINAL';
+  entTypeName?: string;
   meaning?: string;
 }
 
@@ -61,13 +69,22 @@ function normalizeWordMeta(value: unknown): SentenceWordMetaItem[] {
     if (!isRecord(item)) return [];
     const word = normalizeString(item.word);
     if (!word) return [];
+    const legacyPosTag = normalizeString(item.posTag);
+    const entTypeFromLegacy =
+      legacyPosTag === 'person_name' ? 'PERSON' : undefined;
     return [
       {
         word,
         usPhonetic: normalizeString(item.usPhonetic),
         ukPhonetic: normalizeString(item.ukPhonetic),
         pos: normalizeString(item.pos),
-        posTag: normalizeString(item.posTag) as SentenceWordMetaItem['posTag'],
+        posName: normalizeString(item.posName),
+        tag: normalizeString(item.tag),
+        tagName: normalizeString(item.tagName),
+        entType:
+          (normalizeString(item.entType) as SentenceWordMetaItem['entType']) ||
+          entTypeFromLegacy,
+        entTypeName: normalizeString(item.entTypeName) || (entTypeFromLegacy ? '人物姓名' : undefined),
         meaning: normalizeString(item.meaning),
       } satisfies SentenceWordMetaItem,
     ];

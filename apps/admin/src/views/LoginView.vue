@@ -27,8 +27,8 @@ async function submitLogin() {
 
   try {
     submitting.value = true;
-    const values = await formRef.value.submit<{ email: string; password: string }>();
-    await loginWithPassword(values.email, values.password);
+    const values = await formRef.value.submit<{ phone: string; password: string }>();
+    await loginWithPassword(values.phone, values.password);
     ElMessage.success('登录成功');
     await router.replace(redirectTarget.value);
   } catch (error) {
@@ -54,9 +54,9 @@ async function submitLogin() {
       <VForm
         ref="formRef"
         :schema="loginSchema"
-        :initial-values="{ email: '', password: '' }"
+        :initial-values="{ phone: '', password: '' }"
       >
-        <VInput name="email" label="邮箱" placeholder="请输入管理员邮箱" />
+        <VInput name="phone" label="手机号" placeholder="请输入管理员手机号" />
         <VInput name="password" label="密码" type="password" placeholder="请输入密码" />
       </VForm>
 

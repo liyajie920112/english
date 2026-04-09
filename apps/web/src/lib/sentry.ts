@@ -88,7 +88,6 @@ export function initWebSentry(app: App, router: Router) {
       }
       Sentry.setUser({
         id: String(user.id),
-        email: user.email,
         username: user.name,
       });
     },

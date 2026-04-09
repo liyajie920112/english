@@ -18,8 +18,6 @@ const chapterProgress = ref<ChapterProgress[]>([]);
 const startPromptVisible = ref(false);
 const pendingChapterId = ref<number | null>(null);
 const pendingPracticeMode = ref<'translate' | 'dictation' | 'listening'>('translate');
-const source = computed(() => (route.query.source === 'mine' ? 'mine' : 'market'));
-const activeMenu = computed(() => (source.value === 'mine' ? 'mine' : 'market'));
 const chapterCount = computed(() => course.value?.chapters?.length || 0);
 const learnedChapterCount = computed(() => {
   return chapterProgress.value.filter((item) => item.completionCount > 0).length;
@@ -118,7 +116,7 @@ function goPractice(chapterId: number, mode: 'restart' | 'resume') {
     params: { chapterId },
     query: {
       courseId: String(courseId.value),
-      source: source.value,
+      source: 'mine',
       start: mode,
       mode: pendingPracticeMode.value,
     },
@@ -168,7 +166,7 @@ function backToSource() {
     router.back();
     return;
   }
-  router.push({ name: source.value === 'mine' ? 'mine' : 'plaza' });
+  router.push({ name: 'mine' });
 }
 
 function isRecentlyLearned(index: number) {
@@ -217,7 +215,7 @@ function formatRecentPracticeTime(value: string | null) {
 
 <template>
   <WebShell
-    :active-menu="activeMenu"
+    active-menu="mine"
     content-class="flex-1 overflow-x-hidden px-5 pt-4 pb-4"
   >
     <div class="-mx-5 flex min-h-full flex-col">

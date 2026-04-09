@@ -6,20 +6,28 @@ export interface SentenceWordMeta {
   usPhonetic?: string | null;
   ukPhonetic?: string | null;
   pos?: string | null;
-  posTag?:
-    | 'noun'
-    | 'verb'
-    | 'adjective'
-    | 'adverb'
-    | 'pronoun'
-    | 'preposition'
-    | 'article'
-    | 'modal'
-    | 'conjunction'
-    | 'interjection'
-    | 'phrase'
-    | 'person_name'
+  posName?: string | null;
+  tag?: string | null;
+  tagName?: string | null;
+  entType?:
+    | 'PERSON'
+    | 'ORG'
+    | 'GPE'
+    | 'LOC'
+    | 'PRODUCT'
+    | 'EVENT'
+    | 'WORK_OF_ART'
+    | 'LAW'
+    | 'LANGUAGE'
+    | 'DATE'
+    | 'TIME'
+    | 'PERCENT'
+    | 'MONEY'
+    | 'QUANTITY'
+    | 'ORDINAL'
+    | 'CARDINAL'
     | null;
+  entTypeName?: string | null;
   meaning?: string | null;
 }
 
@@ -92,7 +100,7 @@ export interface CourseCategoryTreeNode {
 export interface UserProfile {
   id: number;
   name: string;
-  email: string;
+  phone?: string | null;
   avatarUrl?: string | null;
   ignoreCase: boolean;
   ignorePersonNames: boolean;

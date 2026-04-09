@@ -1,4 +1,4 @@
-import { scryptSync } from 'node:crypto';
+import { createCipheriv, createHash, createHmac, randomBytes, scryptSync } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
@@ -11,6 +11,29 @@ const prisma = new PrismaClient({ adapter });
 
 function hashPassword(password: string) {
   return `s1:${scryptSync(password, 'english-practice-salt', 64).toString('hex')}`;
+}
+
+function hashPhone(phone: string) {
+  const secret = process.env.PHONE_ENCRYPTION_SECRET?.trim() || process.env.AUTH_PHONE_SECRET?.trim() || 'english-phone-secret-dev';
+  return createHmac('sha256', secret).update(phone).digest('hex');
+}
+
+function toBase64Url(value: Buffer) {
+  return value
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+function encryptPhone(phone: string) {
+  const secret = process.env.PHONE_ENCRYPTION_SECRET?.trim() || process.env.AUTH_PHONE_SECRET?.trim() || 'english-phone-secret-dev';
+  const key = createHash('sha256').update(secret).digest();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(phone, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `p1:${toBase64Url(iv)}.${toBase64Url(tag)}.${toBase64Url(encrypted)}`;
 }
 
 async function main() {
@@ -35,13 +58,15 @@ async function main() {
     data: [
       {
         name: 'Admin',
-        email: 'admin@example.com',
+        phoneHash: hashPhone('17600000000'),
+        phoneEncrypted: encryptPhone('17600000000'),
         avatarUrl: 'https://i.pravatar.cc/100?img=12',
         passwordHash: hashPassword('123456'),
       },
       {
         name: 'Student',
-        email: 'student@example.com',
+        phoneHash: hashPhone('13800000000'),
+        phoneEncrypted: encryptPhone('13800000000'),
         avatarUrl: 'https://i.pravatar.cc/100?img=32',
         passwordHash: hashPassword('123456'),
       },
@@ -141,7 +166,7 @@ async function main() {
     },
   });
 
-  const student = await prisma.user.findUniqueOrThrow({ where: { email: 'student@example.com' } });
+  const student = await prisma.user.findUniqueOrThrow({ where: { phoneHash: hashPhone('13800000000') } });
 
   await prisma.userLearnedCourse.create({
     data: {

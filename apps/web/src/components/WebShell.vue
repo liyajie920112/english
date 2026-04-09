@@ -10,10 +10,16 @@ const props = withDefaults(
   defineProps<{
     activeMenu?: string;
     contentClass?: string;
+    headerBreadcrumb?: {
+      parentLabel: string;
+      parentRoute?: string;
+      currentLabel: string;
+    } | null;
   }>(),
   {
     activeMenu: 'mine',
     contentClass: 'flex-1 overflow-x-hidden px-5 pt-4 pb-4',
+    headerBreadcrumb: null,
   },
 );
 
@@ -51,9 +57,9 @@ const userAvatar = computed(
 
 const userDisplayName = computed(() => currentUser.value?.name || '学习者');
 const userHandle = computed(() => {
-  const email = currentUser.value?.email;
-  if (!email) return '@guest';
-  return `@${email.split('@')[0]}`;
+  const phone = currentUser.value?.phone?.trim();
+  if (phone) return `@${phone}`;
+  return '@guest';
 });
 const desktopSidebarWidthClass = computed(() => (sidebarCollapsed.value ? 'w-[76px]' : 'w-60'));
 
@@ -98,6 +104,12 @@ function onMenuClick(item: { route?: string; key?: string }) {
   if (!item.route) return;
   profileMenuOpen.value = false;
   router.push(item.route);
+}
+
+function handleHeaderBreadcrumbClick() {
+  const targetRoute = props.headerBreadcrumb?.parentRoute;
+  if (!targetRoute) return;
+  router.push(targetRoute);
 }
 
 function onProfileActionClick(item: { route?: string; external?: boolean; action?: string }) {
@@ -218,7 +230,20 @@ onBeforeUnmount(() => {
               >
                 <Icon :icon="sidebarCollapsed ? 'solar:hamburger-menu-linear' : 'solar:sidebar-minimalistic-outline'" class="text-lg" />
               </button>
-              <span class="text-[15px] font-black tracking-[-0.02em] text-base-content/86">{{ currentMenuTitle }}</span>
+              <div v-if="props.headerBreadcrumb" class="flex min-w-0 items-center gap-1.5 text-[15px]">
+                <button
+                  v-if="props.headerBreadcrumb.parentRoute"
+                  type="button"
+                  class="truncate font-semibold text-base-content/65 transition hover:text-base-content"
+                  @click="handleHeaderBreadcrumbClick"
+                >
+                  {{ props.headerBreadcrumb.parentLabel }}
+                </button>
+                <span v-else class="truncate font-semibold text-base-content/65">{{ props.headerBreadcrumb.parentLabel }}</span>
+                <span class="text-base-content/38">/</span>
+                <span class="truncate font-black tracking-[-0.02em] text-base-content/86">{{ props.headerBreadcrumb.currentLabel }}</span>
+              </div>
+              <span v-else class="text-[15px] font-black tracking-[-0.02em] text-base-content/86">{{ currentMenuTitle }}</span>
             </div>
           </div>
           <div class="navbar-end gap-2.5">

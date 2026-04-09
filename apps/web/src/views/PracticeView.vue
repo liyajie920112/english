@@ -136,6 +136,7 @@ interface SegmentedUnitCandidate {
 function canonicalizePracticeText(value: string) {
   return value
     .trim()
+    .replace(/[’‘]/g, "'")
     .replace(/[.,!?]/g, '')
     .replace(/\s+/g, ' ')
     .toLowerCase();
@@ -224,8 +225,7 @@ function buildSentenceOnlyUnits(sourceUnits: LearningUnit[]) {
 
 function buildSegmentedPracticeUnits(sourceUnits: LearningUnit[], sentence: Sentence): LearningUnit[] {
   const dedupeMap = new Set<string>();
-  const wordCandidates: SegmentedUnitCandidate[] = [];
-  const phraseCandidates: SegmentedUnitCandidate[] = [];
+  const segmentedCandidates: SegmentedUnitCandidate[] = [];
 
   for (const unit of sourceUnits) {
     const answerText = (unit.text || '').trim();
@@ -244,47 +244,19 @@ function buildSegmentedPracticeUnits(sourceUnits: LearningUnit[], sentence: Sent
     const canonical = `${stage}:${canonicalizePracticeText(candidate.text)}`;
     if (!canonical || dedupeMap.has(canonical)) continue;
     dedupeMap.add(canonical);
-
-    if (stage === 'word') wordCandidates.push(candidate);
-    else phraseCandidates.push(candidate);
-  }
-
-  if (!phraseCandidates.length) {
-    for (const unit of sourceUnits) {
-      if (unit.stage !== 'phrase') continue;
-      const answerText = (unit.text || '').trim();
-      if (!answerText) continue;
-      const canonical = `phrase:${canonicalizePracticeText(answerText)}`;
-      if (!canonical || dedupeMap.has(canonical)) continue;
-      dedupeMap.add(canonical);
-      phraseCandidates.push({
-        key: `fallback-${unit.stage}-${unit.order}-${answerText}`,
-        stage: 'phrase',
-        text: answerText,
-        chineseText: unit.chineseText?.trim() || sentence.chineseText || '',
-        order: unit.order,
-      });
-    }
+    segmentedCandidates.push(candidate);
   }
 
   const sentenceUnit = buildSentenceOnlyUnits(sourceUnits);
-  const sortedWords = [...wordCandidates].sort((a, b) => a.order - b.order || a.text.localeCompare(b.text));
-  const sortedPhrases = [...phraseCandidates].sort((a, b) => a.order - b.order || a.text.localeCompare(b.text));
+  const sortedCandidates = [...segmentedCandidates].sort((a, b) => a.order - b.order || a.text.localeCompare(b.text));
 
   const learningUnits: LearningUnit[] = [
-    ...sortedWords.map((candidate, index) => ({
-      id: `seg-word-${index}`,
-      stage: 'word' as const,
+    ...sortedCandidates.map((candidate, index) => ({
+      id: `seg-${candidate.stage}-${index}`,
+      stage: candidate.stage,
       text: candidate.text,
       chineseText: candidate.chineseText,
       order: index,
-    })),
-    ...sortedPhrases.map((candidate, index) => ({
-      id: `seg-phrase-${index}`,
-      stage: 'phrase' as const,
-      text: candidate.text,
-      chineseText: candidate.chineseText,
-      order: 100 + index,
     })),
     ...sentenceUnit,
   ];
@@ -460,7 +432,7 @@ const currentSourceSentenceIndex = computed(() => {
   return index >= 0 ? index : 0;
 });
 const visibleReadyPromptItems = computed(() => practiceItems.value);
-const shouldAutoShowReadyPrompt = computed(() => !!currentSentence.value && !audioUnlocked.value && !canResumeFromCheckpoint.value);
+const shouldAutoShowReadyPrompt = computed(() => !!currentSentence.value && !audioUnlocked.value);
 const readyPromptVisible = computed(() => (practiceDataReady.value && shouldAutoShowReadyPrompt.value) || learningContentVisible.value);
 const ignoreCaseEnabled = computed(() => currentUser.value?.ignoreCase ?? true);
 const ignorePersonNamesEnabled = computed(() => currentUser.value?.ignorePersonNames ?? false);
@@ -470,14 +442,17 @@ const shouldShowChineseHint = computed(() => practiceMode.value === 'translate')
 const isListeningMode = computed(() => practiceMode.value === 'listening');
 
 function normalizeWord(value: string) {
-  const sanitized = value.trim().replace(/[.,!?]/g, '');
+  const sanitized = value
+    .trim()
+    .replace(/[’‘]/g, "'")
+    .replace(/[.,!?]/g, '');
   return ignoreCaseEnabled.value ? sanitized.toLowerCase() : sanitized;
 }
 
 function isIgnoredPersonNameWord(token: string) {
   if (!ignorePersonNamesEnabled.value) return false;
   const meta = findWordMeta(token.replace(/[.,!?]+$/g, ''));
-  return meta?.posTag === 'person_name';
+  return meta?.entType === 'PERSON';
 }
 
 function getIgnoredWordIndexes() {
@@ -812,9 +787,6 @@ async function loadPracticeChapterData(id: number) {
   syncInitialSentenceIndex();
   resetForSentence();
   practiceDataReady.value = true;
-  if (canResumeFromCheckpoint.value) {
-    startPracticeAudio('resume');
-  }
 }
 
 function buildPracticeRouteQuery(
@@ -896,9 +868,8 @@ async function leaveToChapterList() {
   pausePromptVisible.value = false;
   if (navCourseId.value) {
     router.push({
-      name: 'course',
+      name: source.value === 'mine' ? 'course-mine' : 'course-plaza',
       params: { courseId: navCourseId.value },
-      query: { source: source.value },
     });
     return;
   }
@@ -950,6 +921,10 @@ function openLearningContent() {
 }
 
 function closeLearningContent() {
+  if (!audioUnlocked.value) {
+    startPracticeAudio(startMode.value);
+    return;
+  }
   learningContentVisible.value = false;
   restoreTypingFocus();
 }
@@ -1802,7 +1777,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="inline-flex h-9 w-9 items-center justify-center rounded-md bg-transparent text-base-content/72 transition hover:bg-primary/8 hover:text-primary"
-            @click="audioUnlocked ? closeLearningContent() : startPracticeAudio(startMode)"
+            @click="closeLearningContent"
           >
             <Icon icon="mdi:close" class="text-[1.35rem]" />
           </button>

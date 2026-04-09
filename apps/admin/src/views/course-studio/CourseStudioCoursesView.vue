@@ -457,7 +457,9 @@ onMounted(load);
 }
 
 .cover-upload__preview {
-  height: 180px;
+  width: 180px;
+  max-width: 100%;
+  aspect-ratio: 3 / 4;
   display: flex;
   align-items: center;
   justify-content: center;

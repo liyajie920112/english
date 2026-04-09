@@ -135,6 +135,27 @@
     font: inherit;
   }
 
+  button,
+  [type="button"],
+  [type="submit"],
+  [type="reset"],
+  [role="button"],
+  .btn,
+  .tab,
+  a[href] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [type="button"]:disabled,
+  [type="submit"]:disabled,
+  [type="reset"]:disabled,
+  [aria-disabled="true"],
+  .btn:disabled,
+  .tab[aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
   ::selection {
     background: color-mix(in srgb, var(--color-primary) 30%, transparent);
   }

@@ -5,6 +5,7 @@ import { parseOrThrow } from '../../lib/http';
 import type { AiService } from './ai.service';
 import {
   generateBySentenceBodySchema,
+  generateCourseCoverBodySchema,
   generateWordMetaBodySchema,
 } from './ai.service';
 
@@ -19,6 +20,10 @@ export function aiController(service: AiService) {
         const { id } = parseOrThrow<IdParam>(idParamSchema, params);
         const parsed = parseOrThrow(generateBySentenceBodySchema, body);
         return service.generateWordMetaForSentence(id, parsed.save ?? true);
+      })
+      .post('/course-cover', ({ body }) => {
+        const parsed = parseOrThrow(generateCourseCoverBodySchema, body);
+        return service.generateCourseCover(parsed);
       }),
   );
 }

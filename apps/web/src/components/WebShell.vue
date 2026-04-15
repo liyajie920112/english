@@ -292,7 +292,7 @@ onBeforeUnmount(() => {
           <li v-for="item in profileActions" :key="item.label">
             <button
               type="button"
-              class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-200/70"
+              class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-300/65 hover:text-base-content"
               @click="onProfileActionClick(item)"
             >
               <Icon :icon="item.icon" class="text-lg text-base-content/75" />
@@ -327,7 +327,7 @@ onBeforeUnmount(() => {
         <div class="border-t border-base-300/70 p-2">
           <button
             type="button"
-            class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-200/70"
+            class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-300/65 hover:text-base-content"
             @click="handleLogout"
           >
             <Icon icon="solar:logout-2-linear" class="text-lg text-base-content/75" />
@@ -359,7 +359,7 @@ onBeforeUnmount(() => {
           <li v-for="item in profileActions" :key="item.label">
             <button
               type="button"
-              class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-200/70"
+              class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-300/65 hover:text-base-content"
               @click="onProfileActionClick(item)"
             >
               <Icon :icon="item.icon" class="text-lg text-base-content/75" />
@@ -394,7 +394,7 @@ onBeforeUnmount(() => {
         <div class="border-t border-base-300/70 p-2">
           <button
             type="button"
-            class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-200/70"
+            class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-300/65 hover:text-base-content"
             @click="handleLogout"
           >
             <Icon icon="solar:logout-2-linear" class="text-lg text-base-content/75" />
@@ -420,12 +420,11 @@ onBeforeUnmount(() => {
         <div class="shrink-0 px-4 pb-2.5 pt-4">
           <div class="flex items-center" :class="sidebarCollapsed ? 'justify-center' : 'gap-3'">
             <div class="avatar">
-              <div class="w-11 rounded-md bg-base-200/55 p-1">
+              <div class="w-12 rounded-md bg-base-200/55 p-1">
                 <img :src="logoSrc" alt="小鸟英语 Logo" @error="onLogoError" />
               </div>
             </div>
             <div v-if="!sidebarCollapsed">
-              <p class="text-[11px] uppercase tracking-[0.35em] text-base-content/35">Bird Club</p>
               <h1 class="text-xl font-black tracking-tight">小鸟英语</h1>
             </div>
           </div>

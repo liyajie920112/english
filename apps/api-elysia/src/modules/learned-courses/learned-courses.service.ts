@@ -1,7 +1,10 @@
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
+import { StorageService } from '../storage/storage.service';
 
 export class LearnedCoursesService {
+  private readonly storageService = new StorageService();
+
   async findByUser(userId: number) {
     const courses = await prisma.course.findMany({
       where: {
@@ -32,13 +35,27 @@ export class LearnedCoursesService {
       },
     });
 
-    return courses.map((course) => ({
-      ...course,
-      chapters: course.chapters.map((chapter) => ({
-        ...chapter,
-        userProgress: chapter.userProgresses[0] ?? null,
-      })),
-    }));
+    return Promise.all(
+      courses.map(async (course) => {
+        const normalizedCourse = {
+          ...course,
+          chapters: course.chapters.map((chapter) => ({
+            ...chapter,
+            userProgress: chapter.userProgresses[0] ?? null,
+          })),
+        };
+        if (!normalizedCourse.coverKey) {
+          return {
+            ...normalizedCourse,
+            coverUrl: null,
+          };
+        }
+        return {
+          ...normalizedCourse,
+          coverUrl: await this.storageService.getSignedObjectUrl(normalizedCourse.coverKey),
+        };
+      }),
+    );
   }
 
   async add(userId: number, courseId: number) {

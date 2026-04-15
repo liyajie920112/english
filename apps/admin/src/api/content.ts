@@ -48,9 +48,7 @@ export const aiApi = {
           usPhonetic?: string;
           ukPhonetic?: string;
           pos?: string;
-          posName?: string;
           tag?: string;
-          tagName?: string;
           entType?:
             | 'PERSON'
             | 'ORG'
@@ -68,7 +66,6 @@ export const aiApi = {
             | 'QUANTITY'
             | 'ORDINAL'
             | 'CARDINAL';
-          entTypeName?: string;
           meaning?: string;
         }>;
         learningUnits: Array<{

@@ -46,6 +46,8 @@ const USER_PUBLIC_SELECT = {
   name: true,
   phoneHash: true,
   phoneEncrypted: true,
+  emailHash: true,
+  emailEncrypted: true,
   avatarUrl: true,
   ignoreCase: true,
   ignorePersonNames: true,
@@ -64,11 +66,15 @@ function isEmailAccount(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
+type AccountType = 'phone' | 'email';
+
 function publicUser(user: {
   id: number;
   name: string;
   phoneHash?: string | null;
   phoneEncrypted?: string | null;
+  emailHash?: string | null;
+  emailEncrypted?: string | null;
   avatarUrl: string | null;
   ignoreCase: boolean;
   ignorePersonNames: boolean;
@@ -84,16 +90,25 @@ function publicUser(user: {
     passwordHash: _passwordHash,
     deletedAt: _deletedAt,
     phoneHash: _phoneHash,
+    emailHash: _emailHash,
     phoneEncrypted,
+    emailEncrypted,
     ...safeUser
   } = user;
 
-  const account = decryptPhone(phoneEncrypted);
+  const decryptedPhone = decryptPhone(phoneEncrypted);
+  const decryptedEmail = decryptPhone(emailEncrypted);
+  const phone = decryptedPhone && isPhoneAccount(decryptedPhone) ? decryptedPhone : null;
+  const email = decryptedEmail && isEmailAccount(decryptedEmail) ? decryptedEmail : null;
+  // 兼容历史数据：邮箱曾落在 phoneEncrypted，读取时兜底。
+  const legacyEmail = !email && decryptedPhone && isEmailAccount(decryptedPhone) ? decryptedPhone : null;
+  const account = phone || email || legacyEmail;
 
   return {
     ...safeUser,
-    // 兼容前端既有字段：此字段现在承载手机号或邮箱
+    email: email || legacyEmail,
     phone: account || null,
+    account: account || null,
   };
 }
 
@@ -103,6 +118,17 @@ export class AuthService {
   private normalizeAccount(account: string) {
     const trimmed = account.trim();
     return isEmailAccount(trimmed) ? trimmed.toLowerCase() : trimmed;
+  }
+
+  private resolveAccount(account: string) {
+    const normalized = this.normalizeAccount(account);
+    if (isPhoneAccount(normalized)) {
+      return { account: normalized, accountType: 'phone' as const };
+    }
+    if (isEmailAccount(normalized)) {
+      return { account: normalized, accountType: 'email' as const };
+    }
+    throw new HttpError(400, '请输入正确的手机号或邮箱');
   }
 
   private assertAuthCode(account: string, code: string) {
@@ -185,7 +211,7 @@ export class AuthService {
   }
 
   async sendSmsCode(dto: { account: string; scene?: 'login' | 'register' | 'reset-password' }) {
-    const account = this.normalizeAccount(dto.account);
+    const { account, accountType } = this.resolveAccount(dto.account);
     const scene = dto.scene || 'login';
     const existingUser = await this.findUserByAccount(account);
 
@@ -205,7 +231,7 @@ export class AuthService {
       }
     }
 
-    const channel = isEmailAccount(account) ? 'email' : 'sms';
+    const channel = accountType === 'email' ? 'email' : 'sms';
     const code = channel === 'email' ? this.generateVerifyCode() : env.authSmsTestCode;
 
     if (channel === 'email') {
@@ -253,19 +279,38 @@ export class AuthService {
       id: number;
       phoneHash?: string | null;
       phoneEncrypted?: string | null;
+      emailHash?: string | null;
+      emailEncrypted?: string | null;
     },
     normalizedAccount: string,
+    accountType: AccountType,
   ) {
     const patch: {
-      phoneHash?: string;
-      phoneEncrypted?: string;
+      phoneHash?: string | null;
+      phoneEncrypted?: string | null;
+      emailHash?: string | null;
+      emailEncrypted?: string | null;
     } = {};
 
-    if (!user.phoneHash) {
-      patch.phoneHash = hashPhone(normalizedAccount);
-    }
-    if (!user.phoneEncrypted) {
-      patch.phoneEncrypted = encryptPhone(normalizedAccount);
+    if (accountType === 'phone') {
+      if (!user.phoneHash) {
+        patch.phoneHash = hashPhone(normalizedAccount);
+      }
+      if (!user.phoneEncrypted || decryptPhone(user.phoneEncrypted) !== normalizedAccount) {
+        patch.phoneEncrypted = encryptPhone(normalizedAccount);
+      }
+    } else {
+      if (!user.emailHash) {
+        patch.emailHash = hashPhone(normalizedAccount);
+      }
+      if (!user.emailEncrypted || decryptPhone(user.emailEncrypted) !== normalizedAccount) {
+        patch.emailEncrypted = encryptPhone(normalizedAccount);
+      }
+      const legacyPhoneValue = decryptPhone(user.phoneEncrypted);
+      if (legacyPhoneValue && legacyPhoneValue === normalizedAccount && !isPhoneAccount(legacyPhoneValue)) {
+        patch.phoneHash = null;
+        patch.phoneEncrypted = null;
+      }
     }
 
     if (Object.keys(patch).length) {
@@ -274,23 +319,67 @@ export class AuthService {
   }
 
   private async findUserByAccount(account: string) {
+    const { accountType } = this.resolveAccount(account);
     const accountHash = hashPhone(account);
     const select = { ...USER_PUBLIC_SELECT, deletedAt: true, passwordHash: true };
 
-    let user = await prisma.user.findFirst({
-      where: {
-        deletedAt: null,
-        phoneHash: accountHash,
-      },
-      select,
-    });
+    let user =
+      accountType === 'phone'
+        ? await prisma.user.findFirst({
+            where: {
+              deletedAt: null,
+              phoneHash: accountHash,
+            },
+            select,
+          })
+        : await prisma.user.findFirst({
+            where: {
+              deletedAt: null,
+              emailHash: accountHash,
+            },
+            select,
+          });
 
-    if (!user) {
+    if (!user && accountType === 'phone') {
       const candidates = await prisma.user.findMany({
         where: { deletedAt: null, phoneHash: null, phoneEncrypted: { not: null } },
         select,
       });
       user = candidates.find((item) => decryptPhone(item.phoneEncrypted) === account) || null;
+    }
+
+    if (!user && accountType === 'email') {
+      const candidates = await prisma.user.findMany({
+        where: { deletedAt: null, emailHash: null, emailEncrypted: { not: null } },
+        select,
+      });
+      user = candidates.find((item) => decryptPhone(item.emailEncrypted) === account) || null;
+    }
+
+    if (!user && accountType === 'email') {
+      // 兼容旧数据：邮箱曾写入 phoneHash/phoneEncrypted。
+      const legacyUser = await prisma.user.findFirst({
+        where: {
+          deletedAt: null,
+          phoneHash: accountHash,
+        },
+        select,
+      });
+      if (legacyUser && decryptPhone(legacyUser.phoneEncrypted) === account) {
+        user = legacyUser;
+      }
+
+      if (!user) {
+        const legacyCandidates = await prisma.user.findMany({
+          where: { deletedAt: null, phoneHash: null, phoneEncrypted: { not: null } },
+          select,
+        });
+        user =
+          legacyCandidates.find((item) => {
+            const decrypted = decryptPhone(item.phoneEncrypted);
+            return !!decrypted && isEmailAccount(decrypted) && decrypted === account;
+          }) || null;
+      }
     }
 
     return user;
@@ -330,24 +419,25 @@ export class AuthService {
   }
 
   async registerByPhone(dto: { account: string; code: string; password: string }) {
-    const account = this.normalizeAccount(dto.account);
+    const { account, accountType } = this.resolveAccount(dto.account);
     const accountHash = hashPhone(account);
     this.assertAuthCode(account, dto.code);
 
-    const exists = await prisma.user.findFirst({
-      where: {
-        deletedAt: null,
-        phoneHash: accountHash,
-      },
-      select: { id: true },
-    });
+    const exists = await this.findUserByAccount(account);
     if (exists) throw new HttpError(409, '手机号/邮箱已注册');
 
     const user = await prisma.user.create({
       data: {
         name: this.createUserNameByAccount(account),
-        phoneHash: accountHash,
-        phoneEncrypted: encryptPhone(account),
+        ...(accountType === 'phone'
+          ? {
+              phoneHash: accountHash,
+              phoneEncrypted: encryptPhone(account),
+            }
+          : {
+              emailHash: accountHash,
+              emailEncrypted: encryptPhone(account),
+            }),
         avatarUrl: null,
         passwordHash: hashPassword(dto.password),
       },
@@ -359,7 +449,7 @@ export class AuthService {
   }
 
   async loginByPhonePassword(dto: { account: string; password: string }) {
-    const account = this.normalizeAccount(dto.account);
+    const { account, accountType } = this.resolveAccount(dto.account);
 
     const user = await this.findUserByAccount(account);
 
@@ -367,14 +457,14 @@ export class AuthService {
       throw new HttpError(401, '手机号/邮箱或密码错误');
     }
 
-    await this.upgradeLegacyAccountStorage(user, account);
+    await this.upgradeLegacyAccountStorage(user, account, accountType);
 
     const token = await this.createSession(user.id);
     return { token, user: await this.getPublicUserById(user.id) };
   }
 
   async loginByPhoneCode(dto: { account: string; code: string }) {
-    const account = this.normalizeAccount(dto.account);
+    const { account, accountType } = this.resolveAccount(dto.account);
     this.assertAuthCode(account, dto.code);
 
     const user = await this.findUserByAccount(account);
@@ -383,14 +473,14 @@ export class AuthService {
       throw new HttpError(404, '账号未注册，请先注册账号');
     }
 
-    await this.upgradeLegacyAccountStorage(user, account);
+    await this.upgradeLegacyAccountStorage(user, account, accountType);
 
     const token = await this.createSession(user.id);
     return { token, user: await this.getPublicUserById(user.id) };
   }
 
   async verifyResetCode(dto: VerifyResetCodeInput) {
-    const account = this.normalizeAccount(dto.account);
+    const { account } = this.resolveAccount(dto.account);
     this.assertAuthCode(account, dto.code);
 
     const user = await this.findUserByAccount(account);
@@ -412,7 +502,7 @@ export class AuthService {
   }
 
   async resetPasswordByCode(dto: ResetPasswordByCodeInput) {
-    const account = this.normalizeAccount(dto.account);
+    const { account } = this.resolveAccount(dto.account);
     const user = await this.findUserByAccount(account);
     if (!user) {
       throw new HttpError(404, '账号未注册，请先注册账号');

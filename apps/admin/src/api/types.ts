@@ -28,6 +28,7 @@ export interface Course {
 
 export interface CourseCategory {
   id: number;
+  code: string;
   name: string;
   order: number;
   parentId?: number | null;
@@ -73,9 +74,7 @@ export interface SentenceWordMeta {
   usPhonetic?: string | null;
   ukPhonetic?: string | null;
   pos?: string | null;
-  posName?: string | null;
   tag?: string | null;
-  tagName?: string | null;
   entType?:
     | 'PERSON'
     | 'ORG'
@@ -94,7 +93,6 @@ export interface SentenceWordMeta {
     | 'ORDINAL'
     | 'CARDINAL'
     | null;
-  entTypeName?: string | null;
   meaning?: string | null;
 }
 

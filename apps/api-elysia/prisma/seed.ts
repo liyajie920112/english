@@ -74,13 +74,13 @@ async function main() {
   });
 
   const primary = await prisma.courseCategory.create({
-    data: { name: '中小学同步', order: 1 },
+    data: { code: 'primary-sync', name: '中小学同步', order: 1 },
   });
   const grade7 = await prisma.courseCategory.create({
-    data: { name: '7年级', order: 1, parentId: primary.id },
+    data: { code: 'grade-7', name: '7年级', order: 1, parentId: primary.id },
   });
   const pep = await prisma.courseCategory.create({
-    data: { name: '人教版', order: 1, parentId: grade7.id },
+    data: { code: 'pep', name: '人教版', order: 1, parentId: grade7.id },
   });
 
   const course = await prisma.course.create({

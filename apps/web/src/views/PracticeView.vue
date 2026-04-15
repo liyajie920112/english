@@ -29,6 +29,7 @@ import WordInputRow from '../components/WordInputRow.vue';
 import PracticeAnswerCard from '../components/PracticeAnswerCard.vue';
 import { useAuth } from '../composables/useAuth';
 import { disposeTtsAudioUrls, getTtsAudioUrl } from '../composables/useTtsCache';
+import { resolvePosName, resolveTagName } from '../config/linguistics';
 
 const route = useRoute();
 const router = useRouter();
@@ -92,8 +93,10 @@ const preloadedTtsMap = new Map<string, string>();
 const typingFxPool: HTMLAudioElement[] = [];
 const errorFx = new Audio('/sounds/error.mp3');
 const rightFx = new Audio('/sounds/right.mp3');
+const finishFx = new Audio('/sounds/practice-finish.mp3');
 const rowRef = ref<InstanceType<typeof WordInputRow> | null>(null);
 const practiceStageRef = ref<HTMLElement | null>(null);
+const summaryModalRef = ref<HTMLElement | null>(null);
 let playRequestId = 0;
 const prefersReducedMotion = ref(false);
 let reducedMotionMediaQuery: MediaQueryList | null = null;
@@ -226,6 +229,12 @@ function buildSentenceOnlyUnits(sourceUnits: LearningUnit[]) {
 function buildSegmentedPracticeUnits(sourceUnits: LearningUnit[], sentence: Sentence): LearningUnit[] {
   const dedupeMap = new Set<string>();
   const segmentedCandidates: SegmentedUnitCandidate[] = [];
+  const sentenceUnits = buildSentenceOnlyUnits(sourceUnits);
+  const sentenceCanonicalSet = new Set(
+    sentenceUnits
+      .map((unit) => canonicalizePracticeText(unit.text || ''))
+      .filter(Boolean),
+  );
 
   for (const unit of sourceUnits) {
     const answerText = (unit.text || '').trim();
@@ -241,13 +250,17 @@ function buildSegmentedPracticeUnits(sourceUnits: LearningUnit[], sentence: Sent
       order: unit.order,
     };
 
-    const canonical = `${stage}:${canonicalizePracticeText(candidate.text)}`;
-    if (!canonical || dedupeMap.has(canonical)) continue;
+    const normalizedTextCanonical = canonicalizePracticeText(candidate.text);
+    if (!normalizedTextCanonical) continue;
+    // 拆分练习中，若语块与整句文本等价，则只保留整句，避免重复练习。
+    if (sentenceCanonicalSet.has(normalizedTextCanonical)) continue;
+
+    const canonical = `${stage}:${normalizedTextCanonical}`;
+    if (dedupeMap.has(canonical)) continue;
     dedupeMap.add(canonical);
     segmentedCandidates.push(candidate);
   }
 
-  const sentenceUnit = buildSentenceOnlyUnits(sourceUnits);
   const sortedCandidates = [...segmentedCandidates].sort((a, b) => a.order - b.order || a.text.localeCompare(b.text));
 
   const learningUnits: LearningUnit[] = [
@@ -258,7 +271,7 @@ function buildSegmentedPracticeUnits(sourceUnits: LearningUnit[], sentence: Sent
       chineseText: candidate.chineseText,
       order: index,
     })),
-    ...sentenceUnit,
+    ...sentenceUnits,
   ];
 
   return learningUnits;
@@ -304,6 +317,23 @@ const ringMetrics = computed(() => [
   { label: '整体正确率', percent: overallAccuracyRate.value, display: `${overallAccuracyRate.value}%`, color: '#22c55e' },
   { label: '重听占比', percent: replayRate.value, display: `${replayRate.value}%`, color: '#ef4444' },
 ]);
+const SUMMARY_RING_RADIUS = 42;
+const SUMMARY_RING_CIRCUMFERENCE = 2 * Math.PI * SUMMARY_RING_RADIUS;
+
+function clampPercent(value: number) {
+  return Math.min(100, Math.max(0, Math.round(value)));
+}
+
+function summaryRingPercent(item: { label: string; percent: number }) {
+  if (item.label === '完成率') return clampPercent(completionRate.value);
+  return clampPercent(item.percent);
+}
+
+function ringStrokeDasharray(percent: number) {
+  const normalized = clampPercent(percent);
+  const progressLength = (SUMMARY_RING_CIRCUMFERENCE * normalized) / 100;
+  return `${progressLength} ${SUMMARY_RING_CIRCUMFERENCE}`;
+}
 const gradeLetter = computed(() => {
   if (completedCount.value === practiceItems.value.length && firstHitRate.value >= 80) return 'S';
   if (firstHitRate.value >= 60) return 'A';
@@ -330,7 +360,7 @@ const answerDisplayItems = computed(() =>
       word: token.word,
       punctuation: token.punctuation,
       phonetic: getPhonetic(token.word),
-      pos: meta?.pos || '',
+      pos: resolvePosName(meta?.pos) || resolveTagName(meta?.tag) || '',
       meaning: hideWordMeaning ? '' : meta?.meaning || '',
       underlineColor: answerColor(idx),
     };
@@ -631,6 +661,82 @@ function triggerSuccessFireworks(stage: PracticeItem['stage']) {
     colors,
     shapes: ['square', 'circle'],
     disableForReducedMotion: true,
+  });
+}
+
+function playFinishFx() {
+  finishFx.currentTime = 0;
+  void finishFx.play().catch(() => {
+    // ignore blocked play
+  });
+}
+
+function getSummaryConfettiOrigins() {
+  const fallbackY = 0.14;
+  const fallbackLeftX = 0.22;
+  const fallbackRightX = 0.78;
+  const el = summaryModalRef.value;
+  if (!el) {
+    return {
+      left: { x: fallbackLeftX, y: fallbackY },
+      right: { x: fallbackRightX, y: fallbackY },
+    };
+  }
+
+  const rect = el.getBoundingClientRect();
+  const viewportWidth = window.innerWidth || 1;
+  const viewportHeight = window.innerHeight || 1;
+  const normalizedY = Math.min(Math.max((rect.top + 24) / viewportHeight, 0.08), 0.36);
+  const leftX = Math.min(Math.max((rect.left + 28) / viewportWidth, 0.05), 0.95);
+  const rightX = Math.min(Math.max((rect.right - 28) / viewportWidth, 0.05), 0.95);
+
+  return {
+    left: { x: leftX, y: normalizedY },
+    right: { x: rightX, y: normalizedY },
+  };
+}
+
+function triggerSummaryFireworks() {
+  if (prefersReducedMotion.value) return;
+  const origins = getSummaryConfettiOrigins();
+  const colors = ['#ff7a59', '#ffb04c', '#ffd166', '#ff8fab', '#7dd3fc', '#ffffff'];
+  void confetti({
+    particleCount: 90,
+    spread: 72,
+    startVelocity: 44,
+    scalar: 1.02,
+    ticks: 68,
+    gravity: 1.06,
+    drift: 0.08,
+    angle: 58,
+    origin: origins.left,
+    colors,
+    shapes: ['square', 'circle'],
+    disableForReducedMotion: true,
+  });
+  void confetti({
+    particleCount: 90,
+    spread: 72,
+    startVelocity: 44,
+    scalar: 1.02,
+    ticks: 68,
+    gravity: 1.06,
+    drift: -0.08,
+    angle: 122,
+    origin: origins.right,
+    colors,
+    shapes: ['square', 'circle'],
+    disableForReducedMotion: true,
+  });
+}
+
+function triggerSummaryCelebration() {
+  if (!audioUnlocked.value) return;
+  playFinishFx();
+  void nextTick(() => {
+    requestAnimationFrame(() => {
+      triggerSummaryFireworks();
+    });
   });
 }
 
@@ -1270,6 +1376,14 @@ function formatTime(seconds: number) {
   return `${hh}:${mm}:${ss}`;
 }
 
+function formatMinutesSeconds(seconds: number) {
+  const safeSeconds = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(safeSeconds / 60);
+  const remainSeconds = safeSeconds % 60;
+  if (minutes <= 0) return `${remainSeconds}秒`;
+  return `${minutes}分${remainSeconds}秒`;
+}
+
 function onGlobalKeydown(event: KeyboardEvent) {
   if (!isListeningMode.value && event.ctrlKey && event.key === ';') {
     event.preventDefault();
@@ -1376,6 +1490,11 @@ watch(showAnswer, (visible) => {
   void persistPracticeProgress();
 });
 
+watch(summaryVisible, (visible, wasVisible) => {
+  if (!visible || wasVisible) return;
+  triggerSummaryCelebration();
+});
+
 watch(audioUnlocked, (ready) => {
   if (!ready) return;
   const focusIndex = Math.max(activeWordIndex.value, 0);
@@ -1398,10 +1517,13 @@ onMounted(async () => {
   chapterCompletionReported.value = false;
   errorFx.preload = 'auto';
   rightFx.preload = 'auto';
+  finishFx.preload = 'auto';
   errorFx.volume = 0.9;
   rightFx.volume = 0.9;
+  finishFx.volume = 0.95;
   errorFx.load();
   rightFx.load();
+  finishFx.load();
   reducedMotionMediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   prefersReducedMotion.value = reducedMotionMediaQuery.matches;
   handleReducedMotionChange = (event: MediaQueryListEvent) => {
@@ -1453,6 +1575,7 @@ onBeforeUnmount(() => {
     audioPlayer.pause();
     audioPlayer = null;
   }
+  finishFx.pause();
   preloadedTtsMap.clear();
   typingFxPool.length = 0;
   disposeTtsAudioUrls();
@@ -1824,98 +1947,136 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="summaryVisible" class="summary-mask">
-      <section class="summary-modal card w-full max-w-6xl rounded-[2rem] border border-base-300 bg-base-100 shadow-2xl">
-        <header class="summary-head flex flex-col gap-4 border-b border-base-300 px-6 py-5 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+      <section ref="summaryModalRef" class="summary-modal card w-full max-w-5xl rounded-xl border border-base-300 bg-base-100 shadow-2xl lg:w-[46%]">
+        <header class="summary-head flex flex-col gap-3 border-b border-base-300 px-4 py-3 lg:flex-row lg:items-center lg:justify-between lg:px-5">
           <div>
-            <p class="text-xs uppercase tracking-[0.3em] text-base-content/40">Practice Summary</p>
-            <h2 class="mt-2 text-3xl font-black tracking-tight md:text-4xl">练习结算</h2>
+            <h4 class="text-xl font-black tracking-tight md:text-2xl">练习结算</h4>
           </div>
           <div class="summary-links flex flex-wrap gap-2">
-            <button type="button" class="btn btn-outline rounded-full" @click="router.push({ name: 'HomeView' })">回到首页</button>
-            <button type="button" class="btn btn-outline rounded-full" @click="router.back()">课程列表</button>
+            <button type="button" class="btn btn-outline btn-sm rounded-full" @click="router.push({ name: 'HomeView' })">回到首页</button>
+            <button type="button" class="btn btn-outline btn-sm rounded-full" @click="router.back()">课程列表</button>
           </div>
         </header>
 
-        <section class="summary-grade grid gap-5 border-b border-base-300 px-6 py-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:px-8">
-          <div class="grade-left flex items-end gap-3">
-            <strong class="text-7xl font-black leading-none text-primary md:text-8xl">{{ gradeLetter }}</strong>
-            <span class="pb-2 text-3xl font-bold text-base-content/75 md:text-5xl">/ {{ score }} 分</span>
-          </div>
-          <div class="grade-right grid grid-cols-3 gap-3">
-            <div class="rounded-[1.4rem] border border-base-300 bg-base-200/60 p-4 text-center">
-              <strong class="block text-4xl font-black">{{ completedCount }}</strong><span class="mt-1 block text-sm text-base-content/55">完成</span>
-            </div>
-            <div class="rounded-[1.4rem] border border-base-300 bg-base-200/60 p-4 text-center">
-              <strong class="block text-4xl font-black">{{ firstHitSentenceIndexes.size }}</strong><span class="mt-1 block text-sm text-base-content/55">一次命中</span>
-            </div>
-            <div class="rounded-[1.4rem] border border-base-300 bg-base-200/60 p-4 text-center">
-              <strong class="block text-4xl font-black">{{ skippedCount }}</strong><span class="mt-1 block text-sm text-base-content/55">跳过</span>
-            </div>
+        <section class="summary-overview border-b border-base-300 px-4 py-3 lg:px-5">
+          <div class="grid gap-3">
+            <article class="min-w-0">
+              <div class="summary-score-line flex w-full flex-wrap items-end gap-x-4 gap-y-2 md:flex-nowrap md:justify-between">
+                <div class="flex items-end gap-3 leading-none">
+                  <strong class="text-6xl font-black text-primary md:text-7xl">{{ gradeLetter }}</strong>
+                  <span class="pb-1 text-2xl font-bold tabular-nums text-base-content/80 md:text-4xl">{{ score }} 分</span>
+                </div>
+                <div class="summary-score-meta flex flex-wrap items-center gap-2 pb-1 md:ml-auto md:justify-end">
+                  <span class="summary-score-chip">
+                    <em>完成</em>
+                    <strong>{{ completedCount }} / {{ practiceItems.length }}</strong>
+                  </span>
+                  <span class="summary-score-chip">
+                    <em>一次命中</em>
+                    <strong>{{ firstHitSentenceIndexes.size }}</strong>
+                  </span>
+                  <span class="summary-score-chip">
+                    <em>跳过</em>
+                    <strong>{{ skippedCount }}</strong>
+                  </span>
+                </div>
+              </div>
+            </article>
+
+            <article class="summary-inline-metrics grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-base-300 pt-3 md:grid-cols-4">
+              <div class="summary-inline-metric">
+                <p class="summary-inline-metric__label">练习时长</p>
+                <strong class="summary-inline-metric__value">{{ formatMinutesSeconds(elapsedSeconds) }}</strong>
+              </div>
+              <div class="summary-inline-metric">
+                <p class="summary-inline-metric__label">答题次数</p>
+                <strong class="summary-inline-metric__value">{{ totalChecks }}</strong>
+              </div>
+              <div class="summary-inline-metric">
+                <p class="summary-inline-metric__label">最大连击</p>
+                <strong class="summary-inline-metric__value">{{ maxStreak }}</strong>
+              </div>
+              <div class="summary-inline-metric">
+                <p class="summary-inline-metric__label">平均用时</p>
+                <strong class="summary-inline-metric__value">{{ formatMinutesSeconds(averageSecondsPerSentence) }}</strong>
+              </div>
+            </article>
           </div>
         </section>
 
-        <section class="summary-stats stats stats-vertical border-b border-base-300 bg-base-100 lg:stats-horizontal">
-          <article class="stat place-items-center px-6 py-5 text-center">
-            <p class="stat-title">练习时长</p>
-            <strong class="stat-value text-4xl">{{ formatTime(elapsedSeconds) }}</strong>
-          </article>
-          <article class="stat place-items-center px-6 py-5 text-center">
-            <p class="stat-title">答题次数</p>
-            <strong class="stat-value text-4xl">{{ totalChecks }}</strong>
-          </article>
-          <article class="stat place-items-center px-6 py-5 text-center">
-            <p class="stat-title">最大连击</p>
-            <strong class="stat-value text-4xl">{{ maxStreak }}</strong>
-          </article>
-        </section>
-
-        <section class="summary-analysis px-6 py-6 lg:px-8">
-          <h3 class="text-2xl font-black tracking-tight">数据分析</h3>
-          <div class="analysis-grid mt-5 grid gap-4 md:grid-cols-3 xl:grid-cols-5">
+        <section class="summary-analysis px-4 py-3 lg:px-5">
+          <h3 class="text-lg font-black tracking-tight">数据分析</h3>
+          <div class="summary-ring-grid mt-2">
             <article
               v-for="item in ringMetrics"
               :key="item.label"
-              class="ring-card rounded-[1.6rem] border border-base-300 bg-base-100 p-5 text-center shadow-sm"
+              class="summary-ring-item px-1 py-1"
+              :style="{
+                '--ring-track': 'color-mix(in srgb, var(--color-base-content) 20%, transparent)',
+              }"
             >
               <div class="flex justify-center">
-                <div
-                  class="radial-progress"
-                  :style="{
-                    '--value': String(item.percent),
-                    '--size': '7rem',
-                    '--thickness': '0.7rem',
-                    color: item.color,
-                  }"
-                  role="progressbar"
-                >
-                  <strong class="text-base font-black text-base-content">{{ item.display }}</strong>
+                <div class="summary-ring-svg-wrap">
+                  <svg class="summary-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+                    <circle class="summary-ring-track" cx="50" cy="50" :r="SUMMARY_RING_RADIUS" />
+                    <circle
+                      class="summary-ring-value"
+                      cx="50"
+                      cy="50"
+                      :r="SUMMARY_RING_RADIUS"
+                      :stroke="item.color"
+                      :style="{
+                        strokeDasharray: ringStrokeDasharray(summaryRingPercent(item)),
+                        strokeDashoffset: '0',
+                      }"
+                    />
+                  </svg>
+                  <strong class="summary-ring-item__value text-xs font-black text-base-content">{{
+                    `${summaryRingPercent(item)}%`
+                  }}</strong>
                 </div>
               </div>
-              <span class="mt-4 block text-base font-semibold text-base-content/70">{{ item.label }}</span>
+              <p class="mt-1 text-center text-[11px] font-semibold text-base-content/72">{{ item.label }}</p>
             </article>
-            <article class="ring-card ring-text rounded-[1.6rem] border border-base-300 bg-base-100 p-5 text-center shadow-sm">
+
+            <article class="summary-ring-item summary-ring-item--text px-1 py-1">
               <div class="flex justify-center">
-                <div
-                  class="radial-progress text-base-content/30"
-                  :style="{
-                    '--value': '100',
-                    '--size': '7rem',
-                    '--thickness': '0.7rem',
-                  }"
-                  role="progressbar"
-                >
-                  <strong class="text-base font-black text-base-content">{{ averageSecondsPerSentence }}秒</strong>
+                <div class="summary-ring-svg-wrap" style="--ring-track: color-mix(in srgb, var(--color-base-content) 20%, transparent)">
+                  <svg class="summary-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+                    <circle class="summary-ring-track" cx="50" cy="50" :r="SUMMARY_RING_RADIUS" />
+                    <circle
+                      class="summary-ring-value"
+                      cx="50"
+                      cy="50"
+                      :r="SUMMARY_RING_RADIUS"
+                      stroke="color-mix(in srgb, var(--color-base-content) 36%, transparent)"
+                      :style="{
+                        strokeDasharray: ringStrokeDasharray(100),
+                        strokeDashoffset: '0',
+                      }"
+                    />
+                  </svg>
+                  <strong class="summary-ring-item__value text-xs font-black text-base-content">{{ averageSecondsPerSentence }}秒</strong>
                 </div>
               </div>
-              <span class="mt-4 block text-base font-semibold text-base-content/70">平均用时</span>
+              <p class="mt-1 text-center text-[11px] font-semibold text-base-content/72">平均用时</p>
             </article>
           </div>
         </section>
 
-        <footer class="summary-actions flex flex-wrap justify-end gap-3 border-t border-base-300 px-6 py-5 lg:px-8">
-          <button type="button" class="btn btn-outline rounded-full" :disabled="!prevChapterId" @click="goPrevLesson">上一课</button>
-          <button type="button" class="btn btn-primary rounded-full px-8" @click="resetPractice">再来一次</button>
-          <button type="button" class="btn btn-outline rounded-full" :disabled="!nextChapterId" @click="goNextLesson">下一课</button>
+        <footer class="summary-actions flex flex-wrap justify-end gap-2 border-t border-base-300 px-4 py-3 lg:px-5">
+          <button type="button" class="btn btn-outline btn-sm gap-1.5 rounded-full" :disabled="!prevChapterId" @click="goPrevLesson">
+            <Icon icon="solar:alt-arrow-left-linear" class="text-base" />
+            <span>上一课</span>
+          </button>
+          <button type="button" class="btn btn-outline btn-sm gap-1.5 rounded-full px-6" @click="resetPractice">
+            <Icon icon="solar:restart-linear" class="text-base" />
+            <span>再来一次</span>
+          </button>
+          <button type="button" class="btn btn-primary btn-sm gap-1.5 rounded-full" :disabled="!nextChapterId" @click="goNextLesson">
+            <span>下一课</span>
+            <Icon icon="solar:alt-arrow-right-linear" class="text-base" />
+          </button>
         </footer>
       </section>
     </div>
@@ -2036,6 +2197,161 @@ onBeforeUnmount(() => {
 .summary-modal {
   max-height: calc(100vh - 32px);
   overflow: auto;
+}
+
+.summary-modal::-webkit-scrollbar {
+  width: 8px;
+}
+
+.summary-modal::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-base-content) 18%, transparent);
+}
+
+.summary-inline-metrics {
+  align-items: stretch;
+}
+
+.summary-score-line {
+  align-content: flex-end;
+}
+
+.summary-score-meta {
+  min-height: 40px;
+}
+
+.summary-score-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  line-height: 1.2;
+  color: color-mix(in srgb, var(--color-base-content) 84%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 14%, var(--color-base-100));
+  border: 1px solid color-mix(in srgb, var(--color-primary) 28%, var(--color-base-300));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+.summary-score-chip em {
+  font-style: normal;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--color-base-content) 70%, transparent);
+}
+
+.summary-score-chip strong {
+  font-weight: 800;
+  font-size: 15px;
+  color: color-mix(in srgb, var(--color-base-content) 92%, transparent);
+}
+
+.summary-inline-metric {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  border-left: none;
+  padding-left: 0;
+  min-width: 0;
+  min-height: 56px;
+}
+
+.summary-inline-metric:first-child {
+  border-left: none;
+}
+
+.summary-inline-metric__label {
+  font-size: 11px;
+  color: color-mix(in srgb, var(--color-base-content) 60%, transparent);
+  line-height: 1.2;
+}
+
+.summary-inline-metric__value {
+  margin-top: 2px;
+  display: block;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.15;
+  min-height: 1.25em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  letter-spacing: -0.01em;
+  color: color-mix(in srgb, var(--color-base-content) 96%, transparent);
+}
+
+.summary-ring-item {
+  flex: 0 0 auto;
+  width: 108px;
+  min-width: 108px;
+}
+
+.summary-ring-item__value {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+.summary-ring-svg-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 4.8rem;
+  height: 4.8rem;
+}
+
+.summary-ring-svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.summary-ring-track,
+.summary-ring-value {
+  fill: none;
+  stroke-width: 9.5;
+}
+
+.summary-ring-track {
+  stroke: var(--ring-track, color-mix(in srgb, var(--color-base-content) 20%, transparent));
+}
+
+.summary-ring-value {
+  stroke-linecap: butt;
+  transition: stroke-dashoffset 0.28s ease;
+}
+
+.summary-ring-svg-wrap > .summary-ring-item__value {
+  position: absolute;
+  z-index: 1;
+}
+
+.summary-ring-grid {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 14px;
+  overflow-x: auto;
+  padding: 2px 4px;
+}
+
+.summary-ring-grid::-webkit-scrollbar {
+  height: 6px;
+}
+
+.summary-ring-grid::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-base-content) 16%, transparent);
+}
+
+@media (max-width: 1024px) {
+  .summary-inline-metric {
+    border-left: none;
+    padding-left: 0;
+  }
 }
 
 :global(:root[data-theme-mode="dark"]) .practice-screen {

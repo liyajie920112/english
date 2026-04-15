@@ -4,23 +4,39 @@ import { fileURLToPath } from 'node:url';
 import { config } from 'dotenv';
 
 const currentFileDir = dirname(fileURLToPath(import.meta.url));
-const envPaths = [
-  resolve(process.cwd(), '.env'),
-  resolve(process.cwd(), 'apps/api-elysia/.env'),
-  resolve(currentFileDir, '../../.env'),
+const appDir = resolve(currentFileDir, '../..');
+const resolvedMode = (
+  process.env.APP_RUNTIME_ENV?.trim() ||
+  process.env.NODE_ENV?.trim() ||
+  'development'
+).toLowerCase();
+const envFileNames = [
+  '.env',
+  '.env.local',
+  `.env.${resolvedMode}`,
+  `.env.${resolvedMode}.local`,
 ];
+const envDirs = Array.from(new Set([resolve(process.cwd()), appDir]));
 
-for (const envPath of envPaths) {
-  if (existsSync(envPath)) {
-    config({ path: envPath, override: false });
+for (const envDir of envDirs) {
+  for (const envFileName of envFileNames) {
+    const envPath = resolve(envDir, envFileName);
+    if (existsSync(envPath)) {
+      config({ path: envPath, override: true });
+    }
   }
 }
 
 const parsedAdminPhones = (process.env.ADMIN_PHONES?.split(',') || process.env.ADMIN_EMAILS?.split(',') || [])
   .map((item) => item.trim())
   .filter((item) => /^1\d{10}$/.test(item));
+const runtimeEnv = (process.env.APP_RUNTIME_ENV?.trim() || process.env.NODE_ENV?.trim() || resolvedMode).toLowerCase();
 
 export const env = {
+  runtimeEnv,
+  isDevelopment: runtimeEnv === 'development',
+  isProduction: runtimeEnv === 'production',
+  isTest: runtimeEnv === 'test',
   port: Number(process.env.PORT || 3000),
   databaseUrl:
     process.env.DATABASE_URL?.trim() ||

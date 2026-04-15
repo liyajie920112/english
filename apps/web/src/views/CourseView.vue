@@ -19,6 +19,11 @@ const startPromptVisible = ref(false);
 const pendingChapterId = ref<number | null>(null);
 const pendingPracticeMode = ref<'translate' | 'dictation' | 'listening'>('translate');
 const chapterCount = computed(() => course.value?.chapters?.length || 0);
+const headerBreadcrumb = computed(() => ({
+  parentLabel: '我的课程包',
+  parentRoute: '/mine',
+  currentLabel: course.value?.title || '课程详情',
+}));
 const learnedChapterCount = computed(() => {
   return chapterProgress.value.filter((item) => item.completionCount > 0).length;
 });
@@ -216,9 +221,10 @@ function formatRecentPracticeTime(value: string | null) {
 <template>
   <WebShell
     active-menu="mine"
-    content-class="flex-1 overflow-x-hidden px-5 pt-4 pb-4"
+    content-class="flex-1 min-h-0 overflow-hidden px-5 pt-4 pb-4"
+    :header-breadcrumb="headerBreadcrumb"
   >
-    <div class="-mx-5 flex min-h-full flex-col">
+    <div class="-mx-5 flex h-full min-h-0 flex-col overflow-hidden">
       <PracticeModeModal
         :open="startPromptVisible && !!pendingChapter"
         :chapter-title="pendingChapter?.title || ''"
@@ -228,41 +234,10 @@ function formatRecentPracticeTime(value: string | null) {
         @submit="handlePracticeModeSubmit"
       />
 
-      <header class="sticky top-0 z-20 border-b border-base-300/80 bg-base-100">
-        <div class="flex min-h-[68px] w-full items-center justify-between gap-4 px-5 py-3">
-          <div class="min-w-0">
-            <div class="flex items-center gap-3">
-              <div class="flex h-11 w-11 items-center justify-center rounded-md bg-base-200/55 text-base-content">
-                <Icon icon="solar:folder-with-files-linear" class="text-2xl" />
-              </div>
-              <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-3">
-                  <h1 class="truncate text-2xl font-black tracking-[-0.04em] text-base-content">
-                    {{ course?.title || '课程详情' }}
-                  </h1>
-                  <div class="hidden items-center gap-2 text-sm text-base-content/48 sm:flex">
-                    <span>章节</span>
-                    <span class="text-lg font-black text-base-content">{{ chapterCount }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="btn btn-ghost btn-sm h-10 min-h-0 rounded-md px-3 text-sm font-medium normal-case text-base-content/72 shadow-none hover:bg-base-200/80 hover:text-base-content"
-            @click="backToSource"
-          >
-            <Icon icon="solar:alt-arrow-left-linear" class="text-base" />
-            <span>返回</span>
-          </button>
-        </div>
-      </header>
-
-      <div class="flex w-full flex-1 flex-col gap-3 px-5 py-4">
-        <section class="overflow-hidden rounded-lg border border-base-300/55 bg-base-100">
-          <div class="grid gap-0 bg-base-100 xl:grid-cols-[220px_minmax(0,1fr)]">
-            <div class="border-b border-base-300/80 bg-base-100 p-3.5 xl:border-b-0 xl:border-r">
+      <div class="flex h-full w-full min-h-0 basis-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
+        <section class="shrink-0 overflow-hidden rounded-lg border border-base-300/55 bg-base-100">
+          <div class="grid min-h-[220px] gap-0 bg-base-100 xl:grid-cols-[220px_minmax(0,1fr)]">
+            <div class="min-h-[170px] border-b border-base-300/80 bg-base-100 p-3.5 xl:border-b-0 xl:border-r">
               <div
                 class="relative flex h-full min-h-[136px] items-start overflow-hidden rounded-lg p-4"
                 :class="
@@ -337,7 +312,7 @@ function formatRecentPracticeTime(value: string | null) {
           </div>
         </section>
 
-        <section class="border-t border-base-300/80 pb-4 pt-4">
+        <section class="shrink-0 border-t border-base-300/80 pb-4 pt-4">
           <div class="mb-4 flex items-center justify-between">
             <h2 class="text-base font-black tracking-tight text-base-content">课程大纲</h2>
           </div>

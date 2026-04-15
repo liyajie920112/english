@@ -49,7 +49,7 @@ export function resolveApiSentryRelease(release?: string | null) {
 }
 
 function resolveApiSentryEnvironment() {
-  return env.sentryEnvironment || process.env.NODE_ENV || 'development';
+  return env.sentryEnvironment || env.runtimeEnv || 'development';
 }
 
 function resolveApiTraceSampleRate(environment: string) {

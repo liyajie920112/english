@@ -25,6 +25,7 @@ const headerBreadcrumb = computed(() => ({
 const orderedChapters = computed(() =>
   [...(course.value?.chapters || [])].sort((a, b) => a.order - b.order || a.id - b.id),
 );
+const firstChapter = computed(() => orderedChapters.value[0] || null);
 const pendingChapter = computed(() => {
   if (!pendingChapterId.value) return null;
   return orderedChapters.value.find((chapter) => chapter.id === pendingChapterId.value) || null;
@@ -69,6 +70,11 @@ function startPractice(chapterId: number) {
   openStartPrompt(chapterId);
 }
 
+function startFirstChapter() {
+  if (!firstChapter.value) return;
+  startPractice(firstChapter.value.id);
+}
+
 function handlePracticeModeSubmit(payload: {
   mode: PracticeMode;
   action: 'resume' | 'restart';
@@ -104,11 +110,12 @@ function backToPlaza() {
       />
 
       <div class="flex w-full flex-1 flex-col gap-3 px-5 py-4">
-        <section class="overflow-hidden rounded-lg border border-base-300/55 bg-base-100">
-          <div class="grid gap-0 bg-base-100 xl:grid-cols-[220px_minmax(0,1fr)]">
-            <div class="border-b border-base-300/80 bg-base-100 p-3.5 xl:border-b-0 xl:border-r">
+        <section class="h-[192px] overflow-hidden rounded-lg border border-base-300/55 bg-base-100">
+          <div class="grid h-full gap-0 bg-base-100 xl:grid-cols-[min-content_minmax(0,1fr)]">
+            <div class="h-full border-b border-base-300/80 bg-base-100 p-3.5 xl:border-b-0">
+              <div class="flex h-full items-center justify-center">
               <div
-                class="relative flex h-full min-h-[136px] items-start overflow-hidden rounded-lg p-4"
+                class="relative h-full max-w-full aspect-[3/4] overflow-hidden rounded-lg p-4"
                 :class="
                   course?.coverUrl
                     ? 'bg-base-200'
@@ -129,9 +136,11 @@ function backToPlaza() {
                   <p v-if="!course?.coverUrl" class="mt-3 text-xs text-base-content/58">No cover image available</p>
                 </div>
               </div>
+              </div>
             </div>
 
-            <div class="bg-base-100 p-3.5">
+            <div class="flex h-full flex-col justify-between bg-base-100 p-3.5">
+              <div>
               <h1 class="text-[1.55rem] font-black leading-[1.02] tracking-[-0.05em] text-base-content md:text-[1.9rem]">
                 {{ course?.title || '课程详情' }}
               </h1>
@@ -141,6 +150,17 @@ function backToPlaza() {
               <div class="mt-4 inline-flex items-center gap-2 rounded-full bg-base-200/65 px-3 py-1.5 text-xs font-semibold text-base-content/72">
                 <Icon icon="solar:document-text-linear" class="text-sm" />
                 <span>{{ chapterCount }} 个章节可学习</span>
+              </div>
+              </div>
+              <div class="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm h-9 min-h-0 rounded-md px-4 text-sm font-semibold normal-case"
+                  :disabled="!firstChapter"
+                  @click="startFirstChapter"
+                >
+                  开始学习
+                </button>
               </div>
             </div>
           </div>
@@ -170,12 +190,6 @@ function backToPlaza() {
                 <p class="line-clamp-2 min-h-[2.75rem] text-sm leading-5 text-base-content/58">
                   {{ chapter.description || '按顺序完成本章节的句子听写与发音练习。' }}
                 </p>
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-sm mt-3 h-8 min-h-0 rounded-md border border-base-300/70 bg-base-100 px-3 text-xs font-semibold normal-case text-base-content/72 shadow-none hover:border-primary/35 hover:bg-primary/8 hover:text-primary"
-                >
-                  开始学习
-                </button>
               </div>
             </article>
           </div>

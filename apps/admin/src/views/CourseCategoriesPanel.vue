@@ -22,7 +22,8 @@ const editDialogVisible = ref(false);
 const editingId = ref<number | null>(null);
 const createFormRef = ref<FormExpose | null>(null);
 const editFormRef = ref<FormExpose | null>(null);
-const editInitialValues = ref<{ name: string; order: number; parentId: number | null }>({
+const editInitialValues = ref<{ code: string; name: string; order: number; parentId: number | null }>({
+  code: '',
   name: '',
   order: 0,
   parentId: null,
@@ -53,7 +54,7 @@ async function load() {
 }
 
 function openCreate(parentId: number | null = null) {
-  createFormRef.value?.reset({ name: '', order: 0, parentId });
+  createFormRef.value?.reset({ code: '', name: '', order: 0, parentId });
   createDialogVisible.value = true;
 }
 
@@ -61,6 +62,7 @@ async function submitCreate() {
   if (!createFormRef.value) return;
   try {
     const values = await createFormRef.value.submit<{
+      code: string;
       name: string;
       order?: number;
       parentId?: number | null;
@@ -78,6 +80,7 @@ async function submitCreate() {
 async function openEdit(node: CourseCategory) {
   editingId.value = node.id;
   editInitialValues.value = {
+    code: node.code,
     name: node.name,
     order: node.order,
     parentId: node.parentId ?? null,
@@ -91,6 +94,7 @@ async function submitEdit() {
   if (!editFormRef.value || !editingId.value) return;
   try {
     const values = await editFormRef.value.submit<{
+      code?: string;
       name?: string;
       order?: number;
       parentId?: number | null;
@@ -131,6 +135,7 @@ onMounted(load);
         <template #default="{ data }">
           <div class="tree-node">
             <span>{{ data.name }}</span>
+            <small>编码: {{ data.code }}</small>
             <small>排序: {{ data.order }}</small>
             <small>课程: {{ data._count?.courses || 0 }}</small>
             <div class="node-actions">
@@ -147,8 +152,9 @@ onMounted(load);
       <VForm
         ref="createFormRef"
         :schema="createCourseCategorySchema"
-        :initial-values="{ name: '', order: 0, parentId: null }"
+        :initial-values="{ code: '', name: '', order: 0, parentId: null }"
       >
+        <VInput name="code" label="分类编码" placeholder="如 junior_grade_7 / spoken_basic" required />
         <VInput name="name" label="分类名称" placeholder="请输入分类名称" required />
         <div class="inline-fields">
           <VNumber name="order" label="排序" :min="0" />
@@ -167,6 +173,7 @@ onMounted(load);
         :schema="updateCourseCategorySchema"
         :initial-values="editInitialValues"
       >
+        <VInput name="code" label="分类编码" placeholder="如 junior_grade_7 / spoken_basic" required />
         <VInput name="name" label="分类名称" placeholder="请输入分类名称" required />
         <div class="inline-fields">
           <VNumber name="order" label="排序" :min="0" />

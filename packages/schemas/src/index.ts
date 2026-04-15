@@ -6,7 +6,7 @@ const FIELD_LABELS: Record<string, string> = {
   name: '名称',
   phone: '手机号',
   account: '手机号/邮箱',
-  code: '验证码',
+  code: '编码',
   resetToken: '重置令牌',
   confirmPassword: '确认密码',
   password: '密码',
@@ -29,11 +29,8 @@ const FIELD_LABELS: Record<string, string> = {
   usPhonetic: '美式音标',
   ukPhonetic: '英式音标',
   pos: '词性',
-  posName: '词性名称',
   tag: '词法标签',
-  tagName: '词法标签名称',
   entType: '实体类型',
-  entTypeName: '实体类型名称',
   meaning: '词义',
   analysis: '学习解析',
   learningUnits: '学习单元',
@@ -156,6 +153,16 @@ const accountSchema = z
   .min(1, { message: '手机号/邮箱不能为空' })
   .refine((value) => /^1\d{10}$/.test(value) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value), {
     message: '请输入正确的手机号或邮箱',
+  });
+
+const categoryCodeSchema = z
+  .string({ error: '分类编码不能为空' })
+  .trim()
+  .toLowerCase()
+  .min(2, { message: '分类编码长度不能少于2个字符' })
+  .max(64, { message: '分类编码长度不能超过64个字符' })
+  .regex(/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/, {
+    message: '分类编码仅支持小写字母、数字、中划线和下划线，且不能以分隔符开头或结尾',
   });
 
 const codeSchema = z
@@ -529,6 +536,7 @@ export const createCourseSchema = z.object({
 export const updateCourseSchema = createCourseSchema.partial();
 
 export const createCourseCategorySchema = z.object({
+  code: categoryCodeSchema,
   name: requiredString('分类名称', 120),
   order: nonNegativeInt('排序').optional(),
   parentId: optionalCategoryId,
@@ -557,11 +565,8 @@ export const createSentenceSchema = z.object({
         usPhonetic: optionalTrimmedString('美式音标', 120),
         ukPhonetic: optionalTrimmedString('英式音标', 120),
         pos: spacyPosCodeSchema.optional(),
-        posName: optionalTrimmedString('词性名称', 50),
         tag: spacyTagCodeSchema.optional(),
-        tagName: optionalTrimmedString('词法标签名称', 80),
         entType: spacyEntTypeCodeSchema.optional(),
-        entTypeName: optionalTrimmedString('实体类型名称', 80),
         meaning: optionalTrimmedString('词义', 200),
       }),
     )

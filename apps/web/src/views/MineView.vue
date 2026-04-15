@@ -12,6 +12,9 @@ const router = useRouter();
 const courses = ref<Course[]>([]);
 const loading = ref(true);
 const keyword = ref('');
+const removeConfirmVisible = ref(false);
+const removeTargetCourse = ref<Course | null>(null);
+const removing = ref(false);
 
 const coverThemes = [
   'from-[#E8EEFF] via-[#F6F8FF] to-[#C9D9FF]',
@@ -33,9 +36,27 @@ async function loadLearnedCourses() {
   }
 }
 
-async function removeCourse(courseId: number) {
-  await removeLearnedCourse(courseId);
-  courses.value = courses.value.filter((course) => course.id !== courseId);
+function openRemoveConfirm(course: Course) {
+  removeTargetCourse.value = course;
+  removeConfirmVisible.value = true;
+}
+
+function closeRemoveConfirm() {
+  removeConfirmVisible.value = false;
+  removeTargetCourse.value = null;
+}
+
+async function confirmRemoveCourse() {
+  if (!removeTargetCourse.value || removing.value) return;
+  removing.value = true;
+  try {
+    const courseId = removeTargetCourse.value.id;
+    await removeLearnedCourse(courseId);
+    courses.value = courses.value.filter((course) => course.id !== courseId);
+    closeRemoveConfirm();
+  } finally {
+    removing.value = false;
+  }
 }
 
 function openCourse(courseId: number) {
@@ -46,10 +67,6 @@ function getTheme(index: number) {
   return coverThemes[index % coverThemes.length];
 }
 
-function getCourseSentences(course: Course) {
-  return course.chapters?.reduce((total, chapter) => total + (chapter.sentences?.length || 0), 0) || 0;
-}
-
 function getCompletedChapterCount(course: Course) {
   return course.chapters?.filter((chapter) => (chapter.userProgress?.completionCount || 0) > 0).length || 0;
 }
@@ -58,20 +75,6 @@ function getCourseProgressPercent(course: Course) {
   const total = course.chapters?.length || 0;
   if (!total) return 0;
   return Math.max(0, Math.round((getCompletedChapterCount(course) / total) * 100));
-}
-
-function getLearnerCount(course: Course, index: number) {
-  return 1800 + getCourseSentences(course) * 23 + index * 911;
-}
-
-function getAuthorName(course: Course, index: number) {
-  if (course.title.includes('三年级') || course.title.includes('人教')) return '官方';
-  if (course.title.includes('Song') || course.title.includes('音乐')) return 'Pebble321';
-  return ['小鸟英语', 'Amit Jones', 'David Sharma', 'Pebble321'][index % 4];
-}
-
-function formatCount(value: number) {
-  return value.toLocaleString('zh-CN');
 }
 
 const filteredCourses = computed(() => {
@@ -100,65 +103,65 @@ const filteredCourses = computed(() => {
             </div>
           </div>
 
-          <div v-else-if="filteredCourses.length" key="list" class="grid gap-4 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5">
+          <div v-else-if="filteredCourses.length" key="list" class="grid gap-3 md:grid-cols-3 xl:grid-cols-6 2xl:grid-cols-8">
             <article
               v-for="(course, idx) in filteredCourses"
               :key="course.id"
-              class="group relative flex cursor-pointer flex-col overflow-hidden rounded-lg border border-base-300/70 bg-base-100 transition duration-200 hover:border-primary/25"
+              class="group relative flex aspect-[3/4] cursor-pointer flex-col overflow-visible rounded-lg border border-base-300/70 bg-base-100 transition duration-200 hover:-translate-y-0.5 hover:border-primary/30"
               @click="openCourse(course.id)"
             >
-              <figure class="relative aspect-video overflow-hidden bg-gradient-to-br" :class="getTheme(idx)">
-                <img
-                  v-if="course.coverUrl"
-                  :src="course.coverUrl"
-                  :alt="course.title"
-                  class="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
-                />
-                <div
-                  v-if="course.coverUrl"
-                  class="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-black/10"
-                ></div>
-                <div class="absolute right-3 top-3 badge border border-base-300/70 bg-base-100 px-3 py-2 text-[11px] font-semibold text-base-content shadow-none">
-                  {{ getCompletedChapterCount(course) }}/{{ course.chapters?.length || 0 }} 章节
-                </div>
-                <button
-                  type="button"
-                  class="btn btn-circle btn-xs absolute left-3 top-3 border border-base-300/70 bg-base-100 text-base-content shadow-none hover:bg-base-100"
-                  @click.stop="removeCourse(course.id)"
-                >
-                  <Icon icon="solar:trash-bin-minimalistic-linear" class="text-sm" />
-                </button>
-                <div class="absolute inset-x-4 bottom-3">
-                  <h2 class="line-clamp-2 text-[1.08rem] font-extrabold leading-tight text-white drop-shadow-sm">
+              <div class="flex h-full flex-col overflow-hidden rounded-[inherit]">
+                <figure class="relative min-h-0 flex-1 overflow-hidden bg-gradient-to-br" :class="getTheme(idx)">
+                  <img
+                    v-if="course.coverUrl"
+                    :src="course.coverUrl"
+                    :alt="course.title"
+                    class="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-[1.035]"
+                  />
+                  <div
+                    v-if="course.coverUrl"
+                    class="absolute inset-0 bg-gradient-to-t from-black/30 via-black/10 to-transparent"
+                  ></div>
+                  <div
+                    v-if="!course.coverUrl"
+                    class="absolute inset-0 grid place-items-center text-base-content/70"
+                  >
+                    <div class="flex flex-col items-center gap-2">
+                      <Icon icon="solar:book-2-linear" class="text-3xl" />
+                      <span class="text-xs font-semibold">课程封面</span>
+                    </div>
+                  </div>
+
+                  <div class="absolute inset-x-0 bottom-0 p-2.5">
+                    <div class="rounded-md border border-white/25 bg-black/42 px-2.5 py-2 backdrop-blur-[1px]">
+                      <div class="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-white/90">
+                        <span>{{ getCompletedChapterCount(course) }}/{{ course.chapters?.length || 0 }} 章节</span>
+                        <span>{{ getCourseProgressPercent(course) }}%</span>
+                      </div>
+                      <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/25">
+                        <div
+                          class="h-full rounded-full bg-white transition-all duration-300"
+                          :style="{ width: `${getCourseProgressPercent(course)}%` }"
+                        ></div>
+                      </div>
+                    </div>
+                  </div>
+                </figure>
+
+                <div class="border-t border-base-300/65 bg-base-100 px-3 py-2.5">
+                  <h2 class="line-clamp-2 min-h-[2.5rem] text-[14px] font-extrabold leading-5 text-base-content">
                     {{ course.title }}
                   </h2>
                 </div>
-              </figure>
-
-              <div class="flex flex-1 flex-col gap-3 px-4 py-4">
-                <p class="line-clamp-2 min-h-[2.9rem] text-sm leading-6 text-base-content/62">
-                  {{ course.description || '从基础到场景表达，适合章节化持续练习。' }}
-                </p>
-
-                <div class="rounded-md bg-base-200/40 px-3 py-2.5">
-                  <div class="mb-2 flex items-center justify-between text-xs font-medium text-base-content/62">
-                    <span>学习进度</span>
-                    <span>{{ getCourseProgressPercent(course) }}%</span>
-                  </div>
-                  <progress class="progress progress-primary h-1.5 rounded-full" :value="getCourseProgressPercent(course)" max="100"></progress>
-                </div>
-
-                <div class="mt-auto flex items-center justify-between pt-3 text-sm text-base-content/60">
-                  <span class="inline-flex items-center gap-2 truncate">
-                    <Icon icon="solar:user-rounded-linear" class="text-base" />
-                    {{ getAuthorName(course, idx) }}
-                  </span>
-                  <span class="inline-flex items-center gap-2 font-medium">
-                    <Icon icon="solar:users-group-rounded-linear" class="text-base" />
-                    {{ formatCount(getLearnerCount(course, idx)) }}
-                  </span>
-                </div>
               </div>
+
+              <button
+                type="button"
+                class="absolute right-1 top-1 z-20 inline-flex h-8 w-8 cursor-pointer items-center justify-center text-red-500 transition-all duration-200 hover:scale-110 hover:text-red-600"
+                @click.stop="openRemoveConfirm(course)"
+              >
+                <Icon icon="solar:heart-bold" class="text-[16px] leading-none transition-transform duration-200 hover:scale-125" />
+              </button>
             </article>
           </div>
 
@@ -175,6 +178,22 @@ const filteredCourses = computed(() => {
           </div>
         </Transition>
       </section>
+
+      <div v-if="removeConfirmVisible" class="modal modal-open">
+        <div class="modal-box max-w-md rounded-xl border border-base-300 bg-base-100 p-5 shadow-xl">
+          <h3 class="text-lg font-bold text-base-content">课程删除</h3>
+          <p class="mt-3 text-sm leading-6 text-base-content/72">
+            确定要删除课程 【{{ removeTargetCourse?.title || '' }}】吗？此操作不可恢复。
+          </p>
+          <div class="mt-5 flex justify-end gap-2">
+            <button type="button" class="btn btn-ghost btn-sm" :disabled="removing" @click="closeRemoveConfirm">取消</button>
+            <button type="button" class="btn btn-error btn-sm text-white" :disabled="removing" @click="confirmRemoveCourse">
+              {{ removing ? '删除中...' : '确认删除' }}
+            </button>
+          </div>
+        </div>
+        <button type="button" class="modal-backdrop" @click="closeRemoveConfirm">关闭</button>
+      </div>
     </div>
   </WebShell>
 </template>

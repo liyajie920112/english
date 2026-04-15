@@ -5,9 +5,7 @@ export interface SentenceWordMetaItem {
   usPhonetic?: string;
   ukPhonetic?: string;
   pos?: string;
-  posName?: string;
   tag?: string;
-  tagName?: string;
   entType?:
     | 'PERSON'
     | 'ORG'
@@ -25,7 +23,6 @@ export interface SentenceWordMetaItem {
     | 'QUANTITY'
     | 'ORDINAL'
     | 'CARDINAL';
-  entTypeName?: string;
   meaning?: string;
 }
 
@@ -78,13 +75,10 @@ function normalizeWordMeta(value: unknown): SentenceWordMetaItem[] {
         usPhonetic: normalizeString(item.usPhonetic),
         ukPhonetic: normalizeString(item.ukPhonetic),
         pos: normalizeString(item.pos),
-        posName: normalizeString(item.posName),
         tag: normalizeString(item.tag),
-        tagName: normalizeString(item.tagName),
         entType:
           (normalizeString(item.entType) as SentenceWordMetaItem['entType']) ||
           entTypeFromLegacy,
-        entTypeName: normalizeString(item.entTypeName) || (entTypeFromLegacy ? '人物姓名' : undefined),
         meaning: normalizeString(item.meaning),
       } satisfies SentenceWordMetaItem,
     ];

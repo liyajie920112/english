@@ -35,70 +35,6 @@
 @plugin "daisyui" {
   themes: light --default, dark --prefersdark;
 }
-@plugin "daisyui/theme" {
-  name: "light";
-  default: true;
-  prefersdark: false;
-  color-scheme: light;
-  --color-base-100: #ffffff;
-  --color-base-200: #f8f1e6;
-  --color-base-300: #eadfcd;
-  --color-base-content: #23312b;
-  --color-primary: #ff7a59;
-  --color-primary-content: #fff8f3;
-  --color-secondary: #19b7a5;
-  --color-secondary-content: #eefdfa;
-  --color-accent: #ffd166;
-  --color-accent-content: #5a4300;
-  --color-neutral: #2f5148;
-  --color-neutral-content: #f4fffb;
-  --color-info: #38bdf8;
-  --color-success: #22c55e;
-  --color-warning: #f59e0b;
-  --color-error: #ef4444;
-  --radius-selector: 0.5rem;
-  --radius-field: 0.45rem;
-  --radius-box: 0.65rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 1;
-  --noise: 0;
-}
-@plugin "daisyui/theme" {
-  name: "dark";
-  default: false;
-  prefersdark: false;
-  color-scheme: "dark";
-  --color-base-100: oklch(44% 0.043 257.281);
-  --color-base-200: oklch(27% 0.041 260.031);
-  --color-base-300: oklch(20% 0.042 265.755);
-  --color-base-content: oklch(96% 0.007 247.896);
-  --color-primary: oklch(76% 0.188 70.08);
-  --color-primary-content: oklch(98% 0.022 95.277);
-  --color-secondary: oklch(64% 0.222 41.116);
-  --color-secondary-content: oklch(98% 0.016 73.684);
-  --color-accent: oklch(59% 0.145 163.225);
-  --color-accent-content: oklch(97% 0.021 166.113);
-  --color-neutral: oklch(27% 0.041 260.031);
-  --color-neutral-content: oklch(98% 0.003 247.858);
-  --color-info: oklch(74% 0.16 232.661);
-  --color-info-content: oklch(29% 0.066 243.157);
-  --color-success: oklch(79% 0.209 151.711);
-  --color-success-content: oklch(26% 0.065 152.934);
-  --color-warning: oklch(82% 0.189 84.429);
-  --color-warning-content: oklch(27% 0.077 45.635);
-  --color-error: oklch(70% 0.191 22.216);
-  --color-error-content: oklch(25% 0.092 26.042);
-  --radius-selector: 0.5rem;
-  --radius-field: 0.45rem;
-  --radius-box: 0rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 1;
-  --noise: 0;
-}
 @theme {
   --font-sans: "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
   --font-display: "Anonymous Pro", "PingFang SC", "Microsoft YaHei", monospace;
@@ -108,6 +44,16 @@
 :root {
   --accent: var(--color-primary);
   --accent-strong: color-mix(in srgb, var(--color-primary) 82%, black);
+}
+
+/* Raise border contrast in DaisyUI light theme for clearer card boundaries. */
+:root[data-theme="light"] {
+  --color-base-300: #d4dbe4;
+}
+
+/* Keep DaisyUI dark theme, but raise boundary contrast for card/list borders. */
+:root[data-theme="dark"] {
+  --color-base-300: oklch(36% 0.038 260);
 }
 
 @layer base {
@@ -164,6 +110,10 @@
 @layer components {
   .app-panel {
     @apply rounded-xl border border-base-300 bg-base-100 shadow-sm backdrop-blur-none;
+  }
+
+  :root[data-theme="dark"] .app-panel {
+    border-color: color-mix(in srgb, var(--color-base-content) 20%, transparent);
   }
 
   .app-muted {

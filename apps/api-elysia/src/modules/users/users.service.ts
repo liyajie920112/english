@@ -9,6 +9,8 @@ export class UsersService {
     name: true,
     phoneHash: true,
     phoneEncrypted: true,
+    emailHash: true,
+    emailEncrypted: true,
     avatarUrl: true,
     createdAt: true,
     updatedAt: true,
@@ -19,14 +21,20 @@ export class UsersService {
     name: string;
     phoneHash: string | null;
     phoneEncrypted: string | null;
+    emailHash: string | null;
+    emailEncrypted: string | null;
     avatarUrl: string | null;
     createdAt: Date;
     updatedAt: Date;
   }) {
+    const phone = decryptPhone(user.phoneEncrypted) || '';
+    const email = decryptPhone(user.emailEncrypted) || '';
+    const account = phone || email || '';
     return {
       id: user.id,
       name: user.name,
-      phone: decryptPhone(user.phoneEncrypted) || '',
+      phone: account,
+      email: email || null,
       avatarUrl: user.avatarUrl,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,

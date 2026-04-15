@@ -21,11 +21,8 @@ export interface WordMetaItem {
   word: string;
   meaning?: string;
   pos?: SpacyPosCode;
-  posName?: string;
   tag?: SpacyTagCode;
-  tagName?: string;
   entType?: SpacyEntTypeCode;
-  entTypeName?: string;
   usPhonetic?: string;
   ukPhonetic?: string;
 }
@@ -210,13 +207,8 @@ export class AiService {
         word,
         meaning: trimString(row.meaning) || undefined,
         pos,
-        posName: trimString(row.posName) || (pos ? SPACY_POS_NAME_MAP[pos] : undefined),
         tag,
-        tagName: trimString(row.tagName) || (tag ? SPACY_TAG_NAME_MAP[tag] : undefined),
         entType,
-        entTypeName:
-          trimString(row.entTypeName) ||
-          (entType ? SPACY_ENT_TYPE_NAME_MAP[entType] : undefined),
         usPhonetic: trimString(row.usPhonetic) || undefined,
         ukPhonetic: trimString(row.ukPhonetic) || undefined,
       } satisfies WordMetaItem);
@@ -233,7 +225,6 @@ export class AiService {
         prev.ukPhonetic = prev.ukPhonetic || item.ukPhonetic;
         if (!prev.entType && item.entType) {
           prev.entType = item.entType;
-          prev.entTypeName = prev.entTypeName || item.entTypeName || SPACY_ENT_TYPE_NAME_MAP[item.entType];
         }
         continue;
       }
@@ -370,13 +361,13 @@ export class AiService {
       '你是英语教学内容结构化助手。',
       '任务：根据输入的英文句子，生成适合英语学习系统使用的 JSON 数据。',
       '只能返回 JSON 对象，不要返回 markdown 和解释。',
-      'JSON 结构固定为：{"chineseText":"","analysis":"","wordMeta":[{"word":"","meaning":"","pos":"","posName":"","tag":"","tagName":"","entType":"","entTypeName":"","usPhonetic":"","ukPhonetic":""}],"learningUnits":[{"id":"","stage":"word|phrase|sentence","text":"","chineseText":"","usPhonetic":"","ukPhonetic":"","order":0}]}。',
+      'JSON 结构固定为：{"chineseText":"","analysis":"","wordMeta":[{"word":"","meaning":"","pos":"","tag":"","entType":"","usPhonetic":"","ukPhonetic":""}],"learningUnits":[{"id":"","stage":"word|phrase|sentence","text":"","chineseText":"","usPhonetic":"","ukPhonetic":"","order":0}]}。',
       '要求：',
       '1) learningUnits 的最后一项必须是 sentence，且 text 等于原句。',
       '2) learningUnits 按 order 递增。',
       '3) wordMeta.word 只保留真实单词。',
       '4) 输出中不要重复学习单元。',
-      '5) pos/tag/entType 需使用标准英文代码；对应中文名放在 posName/tagName/entTypeName。',
+      '5) pos/tag/entType 需使用标准英文代码；不要返回 posName/tagName/entTypeName。',
       "6) learningUnits.text 必须保留表层缩写，不可用 lemma 展开；附着词 ['s,'re,'ve,'ll,'d,'m,n't]（含弯引号）需与前词无空格拼接；并遵循 ca+n't=can't, wo+n't=won't, sha+n't=shan't。",
       "7) wordMeta.word 也必须保留表层缩写，不可拆成 Let 和 's 这类分裂形式。",
     ].join('\n');
@@ -752,7 +743,6 @@ export class AiService {
         prev.word = `${prev.word}${word}`;
         if (!prev.entType && token.entType) {
           prev.entType = token.entType;
-          prev.entTypeName = SPACY_ENT_TYPE_NAME_MAP[token.entType];
         }
         continue;
       }
@@ -760,11 +750,8 @@ export class AiService {
       mergedRows.push({
         word,
         pos: token.pos,
-        posName: token.pos ? SPACY_POS_NAME_MAP[token.pos] : undefined,
         tag: token.tag,
-        tagName: token.tag ? SPACY_TAG_NAME_MAP[token.tag] : undefined,
         entType: token.entType,
-        entTypeName: token.entType ? SPACY_ENT_TYPE_NAME_MAP[token.entType] : undefined,
       });
     }
 

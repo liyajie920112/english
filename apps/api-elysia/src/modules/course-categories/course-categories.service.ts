@@ -40,6 +40,7 @@ export class CourseCategoriesService {
     }
     return prisma.courseCategory.create({
       data: {
+        code: dto.code,
         name: dto.name,
         order: dto.order ?? 0,
         parentId,
@@ -103,6 +104,7 @@ export class CourseCategoriesService {
     return prisma.courseCategory.update({
       where: { id },
       data: {
+        code: dto.code,
         name: dto.name,
         order: dto.order,
         parentId: dto.parentId,

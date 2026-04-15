@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { createSentenceSchema, z } from '@english/schemas';
-import { ArrowDown, ArrowLeft, ArrowRight, Delete, MagicStick, Rank, Upload } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowLeft, ArrowRight, Delete, Download, MagicStick, Rank, Upload } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { AxiosError } from 'axios';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -8,6 +8,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { VueDraggable } from 'vue-draggable-plus';
 import { aiApi, sentenceApi } from '../../api/content';
 import type { LearningUnit, PracticeUnit, Sentence, SentenceWordMeta } from '../../api/types';
+import { ENT_TYPE_OPTIONS, POS_OPTIONS, TAG_OPTIONS } from '../../config/linguistics';
 import VForm from '../form/VForm.vue';
 import VInput from '../form/VInput.vue';
 import VNumber from '../form/VNumber.vue';
@@ -51,9 +52,7 @@ interface EditableWordMeta {
   usPhonetic: string;
   ukPhonetic: string;
   pos: string;
-  posName: string;
   tag: string;
-  tagName: string;
   entType:
     | ''
     | 'PERSON'
@@ -72,28 +71,8 @@ interface EditableWordMeta {
     | 'QUANTITY'
     | 'ORDINAL'
     | 'CARDINAL';
-  entTypeName: string;
   meaning: string;
 }
-
-const SPACY_ENT_TYPES = [
-  'PERSON',
-  'ORG',
-  'GPE',
-  'LOC',
-  'PRODUCT',
-  'EVENT',
-  'WORK_OF_ART',
-  'LAW',
-  'LANGUAGE',
-  'DATE',
-  'TIME',
-  'PERCENT',
-  'MONEY',
-  'QUANTITY',
-  'ORDINAL',
-  'CARDINAL',
-] as const;
 
 interface EditablePracticeUnit {
   key: string;
@@ -255,12 +234,9 @@ function parseWordMetaJson(raw: string | undefined) {
         word,
         usPhonetic: String((item as Record<string, unknown>).usPhonetic || '').trim() || undefined,
         ukPhonetic: String((item as Record<string, unknown>).ukPhonetic || '').trim() || undefined,
-        pos: String((item as Record<string, unknown>).pos || '').trim() || undefined,
-        posName: String((item as Record<string, unknown>).posName || '').trim() || undefined,
-        tag: String((item as Record<string, unknown>).tag || '').trim() || undefined,
-        tagName: String((item as Record<string, unknown>).tagName || '').trim() || undefined,
-        entType: String((item as Record<string, unknown>).entType || '').trim() || undefined,
-        entTypeName: String((item as Record<string, unknown>).entTypeName || '').trim() || undefined,
+        pos: normalizePos(String((item as Record<string, unknown>).pos || '')),
+        tag: normalizeTag(String((item as Record<string, unknown>).tag || '')),
+        entType: normalizeEntType(String((item as Record<string, unknown>).entType || '')) || undefined,
         meaning: String((item as Record<string, unknown>).meaning || '').trim() || undefined,
       };
     });
@@ -312,6 +288,49 @@ function parsePracticeUnitsJson(raw: string | undefined) {
   }
 }
 
+function buildLearningUnitsFromPracticeUnits(practiceUnits?: PracticeUnit[] | null) {
+  if (!practiceUnits || !practiceUnits.length) return undefined;
+  const sorted = [...practiceUnits].sort((a, b) => a.order - b.order);
+
+  const normalized: LearningUnit[] = [];
+
+  for (const [index, item] of sorted.entries()) {
+    const text = item.text.trim();
+    if (!text) continue;
+
+    const stage = (() => {
+      if (item.type === 'sentence') return 'sentence';
+      if (item.type === 'chunk' || item.type === 'combo_chunk') return 'phrase';
+      const compact = text.replace(/[.,!?;:'"()\-]/g, ' ').trim();
+      return compact && compact.split(/\s+/).length === 1 ? 'word' : 'phrase';
+    })();
+
+    const meta = (item.meta || {}) as Record<string, unknown>;
+    const chineseText =
+      (typeof meta.meaning === 'string' ? meta.meaning : '') ||
+      (typeof meta.chineseText === 'string' ? meta.chineseText : '') ||
+      undefined;
+    const usPhonetic = typeof meta.usPhonetic === 'string' ? meta.usPhonetic : undefined;
+    const ukPhonetic = typeof meta.ukPhonetic === 'string' ? meta.ukPhonetic : undefined;
+    const source = typeof meta.source === 'string' ? meta.source : undefined;
+    const role = typeof meta.role === 'string' ? meta.role : undefined;
+
+    normalized.push({
+      id: `u${index + 1}`,
+      stage,
+      text,
+      chineseText,
+      usPhonetic,
+      ukPhonetic,
+      order: index + 1,
+      source,
+      role,
+    });
+  }
+
+  return normalized.length ? normalized : undefined;
+}
+
 function toLearningUnitStage(item: EditablePracticeUnit): LearningUnit['stage'] {
   if (item.type === 'sentence') return 'sentence';
   if (item.type === 'chunk' || item.type === 'combo_chunk') return 'phrase';
@@ -351,12 +370,9 @@ function deserializeWordMeta(raw: string | undefined) {
     word: item.word || '',
     usPhonetic: item.usPhonetic || '',
     ukPhonetic: item.ukPhonetic || '',
-    pos: item.pos || '',
-    posName: item.posName || '',
-    tag: item.tag || '',
-    tagName: item.tagName || '',
+    pos: normalizePos(item.pos),
+    tag: normalizeTag(item.tag),
     entType: normalizeEntType(item.entType),
-    entTypeName: item.entTypeName || '',
     meaning: item.meaning || '',
   }));
 }
@@ -365,9 +381,23 @@ function normalizeEntType(value: string | null | undefined): EditableWordMeta['e
   const code = String(value || '')
     .trim()
     .toUpperCase();
-  return (SPACY_ENT_TYPES as readonly string[]).includes(code)
-    ? (code as (typeof SPACY_ENT_TYPES)[number])
+  return ENT_TYPE_OPTIONS.some((item) => item.value === code)
+    ? (code as EditableWordMeta['entType'])
     : '';
+}
+
+function normalizePos(value: string | null | undefined) {
+  const code = String(value || '')
+    .trim()
+    .toUpperCase();
+  return POS_OPTIONS.some((item) => item.value === code) ? code : '';
+}
+
+function normalizeTag(value: string | null | undefined) {
+  const code = String(value || '')
+    .trim()
+    .toUpperCase();
+  return TAG_OPTIONS.some((item) => item.value === code) ? code : '';
 }
 
 function deserializePracticeUnits(raw: string | undefined) {
@@ -398,12 +428,9 @@ function serializeWordMetaEntries() {
       word: item.word.trim(),
       usPhonetic: item.usPhonetic.trim() || undefined,
       ukPhonetic: item.ukPhonetic.trim() || undefined,
-      pos: item.pos.trim() || undefined,
-      posName: item.posName.trim() || undefined,
-      tag: item.tag.trim() || undefined,
-      tagName: item.tagName.trim() || undefined,
+      pos: normalizePos(item.pos) || undefined,
+      tag: normalizeTag(item.tag) || undefined,
       entType: item.entType || undefined,
-      entTypeName: item.entTypeName.trim() || undefined,
       meaning: item.meaning.trim() || undefined,
     }))
     .filter((item) => item.word);
@@ -455,11 +482,8 @@ function addWordMetaEntry() {
     usPhonetic: '',
     ukPhonetic: '',
     pos: '',
-    posName: '',
     tag: '',
-    tagName: '',
     entType: '',
-    entTypeName: '',
     meaning: '',
   });
 }
@@ -792,7 +816,9 @@ async function applyReorderedItems(nextItems: WorkspaceSentence[]) {
 function validateDraftPayload(item: WorkspaceSentence) {
   const wordMeta = parseWordMetaJson(item.wordMetaJson);
   if (wordMeta === null) return null;
-  const learningUnits = buildLearningUnitsFromPracticeUnitEntries();
+  const practiceUnits = parsePracticeUnitsJson(item.practiceUnitsJson);
+  if (practiceUnits === null) return null;
+  const learningUnits = buildLearningUnitsFromPracticeUnits(practiceUnits);
 
   const payload = {
     englishText: item.englishText.trim(),
@@ -812,6 +838,103 @@ function validateDraftPayload(item: WorkspaceSentence) {
   }
 
   return payload;
+}
+
+function sanitizeFileNameSegment(value: string) {
+  return value
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+function downloadJsonFile(fileName: string, payload: unknown) {
+  const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+async function generateChapterJson() {
+  syncEditorToActiveItem();
+
+  if (!savedSentences.value.length) {
+    ElMessage.warning('当前章节还没有已保存句子，先保存后再导出');
+    return;
+  }
+
+  if (draftCount.value > 0) {
+    try {
+      await ElMessageBox.confirm(
+        '当前仍有未保存草稿，导出 JSON 仅包含已保存句子，是否继续？',
+        '导出确认',
+        {
+          type: 'warning',
+          confirmButtonText: '继续导出',
+          cancelButtonText: '先去保存',
+        },
+      );
+    } catch {
+      return;
+    }
+  }
+
+  const ordered = [...savedSentences.value].sort((a, b) => a.order - b.order);
+  const invalidOrders: number[] = [];
+
+  const sentences = ordered
+    .map((item) => {
+      const wordMeta = parseWordMetaJson(item.wordMetaJson);
+      const practiceUnits = parsePracticeUnitsJson(item.practiceUnitsJson);
+      if (wordMeta === null || practiceUnits === null) {
+        invalidOrders.push(item.order);
+        return null;
+      }
+      return {
+        id: item.id,
+        order: item.order,
+        englishText: item.englishText.trim(),
+        chineseText: item.chineseText.trim() || null,
+        audioUrl: item.audioUrl.trim() || null,
+        wordMeta: wordMeta || [],
+        learningUnits: buildLearningUnitsFromPracticeUnits(practiceUnits) || [],
+      };
+    })
+    .filter((item) => !!item);
+
+  if (invalidOrders.length) {
+    ElMessage.error(`导出失败：句子 #${invalidOrders.join(', #')} 的 JSON 结构不合法，请先修复`);
+    return;
+  }
+
+  const payload = {
+    schemaVersion: '1.0.0',
+    generatedAt: new Date().toISOString(),
+    courseTitle: props.courseTitle || '',
+    chapter: {
+      id: props.chapterId,
+      title: props.chapterTitle,
+    },
+    sentenceCount: sentences.length,
+    sentences,
+  };
+
+  const safeTitle = sanitizeFileNameSegment(props.chapterTitle) || `chapter-${props.chapterId}`;
+  const fileName = `chapter-${props.chapterId}-${safeTitle}.json`;
+  downloadJsonFile(fileName, payload);
+
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+    ElMessage.success(`JSON 已导出并复制到剪贴板（${fileName}）`);
+  } catch {
+    ElMessage.success(`JSON 已导出（${fileName}）`);
+  }
 }
 
 async function saveCurrent() {
@@ -1016,6 +1139,7 @@ watch(
       </div>
       <div class="workspace-topbar__actions">
         <el-button :icon="ArrowLeft" @click="emit('back')">返回章节</el-button>
+        <el-button :icon="Download" @click="generateChapterJson">生成章节JSON</el-button>
         <el-button :icon="Upload" @click="openBatchDialog">批量录入</el-button>
         <el-button
           type="warning"
@@ -1196,44 +1320,36 @@ watch(
                           </label>
                           <label class="structured-field">
                             <span class="structured-field__label">词性</span>
-                            <el-input v-model="item.pos" placeholder="请输入词性" />
-                          </label>
-                          <label class="structured-field">
-                            <span class="structured-field__label">词性中文名</span>
-                            <el-input v-model="item.posName" placeholder="例如：动词" />
-                          </label>
-                          <label class="structured-field">
-                            <span class="structured-field__label">TAG</span>
-                            <el-input v-model="item.tag" placeholder="例如：VBG" />
-                          </label>
-                          <label class="structured-field">
-                            <span class="structured-field__label">TAG中文名</span>
-                            <el-input v-model="item.tagName" placeholder="例如：现在分词" />
-                          </label>
-                          <label class="structured-field">
-                            <span class="structured-field__label">实体类型</span>
-                            <el-select v-model="item.entType" placeholder="请选择实体类型">
-                              <el-option label="人物姓名 · PERSON" value="PERSON" />
-                              <el-option label="组织机构 · ORG" value="ORG" />
-                              <el-option label="国家城市地区 · GPE" value="GPE" />
-                              <el-option label="自然地理位置 · LOC" value="LOC" />
-                              <el-option label="产品 · PRODUCT" value="PRODUCT" />
-                              <el-option label="事件 · EVENT" value="EVENT" />
-                              <el-option label="艺术作品 · WORK_OF_ART" value="WORK_OF_ART" />
-                              <el-option label="法律 · LAW" value="LAW" />
-                              <el-option label="语言 · LANGUAGE" value="LANGUAGE" />
-                              <el-option label="日期 · DATE" value="DATE" />
-                              <el-option label="时间 · TIME" value="TIME" />
-                              <el-option label="百分比 · PERCENT" value="PERCENT" />
-                              <el-option label="金额 · MONEY" value="MONEY" />
-                              <el-option label="数量 · QUANTITY" value="QUANTITY" />
-                              <el-option label="序数 · ORDINAL" value="ORDINAL" />
-                              <el-option label="基数 · CARDINAL" value="CARDINAL" />
+                            <el-select v-model="item.pos" filterable clearable placeholder="请选择词性">
+                              <el-option
+                                v-for="option in POS_OPTIONS"
+                                :key="option.value"
+                                :label="option.label"
+                                :value="option.value"
+                              />
                             </el-select>
                           </label>
                           <label class="structured-field">
-                            <span class="structured-field__label">实体中文名</span>
-                            <el-input v-model="item.entTypeName" placeholder="例如：人物姓名" />
+                            <span class="structured-field__label">TAG</span>
+                            <el-select v-model="item.tag" filterable clearable placeholder="请选择 TAG">
+                              <el-option
+                                v-for="option in TAG_OPTIONS"
+                                :key="option.value"
+                                :label="option.label"
+                                :value="option.value"
+                              />
+                            </el-select>
+                          </label>
+                          <label class="structured-field">
+                            <span class="structured-field__label">实体类型</span>
+                            <el-select v-model="item.entType" placeholder="请选择实体类型" filterable clearable>
+                              <el-option
+                                v-for="option in ENT_TYPE_OPTIONS"
+                                :key="option.value"
+                                :label="option.label"
+                                :value="option.value"
+                              />
+                            </el-select>
                           </label>
                           <label class="structured-field">
                             <span class="structured-field__label">美式音标</span>

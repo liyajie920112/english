@@ -12,6 +12,8 @@ model User {
   name                String
   phoneHash           String?             @unique
   phoneEncrypted      String?
+  emailHash           String?             @unique
+  emailEncrypted      String?
   avatarUrl           String?
   passwordHash        String              @default("")
   ignoreCase          Boolean             @default(true)
@@ -71,6 +73,7 @@ model UserLearnedCourse {
 
 model CourseCategory {
   id        Int              @id @default(autoincrement())
+  code      String           @unique
   name      String
   order     Int              @default(0)
   parentId  Int?

@@ -137,7 +137,7 @@ function openCourse(courseId: number) {
 <template>
   <WebShell active-menu="market">
     <div class="mx-auto flex w-full max-w-[1620px] flex-col gap-4">
-      <section class="flex flex-col gap-4 px-1 pb-4 pt-0 xl:flex-row xl:items-start xl:justify-between">
+      <section class="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div class="min-w-0 flex-1">
           <div class="rounded-lg border border-base-300/70 bg-base-200/35 px-3 py-3">
             <div class="flex flex-wrap items-center gap-2.5">

@@ -3,6 +3,7 @@ import { Icon } from '@iconify/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useAuth } from '../composables/useAuth';
 import { useFontPreference, type AppFontFamily } from '../composables/useFontPreference';
+import { usePronunciationPreference } from '../composables/usePronunciationPreference';
 import { useTheme, type ThemeMode } from '../composables/useTheme';
 import { getTtsAudioUrl } from '../composables/useTtsCache';
 
@@ -19,6 +20,7 @@ const emit = defineEmits<{
 const { currentUser, saveProfile } = useAuth();
 const { themeMode, setThemeMode } = useTheme();
 const { fontFamily, setFontFamily } = useFontPreference();
+const { pronunciation, setPronunciationPreference } = usePronunciationPreference();
 
 const activeSection = ref<SettingsSection>('answer');
 const message = ref('');
@@ -34,7 +36,13 @@ const answerForm = ref({
 });
 
 const pronunciationForm = ref({
-  ttsVoice: 'en-US-JennyNeural',
+  ttsVoice: 'us_female' as
+    | 'us_female'
+    | 'us_male'
+    | 'us_child'
+    | 'uk_female'
+    | 'uk_male'
+    | 'uk_child',
   ttsRate: 1,
   ttsVolume: 100,
 });
@@ -46,12 +54,12 @@ const sections: Array<{ key: SettingsSection; label: string; icon: string; descr
 ];
 
 const pronunciationOptions = [
-  { label: '美式女声', value: 'en-US-JennyNeural', accent: '美式' },
-  { label: '美式男声', value: 'en-US-GuyNeural', accent: '美式' },
-  { label: '儿童美式', value: 'en-US-AnaNeural', accent: '美式' },
-  { label: '英式女声', value: 'en-GB-SoniaNeural', accent: '英式' },
-  { label: '英式男声', value: 'en-GB-RyanNeural', accent: '英式' },
-  { label: '儿童英式', value: 'en-GB-MaisieNeural', accent: '英式' },
+  { label: '美式女声', value: 'us_female', accent: '美式' },
+  { label: '美式男声', value: 'us_male', accent: '美式' },
+  { label: '儿童美式', value: 'us_child', accent: '美式' },
+  { label: '英式女声', value: 'uk_female', accent: '英式' },
+  { label: '英式男声', value: 'uk_male', accent: '英式' },
+  { label: '儿童英式', value: 'uk_child', accent: '英式' },
 ] as const;
 
 const themeOptions: Array<{ label: string; value: ThemeMode; description: string }> = [
@@ -103,9 +111,9 @@ function syncFormsFromUser() {
     autoAddReviewAfter: currentUser.value?.autoAddReviewAfter ?? null,
   };
   pronunciationForm.value = {
-    ttsVoice: currentUser.value?.ttsVoice ?? 'en-US-JennyNeural',
-    ttsRate: currentUser.value?.ttsRate ?? 1,
-    ttsVolume: currentUser.value?.ttsVolume ?? 100,
+    ttsVoice: pronunciation.value.ttsVoice,
+    ttsRate: pronunciation.value.ttsRate,
+    ttsVolume: pronunciation.value.ttsVolume,
   };
 }
 
@@ -152,18 +160,13 @@ async function submitAnswerSettings() {
 }
 
 async function submitPronunciationSettings(options: { silent?: boolean } = {}) {
-  try {
-    await saveProfile({
-      ttsVoice: pronunciationForm.value.ttsVoice,
-      ttsRate: pronunciationForm.value.ttsRate,
-      ttsVolume: pronunciationForm.value.ttsVolume,
-    });
-    if (!options.silent) {
-      setMessage('success', '发音设置已保存');
-    }
-  } catch (error: any) {
-    setMessage('error', error?.response?.data?.message || '保存失败，请稍后重试');
-    throw error;
+  setPronunciationPreference({
+    ttsVoice: pronunciationForm.value.ttsVoice,
+    ttsRate: pronunciationForm.value.ttsRate,
+    ttsVolume: pronunciationForm.value.ttsVolume,
+  });
+  if (!options.silent) {
+    setMessage('success', '发音设置已保存');
   }
 }
 
@@ -234,6 +237,8 @@ async function previewVoice() {
     previewAudio?.pause();
     previewAudio = new Audio(audioUrl);
     previewAudio.preload = 'auto';
+    previewAudio.playbackRate = Math.max(0.5, Math.min(2, pronunciationForm.value.ttsRate || 1));
+    previewAudio.volume = Math.max(0, Math.min(1, (pronunciationForm.value.ttsVolume || 0) / 100));
     previewAudio.onended = () => {
       previewingVoice.value = false;
     };
@@ -324,7 +329,7 @@ onBeforeUnmount(() => {
                 <div class="flex items-start justify-between gap-4">
                   <div>
                     <h4 class="text-base font-bold text-base-content">忽略人名</h4>
-                    <p class="mt-1 text-sm leading-6 text-base-content/58">开启后，AI 标注为“人名”的单词会在练习时自动跳过，无需手动输入。</p>
+                    <p class="mt-1 text-sm leading-6 text-base-content/58">开启后，标注为“人名”的单词会在练习时自动跳过，无需手动输入。</p>
                   </div>
                   <input v-model="answerForm.ignorePersonNames" type="checkbox" class="toggle toggle-primary mt-1" />
                 </div>

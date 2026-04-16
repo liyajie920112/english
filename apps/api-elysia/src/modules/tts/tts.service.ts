@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import type { TtsQuery } from '@english/schemas';
+import { TTS_VOICE_CODE_MAP } from '@english/schemas';
 import { env } from '../../lib/env';
 import { HttpError } from '../../lib/http';
 import { StorageService } from '../storage/storage.service';
@@ -14,6 +15,7 @@ export type NormalizedTtsRequest = {
   text: string;
   accent: 'us' | 'uk';
   voice: string;
+  voiceCode: string;
   rate: string;
   volume: string;
   pitch: string;
@@ -45,7 +47,7 @@ type PythonResult = {
   stderr: string;
 };
 
-type TtsStorageLike = Pick<StorageService, 'isConfigured' | 'headObject' | 'getObjectBuffer' | 'putObject'>;
+type TtsStorageLike = Pick<StorageService, 'isConfigured' | 'headObject' | 'getObjectBuffer' | 'putObject' | 'getPublicObjectUrl'>;
 
 type TtsServiceDependencies = {
   storageService?: TtsStorageLike;
@@ -70,17 +72,53 @@ function toSignedPitch(value: number) {
   return `${rounded >= 0 ? '+' : ''}${rounded}Hz`;
 }
 
+function resolveVoiceName(inputVoice?: string | null, accent: 'us' | 'uk' = 'us') {
+  const voice = String(inputVoice || '').trim();
+  if (voice in TTS_VOICE_CODE_MAP) {
+    return TTS_VOICE_CODE_MAP[voice as keyof typeof TTS_VOICE_CODE_MAP];
+  }
+  if (voice) {
+    return voice;
+  }
+  return accent === 'uk' ? env.edgeTtsDefaultUkVoice : env.edgeTtsDefaultUsVoice;
+}
+
+const TTS_VOICE_NAME_CODE_MAP = Object.fromEntries(
+  Object.entries(TTS_VOICE_CODE_MAP).map(([code, voice]) => [voice, code]),
+) as Record<string, keyof typeof TTS_VOICE_CODE_MAP>;
+
+function resolveVoiceCode(inputVoice: string | null | undefined, resolvedVoice: string, accent: 'us' | 'uk') {
+  const trimmedInputVoice = String(inputVoice || '').trim();
+  if (trimmedInputVoice in TTS_VOICE_CODE_MAP) {
+    return trimmedInputVoice;
+  }
+
+  const resolvedByInput = TTS_VOICE_NAME_CODE_MAP[trimmedInputVoice];
+  if (resolvedByInput) {
+    return resolvedByInput;
+  }
+
+  const resolvedByVoice = TTS_VOICE_NAME_CODE_MAP[resolvedVoice];
+  if (resolvedByVoice) {
+    return resolvedByVoice;
+  }
+
+  const unknownVoiceSeed = trimmedInputVoice || resolvedVoice || (accent === 'uk' ? 'uk-default' : 'us-default');
+  const unknownVoiceHash = createHash('sha1').update(unknownVoiceSeed).digest('hex').slice(0, 8);
+  return `custom_${unknownVoiceHash}`;
+}
+
 export function normalizeTtsRequest(input: RawTtsRequest): NormalizedTtsRequest {
   const rateValue = input.rate ?? 1;
   const volumeValue = input.volume ?? 100;
   const pitchValue = input.pitch ?? 0;
   const accent = input.accent ?? 'us';
+  const voice = resolveVoiceName(input.voice, accent);
   return {
     text: input.text.trim(),
     accent,
-    voice:
-      input.voice?.trim() ||
-      (accent === 'uk' ? env.edgeTtsDefaultUkVoice : env.edgeTtsDefaultUsVoice),
+    voice,
+    voiceCode: resolveVoiceCode(input.voice, voice, accent),
     rate: toSignedRate(rateValue),
     volume: toSignedPercent(volumeValue),
     pitch: toSignedPitch(pitchValue),
@@ -92,10 +130,6 @@ export function normalizeTtsRequest(input: RawTtsRequest): NormalizedTtsRequest 
 
 function normalizeVoiceForKey(voice: string) {
   return voice.trim().replace(/[^a-zA-Z0-9-_.]/g, '_');
-}
-
-function normalizeDecimalForKey(value: number) {
-  return Number.isInteger(value) ? `${value}` : value.toFixed(1).replace(/\.0$/, '');
 }
 
 function normalizeTextForCache(text: string) {
@@ -112,10 +146,7 @@ export function buildTtsCacheKey(input: NormalizedTtsRequest) {
   return [
     'tts',
     'v1',
-    normalizeVoiceForKey(input.voice),
-    `rate-${normalizeDecimalForKey(input.rateValue)}`,
-    `volume-${normalizeDecimalForKey(input.volumeValue)}`,
-    `pitch-${normalizeDecimalForKey(input.pitchValue)}`,
+    normalizeVoiceForKey(input.voiceCode),
     `${textHash}.mp3`,
   ].join('/');
 }
@@ -194,6 +225,29 @@ export class TtsService {
       contentType: 'audio/mpeg',
       cacheStatus: 'MISS' as const,
       cacheKey,
+    };
+  }
+
+  async fetchAudioUrl(input: RawTtsRequest) {
+    if (!this.storageService.isConfigured()) {
+      throw new HttpError(500, 'TTS URL 模式需要先配置 COS（COS_SECRET_ID / COS_SECRET_KEY / COS_BUCKET / COS_REGION）');
+    }
+
+    const normalized = normalizeTtsRequest(input);
+    const cacheKey = buildTtsCacheKey(normalized);
+    const exists = await this.storageService.headObject(cacheKey);
+
+    if (!exists) {
+      const buffer = await this.generateAudioBufferImpl(normalized);
+      await this.storageService.putObject(cacheKey, buffer, 'audio/mpeg');
+    }
+
+    const url = this.storageService.getPublicObjectUrl(cacheKey);
+    return {
+      url,
+      cacheStatus: (exists ? 'HIT' : 'MISS') as 'HIT' | 'MISS',
+      cacheKey,
+      contentType: 'audio/mpeg',
     };
   }
 

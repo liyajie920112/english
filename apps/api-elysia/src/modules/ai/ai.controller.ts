@@ -4,6 +4,8 @@ import { adminGuard } from '../../lib/admin-auth';
 import { parseOrThrow } from '../../lib/http';
 import type { AiService } from './ai.service';
 import {
+  batchGenerateWordMetaBodySchema,
+  batchSplitLearningUnitsBodySchema,
   generateBySentenceBodySchema,
   generateCourseCoverBodySchema,
   generateWordMetaBodySchema,
@@ -15,6 +17,14 @@ export function aiController(service: AiService) {
       .post('/word-meta', ({ body }) => {
         const parsed = parseOrThrow(generateWordMetaBodySchema, body);
         return service.generateWordMeta(parsed.englishText);
+      })
+      .post('/word-meta/batch', ({ body }) => {
+        const parsed = parseOrThrow(batchGenerateWordMetaBodySchema, body);
+        return service.generateWordMetaBatch(parsed.items);
+      })
+      .post('/learning-units/batch-split', ({ body }) => {
+        const parsed = parseOrThrow(batchSplitLearningUnitsBodySchema, body);
+        return service.batchSplitLearningUnits(parsed.englishTexts);
       })
       .post('/sentences/:id/word-meta', ({ params, body }) => {
         const { id } = parseOrThrow<IdParam>(idParamSchema, params);

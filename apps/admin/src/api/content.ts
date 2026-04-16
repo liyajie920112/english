@@ -80,7 +80,124 @@ export const aiApi = {
           role?: string;
         }>;
         notice?: string;
-      }>('/ai/word-meta', { englishText })
+      }>('/ai/word-meta', { englishText }, { timeout: 6 * 60 * 1000 })
+    ).data,
+  generateWordMetaBatch: async (
+    items: Array<{
+      key: string;
+      englishText: string;
+      chineseText?: string;
+      analysis?: string;
+      wordMeta?: Array<{
+        word: string;
+        usPhonetic?: string;
+        ukPhonetic?: string;
+        pos?: string;
+        tag?: string;
+        entType?:
+          | 'PERSON'
+          | 'ORG'
+          | 'GPE'
+          | 'LOC'
+          | 'PRODUCT'
+          | 'EVENT'
+          | 'WORK_OF_ART'
+          | 'LAW'
+          | 'LANGUAGE'
+          | 'DATE'
+          | 'TIME'
+          | 'PERCENT'
+          | 'MONEY'
+          | 'QUANTITY'
+          | 'ORDINAL'
+          | 'CARDINAL';
+        meaning?: string;
+      }>;
+      learningUnits?: Array<{
+        id: string;
+        stage: 'word' | 'phrase' | 'sentence';
+        text: string;
+        chineseText?: string;
+        usPhonetic?: string;
+        ukPhonetic?: string;
+        order: number;
+        source?: string;
+        role?: string;
+      }>;
+    }>,
+  ) =>
+    (
+      await http.post<{
+        items: Array<{
+          key: string;
+          success: boolean;
+          data?: {
+            chineseText: string;
+            analysis?: string;
+            wordMeta: Array<{
+              word: string;
+              usPhonetic?: string;
+              ukPhonetic?: string;
+              pos?: string;
+              tag?: string;
+              entType?:
+                | 'PERSON'
+                | 'ORG'
+                | 'GPE'
+                | 'LOC'
+                | 'PRODUCT'
+                | 'EVENT'
+                | 'WORK_OF_ART'
+                | 'LAW'
+                | 'LANGUAGE'
+                | 'DATE'
+                | 'TIME'
+                | 'PERCENT'
+                | 'MONEY'
+                | 'QUANTITY'
+                | 'ORDINAL'
+                | 'CARDINAL';
+              meaning?: string;
+            }>;
+            learningUnits: Array<{
+              id: string;
+              stage: 'word' | 'phrase' | 'sentence';
+              text: string;
+              chineseText?: string;
+              usPhonetic?: string;
+              ukPhonetic?: string;
+              order: number;
+              source?: string;
+              role?: string;
+            }>;
+            notice?: string;
+            pipeline?: string;
+          };
+          error?: string;
+          notice?: string;
+          pipeline?: string;
+        }>;
+        summary: {
+          total: number;
+          success: number;
+          failed: number;
+        };
+      }>('/ai/word-meta/batch', { items }, { timeout: 6 * 60 * 1000 })
+    ).data,
+  batchSplitLearningUnits: async (englishTexts: string[]) =>
+    (
+      await http.post<{
+        items: Array<{
+          englishText: string;
+          learningUnits: Array<{
+            id: string;
+            stage: 'word' | 'phrase' | 'sentence';
+            text: string;
+            order: number;
+          }>;
+        }>;
+        notice?: string;
+      }>('/ai/learning-units/batch-split', { englishTexts })
     ).data,
   generateCourseCover: async (payload: {
     title: string;

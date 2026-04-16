@@ -188,13 +188,13 @@ watch(
       <el-button type="primary" size="large" :icon="Plus" @click="openCreate">创建第一个章节</el-button>
     </div>
     <div v-else class="chapter-grid">
-      <article v-for="chapter in chapters" :key="chapter.id" class="chapter-card">
+      <article v-for="(chapter, index) in chapters" :key="chapter.id" class="chapter-card">
         <div class="chapter-card__hero" @click="openChapter(chapter.id)">
-          <div class="chapter-card__order">{{ chapter.order }}</div>
+          <div class="chapter-card__order">{{ index + 1 }}</div>
           <div class="chapter-card__body">
             <div class="chapter-card__head">
               <h3 :title="chapter.title">{{ chapter.title }}</h3>
-              <span class="chapter-card__pill">章节 {{ chapter.order }}</span>
+              <span class="chapter-card__pill">章节 {{ index + 1 }}</span>
             </div>
             <div class="chapter-card__summary">
               <p :title="chapter.description || '进入这一章，开始搭建句子内容和练习结构。'">
@@ -285,15 +285,17 @@ watch(
 }
 
 .chapter-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .chapter-card {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   min-width: 0;
+  min-height: 188px;
   border-radius: 12px;
   background: #fff;
   border: 1px solid #e5e7eb;
@@ -307,18 +309,18 @@ watch(
 
 .chapter-card__hero {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 10px;
+  align-items: flex-start;
   padding: 12px;
   cursor: pointer;
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .chapter-card__order {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -341,17 +343,19 @@ watch(
 .chapter-card__head {
   display: flex;
   min-width: 0;
-  align-items: center;
-  gap: 10px;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .chapter-card__body h3 {
+  display: -webkit-box;
   overflow: hidden;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 .chapter-card__summary {
@@ -365,7 +369,7 @@ watch(
   color: #6b7280;
   font-size: 12px;
   line-height: 1.65;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -373,10 +377,10 @@ watch(
 .chapter-card__footer {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  padding: 12px;
-  border-left: 1px solid #f3f4f6;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid #f3f4f6;
   background: #fff;
   flex-shrink: 0;
 }
@@ -413,23 +417,27 @@ watch(
   padding: 8px;
 }
 
-@media (max-width: 900px) {
-  .chapter-card {
-    flex-direction: column;
-    align-items: stretch;
+@media (max-width: 1360px) {
+  .chapter-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+}
 
-  .chapter-card__footer {
-    justify-content: space-between;
-    border-left: 0;
-    border-top: 1px solid #f3f4f6;
+@media (max-width: 900px) {
+  .chapter-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 640px) {
-  .chapter-card__head {
-    flex-direction: column;
-    align-items: flex-start;
+  .chapter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .chapter-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

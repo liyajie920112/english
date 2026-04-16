@@ -1,8 +1,7 @@
 import { ref, watch } from 'vue';
+import { readWebSettings, writeWebSettings, type AppFontFamily } from './webSettingsStorage';
+export type { AppFontFamily } from './webSettingsStorage';
 
-export type AppFontFamily = 'system' | 'anonymouspro';
-
-const STORAGE_KEY = 'xiaoniao.web.font-family';
 const fontFamily = ref<AppFontFamily>('system');
 let inited = false;
 
@@ -20,19 +19,18 @@ function applyFont() {
 
 function setFontFamily(next: AppFontFamily) {
   fontFamily.value = next;
-  if (typeof window !== 'undefined') {
-    window.localStorage.setItem(STORAGE_KEY, next);
-  }
+  writeWebSettings({
+    appearance: {
+      fontFamily: next,
+    },
+  });
 }
 
 function initFontPreference() {
   if (inited || typeof window === 'undefined') return;
   inited = true;
 
-  const saved = window.localStorage.getItem(STORAGE_KEY);
-  if (saved === 'system' || saved === 'anonymouspro') {
-    fontFamily.value = saved;
-  }
+  fontFamily.value = readWebSettings().appearance.fontFamily;
 
   watch(fontFamily, applyFont, { immediate: true });
 }

@@ -4,7 +4,7 @@ import { updateProfileSchema } from '@english/schemas';
 
 test('updateProfileSchema accepts pronunciation settings', () => {
   const parsed = updateProfileSchema.safeParse({
-    ttsVoice: 'en-GB-RyanNeural',
+    ttsVoice: 'uk_male',
     ttsRate: 1.2,
     ttsVolume: 80,
   });

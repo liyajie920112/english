@@ -1,4 +1,5 @@
 import {
+  TTS_VOICE_CODE_MAP,
   type LoginInput,
   type RegisterInput,
   type ResetPasswordByCodeInput,
@@ -58,6 +59,21 @@ const USER_PUBLIC_SELECT = {
   ttsVolume: true,
 } as const;
 
+const TTS_VOICE_VALUE_TO_CODE = Object.fromEntries(
+  Object.entries(TTS_VOICE_CODE_MAP).map(([code, voice]) => [voice, code]),
+) as Record<string, keyof typeof TTS_VOICE_CODE_MAP>;
+
+function normalizeUserTtsVoiceCode(value: string | null | undefined): keyof typeof TTS_VOICE_CODE_MAP {
+  const normalized = String(value || '').trim();
+  if (normalized in TTS_VOICE_CODE_MAP) {
+    return normalized as keyof typeof TTS_VOICE_CODE_MAP;
+  }
+  if (normalized in TTS_VOICE_VALUE_TO_CODE) {
+    return TTS_VOICE_VALUE_TO_CODE[normalized];
+  }
+  return 'us_female';
+}
+
 function isPhoneAccount(value: string) {
   return /^1\d{10}$/.test(value);
 }
@@ -109,6 +125,7 @@ function publicUser(user: {
     email: email || legacyEmail,
     phone: account || null,
     account: account || null,
+    ttsVoice: normalizeUserTtsVoiceCode(safeUser.ttsVoice),
   };
 }
 

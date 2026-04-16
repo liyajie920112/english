@@ -117,7 +117,7 @@ export function useAuth() {
     ignorePersonNames?: boolean;
     autoShowAnswerAfter?: number | null;
     autoAddReviewAfter?: number | null;
-    ttsVoice?: string;
+    ttsVoice?: 'us_female' | 'us_male' | 'us_child' | 'uk_female' | 'uk_male' | 'uk_child';
     ttsRate?: number;
     ttsVolume?: number;
   }) {

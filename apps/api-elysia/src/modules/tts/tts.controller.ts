@@ -17,20 +17,12 @@ export function ttsController(service: TtsService) {
         const user = await authService.requireUser(headers.authorization);
         const parsed = parseOrThrow<TtsQuery>(ttsQuerySchema, query);
         service.assertCanSpeak(user.id);
-        const { buffer, contentType, cacheStatus } = await service.fetchAudio({
+        const { url } = await service.fetchAudioUrl({
           text: parsed.text,
-          voice: user.ttsVoice,
-          rate: user.ttsRate,
-          volume: user.ttsVolume,
+          voice: parsed.voice || user.ttsVoice,
+          accent: parsed.accent,
         });
-        return new Response(new Uint8Array(buffer), {
-          headers: {
-            'content-type': contentType,
-            'content-disposition': 'inline; filename="tts.mp3"',
-            'cache-control': 'private, max-age=300',
-            'x-tts-cache': cacheStatus,
-          },
-        });
+        return { url };
       }),
   );
 }

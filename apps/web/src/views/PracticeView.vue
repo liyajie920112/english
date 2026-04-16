@@ -28,12 +28,14 @@ import UserSettingsModal from '../components/UserSettingsModal.vue';
 import WordInputRow from '../components/WordInputRow.vue';
 import PracticeAnswerCard from '../components/PracticeAnswerCard.vue';
 import { useAuth } from '../composables/useAuth';
-import { disposeTtsAudioUrls, getTtsAudioUrl } from '../composables/useTtsCache';
+import { usePronunciationPreference } from '../composables/usePronunciationPreference';
+import { getTtsAudioUrl } from '../composables/useTtsCache';
 import { resolvePosName, resolveTagName } from '../config/linguistics';
 
 const route = useRoute();
 const router = useRouter();
 const { currentUser } = useAuth();
+const { pronunciation } = usePronunciationPreference();
 const source = computed(() => (route.query.source === 'mine' ? 'mine' : 'market'));
 const chapterId = computed(() => {
   const parsed = chapterIdParamSchema.safeParse({ chapterId: route.params.chapterId });
@@ -84,12 +86,12 @@ const answerCardRef = ref<InstanceType<typeof PracticeAnswerCard> | null>(null);
 const chapterProgress = ref<ChapterProgress | null>(null);
 const reviewRecordedSentenceIds = ref<Set<number>>(new Set());
 let audioPlayer: HTMLAudioElement | null = null;
+let currentTtsObjectUrl: string | null = null;
 let timer: number | undefined;
 let lastPersistedElapsedSeconds = 0;
 let lastPersistedCheckpointKey = '';
 let isPersistingProgress = false;
 let pendingProgressPersist = false;
-const preloadedTtsMap = new Map<string, string>();
 const typingFxPool: HTMLAudioElement[] = [];
 const errorFx = new Audio('/sounds/error.mp3');
 const rightFx = new Audio('/sounds/right.mp3');
@@ -103,13 +105,13 @@ let reducedMotionMediaQuery: MediaQueryList | null = null;
 let handleReducedMotionChange: ((event: MediaQueryListEvent) => void) | null = null;
 
 const ttsPlaybackOptions = computed(() => ({
-  voice: currentUser.value?.ttsVoice,
-  rate: currentUser.value?.ttsRate,
-  volume: currentUser.value?.ttsVolume,
+  voice: pronunciation.value.ttsVoice,
+  rate: pronunciation.value.ttsRate,
+  volume: pronunciation.value.ttsVolume,
 }));
 const canUseSegmentedPractice = computed(() => practiceMode.value === 'translate' || practiceMode.value === 'dictation');
 const phoneticMode = computed<'us' | 'uk'>(() =>
-  currentUser.value?.ttsVoice?.startsWith('en-GB-') ? 'uk' : 'us',
+  ttsPlaybackOptions.value.voice?.startsWith('uk_') || ttsPlaybackOptions.value.voice?.startsWith('en-GB-') ? 'uk' : 'us',
 );
 type PracticeItemType = 'sentence' | 'chunk' | 'phrase_word';
 
@@ -826,12 +828,19 @@ function syncInitialSentenceIndex() {
   practiceItemIndex.value = canResumeFromCheckpoint.value ? resumePracticeItemIndex.value : 0;
 }
 
+function revokeCurrentTtsObjectUrl() {
+  if (!currentTtsObjectUrl) return;
+  if (currentTtsObjectUrl.startsWith('blob:')) {
+    URL.revokeObjectURL(currentTtsObjectUrl);
+  }
+  currentTtsObjectUrl = null;
+}
+
 function resetAudioState(options?: { keepUnlocked?: boolean }) {
   playRequestId += 1;
   audioPlayer?.pause();
   audioPlayer = null;
-  preloadedTtsMap.clear();
-  disposeTtsAudioUrls();
+  revokeCurrentTtsObjectUrl();
   if (!options?.keepUnlocked) {
     audioUnlocked.value = false;
   }
@@ -911,22 +920,26 @@ async function playSentence() {
   if (!currentPracticeItem.value || !audioUnlocked.value) return;
   const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
   const requestId = ++playRequestId;
-  const itemKey = currentPracticeItem.value.key;
-  const cachedUrl = preloadedTtsMap.get(itemKey);
-  let audioUrl = cachedUrl;
-  if (!cachedUrl) {
-    try {
-      audioUrl = await getTtsAudioUrl(apiBase, currentPracticeItem.value.answerText, ttsPlaybackOptions.value);
-    } catch {
-      return;
-    }
+  let audioUrl: string;
+  try {
+    audioUrl = await getTtsAudioUrl(apiBase, currentPracticeItem.value.answerText, ttsPlaybackOptions.value);
+  } catch {
+    return;
   }
   if (!audioUrl) return;
-  if (requestId !== playRequestId) return;
-  preloadedTtsMap.set(itemKey, audioUrl);
+  if (requestId !== playRequestId) {
+    if (audioUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(audioUrl);
+    }
+    return;
+  }
+  revokeCurrentTtsObjectUrl();
+  currentTtsObjectUrl = audioUrl;
   audioPlayer?.pause();
   audioPlayer = new Audio(audioUrl);
   audioPlayer.preload = 'auto';
+  audioPlayer.playbackRate = Math.max(0.5, Math.min(2, ttsPlaybackOptions.value.rate || 1));
+  audioPlayer.volume = Math.max(0, Math.min(1, (ttsPlaybackOptions.value.volume || 0) / 100));
   audioPlayer.pause();
   audioPlayer.currentTime = 0;
   void audioPlayer.play().catch(() => {
@@ -982,20 +995,6 @@ async function leaveToChapterList() {
   router.push({ name: source.value === 'mine' ? 'mine' : 'plaza' });
 }
 
-async function preloadSentenceTts(index: number) {
-  if (!audioUnlocked.value) return;
-  const item = practiceItems.value[index];
-  if (!item) return;
-  if (preloadedTtsMap.has(item.key)) return;
-  const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
-  try {
-    const audioUrl = await getTtsAudioUrl(apiBase, item.answerText, ttsPlaybackOptions.value);
-    preloadedTtsMap.set(item.key, audioUrl);
-  } catch {
-    // Ignore preload failures and fall back to normal playback later.
-  }
-}
-
 function startPracticeAudio(mode: 'restart' | 'resume' = 'restart') {
   if (audioUnlocked.value) return;
   learningContentVisible.value = false;
@@ -1006,7 +1005,6 @@ function startPracticeAudio(mode: 'restart' | 'resume' = 'restart') {
     enterListeningModeItem();
   }
   void playSentence();
-  void preloadSentenceTts(practiceItemIndex.value + 1);
   const focusIndex = Math.max(activeWordIndex.value, 0);
   nextTick(() => rowRef.value?.focusWord(focusIndex));
   setTimeout(() => rowRef.value?.focusWord(focusIndex), 0);
@@ -1481,7 +1479,6 @@ watch(practiceItemIndex, () => {
       enterListeningModeItem();
     }
     void playSentence();
-    void preloadSentenceTts(practiceItemIndex.value + 1);
   }
 });
 
@@ -1576,9 +1573,8 @@ onBeforeUnmount(() => {
     audioPlayer = null;
   }
   finishFx.pause();
-  preloadedTtsMap.clear();
+  revokeCurrentTtsObjectUrl();
   typingFxPool.length = 0;
-  disposeTtsAudioUrls();
 });
 </script>
 

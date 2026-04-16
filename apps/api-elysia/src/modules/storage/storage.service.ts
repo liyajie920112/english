@@ -207,6 +207,20 @@ export class StorageService {
     });
   }
 
+  getPublicObjectUrl(key: string) {
+    this.assertConfigured();
+
+    if (!key.trim()) {
+      throw new HttpError(400, '对象键不能为空');
+    }
+
+    if (env.cosPublicBaseUrl) {
+      return `${env.cosPublicBaseUrl}/${this.encodeObjectKeyForUrl(key)}`;
+    }
+
+    return `https://${env.cosBucket}.cos.${env.cosRegion}.myqcloud.com/${this.encodeObjectKeyForUrl(key)}`;
+  }
+
   private buildObjectKey(folder: string, fileName: string) {
     const safeFolder = this.normalizeFolder(folder);
     const safeExtension = this.normalizeExtension(fileName);
@@ -229,6 +243,14 @@ export class StorageService {
     const extension = extname(fileName || '').toLowerCase();
     if (!extension || extension.length > 10) return '';
     return extension.replace(/[^a-z0-9.]/g, '');
+  }
+
+  private encodeObjectKeyForUrl(key: string) {
+    return key
+      .split('/')
+      .filter(Boolean)
+      .map((segment) => encodeURIComponent(segment))
+      .join('/');
   }
 
   private assertConfigured() {

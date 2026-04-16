@@ -241,6 +241,23 @@ export const practiceModeSchema = z.enum(['translate', 'dictation', 'listening']
   error: '练习模式取值不合法',
 });
 
+export const TTS_VOICE_CODE_MAP = {
+  us_female: 'en-US-JennyNeural',
+  us_male: 'en-US-GuyNeural',
+  us_child: 'en-US-AnaNeural',
+  uk_female: 'en-GB-SoniaNeural',
+  uk_male: 'en-GB-RyanNeural',
+  uk_child: 'en-GB-MaisieNeural',
+} as const;
+
+export const ttsVoiceCodeSchema = z.enum(
+  Object.keys(TTS_VOICE_CODE_MAP) as [
+    keyof typeof TTS_VOICE_CODE_MAP,
+    ...(keyof typeof TTS_VOICE_CODE_MAP)[],
+  ],
+  { error: '发音人取值不合法' },
+);
+
 export const learningUnitStageSchema = z.enum(['word', 'phrase', 'sentence'], {
   error: '学习单元阶段取值不合法',
 });
@@ -253,7 +270,7 @@ export const SPACY_POS_NAME_MAP = {
   CCONJ: '并列连词',
   DET: '限定词',
   INTJ: '感叹词',
-  NOUN: '普通名词',
+  NOUN: '名词',
   NUM: '数词',
   PART: '小品词',
   PRON: '代词',
@@ -505,12 +522,7 @@ export const updateProfileSchema = z
     ignorePersonNames: z.boolean().optional(),
     autoShowAnswerAfter: optionalPracticeThreshold('自动显示答案'),
     autoAddReviewAfter: optionalPracticeThreshold('记录到复习本'),
-    ttsVoice: z
-      .string({ error: '发音人不能为空' })
-      .trim()
-      .min(1, { message: '发音人不能为空' })
-      .max(120, { message: '发音人长度不能超过120个字符' })
-      .optional(),
+    ttsVoice: ttsVoiceCodeSchema.optional(),
     ttsRate: z
       .preprocess((value) => (value === undefined || value === '' ? undefined : Number(value)), z.number().optional())
       .refine((value) => value === undefined || (Number.isFinite(value) && value >= 0.5 && value <= 2), {

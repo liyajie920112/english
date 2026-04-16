@@ -48,6 +48,7 @@ export const env = {
       'https://api.deepseek.com').replace(/\/$/, ''),
   openaiModel:
     process.env.OPENAI_MODEL?.trim() || process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-v3.2',
+  openaiTimeoutMs: Number(process.env.OPENAI_TIMEOUT_MS || 360000),
   bigmodelApiKey: process.env.BIGMODEL_API_KEY?.trim() || process.env.ZHIPU_API_KEY?.trim() || '',
   bigmodelBaseUrl:
     (process.env.BIGMODEL_BASE_URL?.trim() || 'https://open.bigmodel.cn/api/paas/v4').replace(/\/$/, ''),
@@ -55,7 +56,9 @@ export const env = {
   bigmodelTimeoutMs: Number(process.env.BIGMODEL_TIMEOUT_MS || 60000),
   spacyAnalyzeUrl:
     process.env.SPACY_ANALYZE_URL?.trim() || 'http://127.0.0.1:8000/analyze?fields=spacy',
-  spacyTimeoutMs: Number(process.env.SPACY_TIMEOUT_MS || 10000),
+  spacyAnalyzeBatchUrl:
+    process.env.SPACY_ANALYZE_BATCH_URL?.trim() || 'http://127.0.0.1:8000/analyze/batch',
+  spacyTimeoutMs: Number(process.env.SPACY_TIMEOUT_MS || 360000),
   authEmailSmtpHost: process.env.AUTH_EMAIL_SMTP_HOST?.trim() || '',
   authEmailSmtpPort: Number(process.env.AUTH_EMAIL_SMTP_PORT || 587),
   authEmailSmtpSecure: process.env.AUTH_EMAIL_SMTP_SECURE === 'true',

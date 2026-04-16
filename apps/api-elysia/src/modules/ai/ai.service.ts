@@ -33,7 +33,10 @@ export interface SentenceAiResult {
   wordMeta: WordMetaItem[];
   learningUnits: SentenceLearningUnit[];
   notice?: string;
-  pipeline?: 'spacy_plus_ai' | 'fallback_ai_only';
+  pipeline?:
+    | 'spacy_tokens + ai_phrases + ai_enrich'
+    | 'spacy_tokens + fallback_spacy_phrases + ai_enrich'
+    | 'fallback_ai_only';
 }
 
 interface SentenceLearningUnit {
@@ -65,6 +68,14 @@ interface SpacySpan {
   role: string;
 }
 
+interface PhraseSpanCandidate {
+  start: number;
+  end: number;
+  text: string;
+  lexicalCount: number;
+  role?: string;
+}
+
 export const generateWordMetaBodySchema = z.object({
   englishText: z
     .string()
@@ -72,6 +83,51 @@ export const generateWordMetaBodySchema = z.object({
     .min(1, { message: '英文句子不能为空' })
     .max(500),
 });
+
+export const batchSplitLearningUnitsBodySchema = z.object({
+  englishTexts: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, { message: '英文句子不能为空' })
+        .max(500),
+    )
+    .min(1, { message: '至少需要一条句子' })
+    .max(200, { message: '一次最多拆分200条句子' }),
+});
+
+const batchWordMetaWordRowSchema = z
+  .object({
+    word: z.string().trim().min(1, { message: 'word不能为空' }).max(120),
+    meaning: z.string().trim().max(500).optional(),
+    pos: z.string().trim().max(20).optional(),
+    tag: z.string().trim().max(20).optional(),
+    entType: z.string().trim().max(40).optional(),
+    usPhonetic: z.string().trim().max(120).optional(),
+    ukPhonetic: z.string().trim().max(120).optional(),
+  })
+  .strict();
+
+const batchWordMetaItemSchema = z
+  .object({
+    key: z.string().trim().min(1, { message: 'key不能为空' }).max(120),
+    englishText: z.string().trim().min(1, { message: '英文句子不能为空' }).max(500),
+    chineseText: z.string().trim().max(500).optional(),
+    analysis: z.string().trim().max(4000).optional(),
+    wordMeta: z.array(batchWordMetaWordRowSchema).max(500).optional(),
+    learningUnits: z.array(learningUnitSchema).max(500).optional(),
+  })
+  .strict();
+
+export const batchGenerateWordMetaBodySchema = z.object({
+  items: z
+    .array(batchWordMetaItemSchema)
+    .min(1, { message: '至少需要一条句子' })
+    .max(50, { message: '一次最多补全50条句子' }),
+});
+
+type BatchGenerateWordMetaItem = z.infer<typeof batchWordMetaItemSchema>;
 
 export const generateBySentenceBodySchema = z.object({
   save: z.boolean().optional(),
@@ -377,6 +433,81 @@ export class AiService {
     return `请根据下面这句英文生成完整 JSON：\n\n英文句子：${text}`;
   }
 
+  private createSpacyPhraseExtractSystemPrompt() {
+    return [
+      '你是英语短语抽取助手。',
+      '任务：从输入英文句子中提取适合教学练习的固定搭配/短语。',
+      '必须只返回 JSON 对象，不要 markdown，不要解释。',
+      '返回格式固定为：{"phrases":[{"text":""}]}。',
+      '规则：',
+      '1) 只抽短语，不抽单词，不返回 sentence。',
+      '2) 每个短语必须来自原句的连续文本，不能改写，不能引入原句不存在的词。',
+      '3) 优先抽自然表达（固定搭配、动词短语、介词短语、常见搭配）。',
+      '4) 避免碎片化输出，短语尽量完整可学。',
+      '5) 不要返回重复短语。',
+      "6) 缩写必须保留原句表层写法（如 Let's/can't）。",
+    ].join('\n');
+  }
+
+  private createSpacyPhraseExtractUserPrompt(text: string, tokens: SpacyToken[]) {
+    return [
+      '英文句子：',
+      text,
+      '',
+      'tokens（仅供定位和判断）：',
+      JSON.stringify(
+        tokens.map((token) => ({
+          text: token.text,
+          pos: token.pos,
+          tag: token.tag,
+          dep: token.dep,
+          entType: token.entType,
+          isPunct: token.isPunct,
+        })),
+        null,
+        2,
+      ),
+      '',
+      '请只返回短语数组 JSON。',
+    ].join('\n');
+  }
+
+  private parsePhraseExtractionResult(content: string): string[] {
+    const cleaned = content.trim();
+    const unwrapped = cleaned
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(unwrapped);
+    } catch {
+      throw new HttpError(502, 'AI短语抽取格式错误，无法解析JSON');
+    }
+
+    if (!isRecord(parsed) || !Array.isArray(parsed.phrases)) {
+      throw new HttpError(502, 'AI短语抽取格式错误，phrases必须为数组');
+    }
+
+    const phrases: string[] = [];
+    for (const item of parsed.phrases) {
+      if (typeof item === 'string') {
+        const text = trimString(item);
+        if (text) phrases.push(text);
+        continue;
+      }
+
+      if (!isRecord(item)) continue;
+      const text = trimString(item.text);
+      if (!text) continue;
+      phrases.push(text);
+    }
+
+    return phrases;
+  }
+
   private createSpacyEnrichSystemPrompt() {
     return [
       '你是英语教学数据补全助手。',
@@ -386,6 +517,7 @@ export class AiService {
       '2) wordMeta：meaning, usPhonetic, ukPhonetic',
       '3) learningUnits：chineseText, usPhonetic, ukPhonetic',
       '严禁改动 wordMeta.word 与 learningUnits.id/stage/text/order。',
+      'learningUnits 中仅允许 word + phrase + sentence 三种 stage。',
       "learningUnits.text 里的缩写必须保持表层写法（如 Let's/can't/I'm），禁止改写成 lemma 展开。",
       "wordMeta.word 也必须保持表层缩写（如 Let's/can't），不要拆成 Let + 's。",
       '必须仅返回 JSON 对象，不要 markdown。',
@@ -411,6 +543,200 @@ export class AiService {
     ].join('\n');
   }
 
+  private createSpacyBatchEnrichSystemPrompt() {
+    return [
+      '你是英语教学数据批量补全助手。',
+      '你会收到多条句子的固定骨架（每条含 key、englishText、wordMeta、learningUnits）。',
+      '只允许补全以下字段：',
+      '1) 顶层：chineseText, analysis',
+      '2) wordMeta：meaning, usPhonetic, ukPhonetic',
+      '3) learningUnits：chineseText, usPhonetic, ukPhonetic',
+      '严禁改动 wordMeta.word/pos/tag/entType。',
+      '严禁改动 learningUnits.id/stage/text/order。',
+      '必须仅返回 JSON 对象，不要 markdown。',
+      '返回格式固定为：{"items":[{"key":"","chineseText":"","analysis":"","wordMeta":[],"learningUnits":[]}]}。',
+    ].join('\n');
+  }
+
+  private createSpacyBatchEnrichUserPrompt(
+    batch: Array<{
+      key: string;
+      englishText: string;
+      skeleton: SentenceAiResult;
+    }>,
+  ) {
+    return [
+      '请按 key 一一返回补全结果：',
+      JSON.stringify(
+        {
+          items: batch.map((item) => ({
+            key: item.key,
+            englishText: item.englishText,
+            chineseText: item.skeleton.chineseText,
+            analysis: item.skeleton.analysis,
+            wordMeta: item.skeleton.wordMeta,
+            learningUnits: item.skeleton.learningUnits,
+          })),
+        },
+        null,
+        2,
+      ),
+    ].join('\n');
+  }
+
+  private createBatchSplitSystemPrompt() {
+    return [
+      '你是英语句子练习单元拆分助手。',
+      '你会收到多条英文句子，请按输入顺序拆分每句。',
+      '必须只返回 JSON 对象，不要 markdown 和解释。',
+      '返回结构固定为：{"items":[{"index":1,"splitText":"短语1|短语2|短语3"}]}。',
+      '规则：',
+      '1) items 顺序和数量必须与输入句子一致。',
+      '2) 每句只返回一个 splitText 字符串，内部使用 | 分割。',
+      '3) 拆分优先固定搭配和短语；如果没有固定搭配，再按常用自然意群拆分。',
+      '4) 尽量不要直接拆成单个单词，除非实在没有更自然的拆分方式。',
+      '5) 拆分片段必须来自原句连续文本，不可改写，不可引入原句不存在的词。',
+      '6) 拆分顺序必须严格按原句从左到右。',
+      "7) 缩写要保留表层写法（Let's/can't/I'm），不要拆成 Let 和 's。",
+      '8) splitText 不要包含整句本身，不要返回重复片段。',
+    ].join('\n');
+  }
+
+  private createBatchSplitUserPrompt(englishTexts: string[]) {
+    return [
+      '请拆分以下英文句子：',
+      JSON.stringify(
+        englishTexts.map((text, index) => ({
+          index: index + 1,
+          englishText: text,
+        })),
+        null,
+        2,
+      ),
+    ].join('\n');
+  }
+
+  private buildLearningUnitsFromPipeSplit(englishText: string, splitText: string): SentenceLearningUnit[] {
+    const sentenceText = englishText.trim();
+    if (!sentenceText) return [];
+
+    const sentenceKey = this.normalizeLearningUnitTextKey(sentenceText);
+    const seen = new Set<string>();
+    const parts = splitText
+      .split('|')
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .filter((item) => {
+        const key = this.normalizeLearningUnitTextKey(item);
+        if (!key || key === sentenceKey || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+
+    const units: SentenceLearningUnit[] = parts.map((text, index) => ({
+      id: `u${index + 1}`,
+      stage: text.split(/\s+/).filter(Boolean).length > 1 ? 'phrase' : 'word',
+      text,
+      order: index + 1,
+      source: 'ai_split_string',
+    }));
+
+    units.push({
+      id: `u${units.length + 1}`,
+      stage: 'sentence',
+      text: sentenceText,
+      order: units.length + 1,
+      source: 'sentence',
+    });
+
+    return this.normalizeLearningUnits(units, '', sentenceText).filter(
+      (unit) => unit.stage === 'word' || unit.stage === 'phrase' || unit.stage === 'sentence',
+    );
+  }
+
+  private buildSimpleFallbackLearningUnits(englishText: string): SentenceLearningUnit[] {
+    const text = englishText.trim();
+    if (!text) return [];
+    const words = text.match(/\S+/g) || [];
+    const wordUnits = words.map((word, index) => ({
+      id: `u${index + 1}`,
+      stage: 'word' as const,
+      text: word,
+      order: index + 1,
+      source: 'fallback_rule',
+    }));
+    return this.normalizeLearningUnits(
+      [
+        ...wordUnits,
+        {
+          id: `u${wordUnits.length + 1}`,
+          stage: 'sentence',
+          text,
+          order: wordUnits.length + 1,
+          source: 'sentence',
+        },
+      ],
+      '',
+      text,
+    );
+  }
+
+  private parseBatchSplitResult(content: string, englishTexts: string[]) {
+    const cleaned = content.trim();
+    const unwrapped = cleaned
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(unwrapped);
+    } catch {
+      throw new HttpError(502, 'AI批量拆分返回格式错误，无法解析JSON');
+    }
+
+    if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
+      throw new HttpError(502, 'AI批量拆分返回格式错误，items 必须为数组');
+    }
+
+    const byIndex = new Map<number, Record<string, unknown>>();
+    for (const item of parsed.items) {
+      if (!isRecord(item)) continue;
+      const index = Number(item.index);
+      if (!Number.isInteger(index) || index < 1 || index > englishTexts.length) continue;
+      byIndex.set(index, item);
+    }
+
+    return englishTexts.map((englishText, idx) => {
+      const sentenceText = englishText.trim();
+      const matched = byIndex.get(idx + 1);
+      const splitText = matched
+        ? trimString((matched.splitText as string | undefined) || (matched.split as string | undefined) || '')
+        : '';
+      const normalized = splitText
+        ? this.buildLearningUnitsFromPipeSplit(sentenceText, splitText)
+        : matched && Array.isArray(matched.learningUnits)
+          ? this.normalizeLearningUnits(matched.learningUnits, '', sentenceText).filter(
+              (unit) => unit.stage === 'word' || unit.stage === 'phrase' || unit.stage === 'sentence',
+            )
+          : [];
+
+      const nonSentenceCount = normalized.filter((unit) => unit.stage !== 'sentence').length;
+      const withFallback = nonSentenceCount > 0 ? normalized : this.buildSimpleFallbackLearningUnits(sentenceText);
+
+      return {
+        englishText: sentenceText,
+        learningUnits: withFallback.map((unit) => ({
+          id: unit.id,
+          stage: unit.stage,
+          text: unit.text,
+          order: unit.order,
+        })),
+      };
+    });
+  }
+
   private async requestModelJson(systemPrompt: string, userPrompt: string) {
     let content = '';
 
@@ -429,6 +755,8 @@ export class AiService {
         temperature: 1,
         top_p: 1,
         stream: false,
+      } as any, {
+        timeout: Math.max(1000, env.openaiTimeoutMs || 360000),
       } as any);
 
       content = completion.choices?.[0]?.message?.content?.trim() || '';
@@ -764,6 +1092,197 @@ export class AiService {
     return Array.from(deduped.values());
   }
 
+  private buildPhraseSpanLookup(tokens: SpacyToken[]) {
+    const lookup = new Map<string, PhraseSpanCandidate[]>();
+    const maxLexicalTokens = 8;
+
+    for (let start = 0; start < tokens.length; start += 1) {
+      if (tokens[start].isPunct) continue;
+      let lexicalCount = 0;
+      for (let end = start; end < tokens.length; end += 1) {
+        if (!tokens[end].isPunct) lexicalCount += 1;
+        if (lexicalCount > maxLexicalTokens) break;
+        if (lexicalCount < 2) continue;
+
+        const text = this.buildSpanText(tokens, start, end);
+        const key = this.normalizeLearningUnitTextKey(text);
+        if (!key) continue;
+        const existing = lookup.get(key) || [];
+        existing.push({
+          start,
+          end,
+          text,
+          lexicalCount,
+        });
+        lookup.set(key, existing);
+      }
+    }
+
+    return lookup;
+  }
+
+  private toPhraseUnit(span: PhraseSpanCandidate, source: string, index: number): SentenceLearningUnit {
+    return {
+      id: `u${index + 1}`,
+      stage: 'phrase',
+      text: span.text,
+      order: index + 1,
+      source,
+      ...(span.role ? { role: span.role } : {}),
+    };
+  }
+
+  private resolveAiPhraseSpans(tokens: SpacyToken[], aiPhrases: string[]): PhraseSpanCandidate[] {
+    if (!aiPhrases.length) return [];
+    const spanLookup = this.buildPhraseSpanLookup(tokens);
+    const mappedCandidates: PhraseSpanCandidate[] = [];
+    const byCanonical = new Map<string, PhraseSpanCandidate>();
+
+    for (const phrase of aiPhrases) {
+      const key = this.normalizeLearningUnitTextKey(phrase);
+      if (!key) continue;
+      const candidates = spanLookup.get(key);
+      if (!candidates?.length) continue;
+      const selected = [...candidates].sort((a, b) => {
+        const lexicalDiff = b.lexicalCount - a.lexicalCount;
+        if (lexicalDiff !== 0) return lexicalDiff;
+        return a.start - b.start;
+      })[0];
+      const prev = byCanonical.get(key);
+      if (!prev) {
+        byCanonical.set(key, selected);
+        continue;
+      }
+      const replace =
+        selected.lexicalCount > prev.lexicalCount ||
+        (selected.lexicalCount === prev.lexicalCount && selected.start < prev.start);
+      if (replace) byCanonical.set(key, selected);
+    }
+
+    mappedCandidates.push(...byCanonical.values());
+
+    const occupied = new Array(tokens.length).fill(false);
+    const selectedNonOverlap = [...mappedCandidates]
+      .sort((a, b) => {
+        const lexicalDiff = b.lexicalCount - a.lexicalCount;
+        if (lexicalDiff !== 0) return lexicalDiff;
+        return a.start - b.start;
+      })
+      .filter((candidate) => {
+        for (let i = candidate.start; i <= candidate.end; i += 1) {
+          if (occupied[i]) return false;
+        }
+        for (let i = candidate.start; i <= candidate.end; i += 1) {
+          occupied[i] = true;
+        }
+        return true;
+      })
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+
+    return selectedNonOverlap;
+  }
+
+  private extractSpacyPhraseSpans(tokens: SpacyToken[], payload: unknown): PhraseSpanCandidate[] {
+    const matcherSpans = this.buildMatcherSpans(tokens);
+    const dependencySpans = this.buildDependencySpans(tokens);
+    const nounChunkSpans = this.parseNounChunkSpans(payload, tokens.length);
+    const selectedSpans = this.selectCoverageSpans(tokens, [...nounChunkSpans, ...matcherSpans, ...dependencySpans]);
+
+    const phraseCandidates = selectedSpans
+      .flatMap((span) => {
+        const text = this.buildSpanText(tokens, span.start, span.end);
+        const lexicalCount = tokens
+          .slice(span.start, span.end + 1)
+          .filter((token) => !token.isPunct).length;
+        if (!text || lexicalCount < 2) return [] as PhraseSpanCandidate[];
+        return [
+          {
+            start: span.start,
+            end: span.end,
+            text,
+            lexicalCount,
+            role: span.role,
+          } satisfies PhraseSpanCandidate,
+        ];
+      })
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+
+    return phraseCandidates;
+  }
+
+  private buildCoverageUnitsFromPhraseSpans(
+    tokens: SpacyToken[],
+    phraseSpans: PhraseSpanCandidate[],
+    source: 'ai_phrase' | 'spacy_rule',
+  ) {
+    const spanByStart = new Map<number, PhraseSpanCandidate>();
+    for (const span of [...phraseSpans].sort((a, b) => a.start - b.start || a.end - b.end)) {
+      spanByStart.set(span.start, span);
+    }
+
+    const rawSegments: Array<{ start: number; end: number; role?: string; stage: 'word' | 'phrase' }> = [];
+    for (let i = 0; i < tokens.length; ) {
+      const span = spanByStart.get(i);
+      if (span) {
+        rawSegments.push({ start: span.start, end: span.end, role: span.role, stage: 'phrase' });
+        i = span.end + 1;
+      } else {
+        rawSegments.push({ start: i, end: i, stage: 'word' });
+        i += 1;
+      }
+    }
+
+    const mergedSegments = this.mergeTrailingPunctuation(tokens, rawSegments);
+    return mergedSegments
+      .flatMap((segment, index) => {
+        const text = this.buildSpanText(tokens, segment.start, segment.end);
+        if (!text) return [] as SentenceLearningUnit[];
+        const lexicalCount = tokens
+          .slice(segment.start, segment.end + 1)
+          .filter((token) => !token.isPunct).length;
+        const stage: 'word' | 'phrase' = segment.stage === 'phrase' && lexicalCount > 1 ? 'phrase' : 'word';
+        return [
+          {
+            id: `u${index + 1}`,
+            stage,
+            text,
+            order: index + 1,
+            ...(stage === 'phrase' ? { source } : { source: 'spacy_rule' }),
+            ...(segment.role ? { role: segment.role } : {}),
+          } satisfies SentenceLearningUnit,
+        ];
+      });
+  }
+
+  private buildBaseResultFromTokens(
+    englishText: string,
+    tokens: SpacyToken[],
+    wordMeta: WordMetaItem[],
+    phraseSpans: PhraseSpanCandidate[],
+    phraseSource: 'ai_phrase' | 'spacy_rule',
+  ): SentenceAiResult {
+    const sentenceText = englishText.trim();
+    const coverageUnits = this.buildCoverageUnitsFromPhraseSpans(tokens, phraseSpans, phraseSource);
+    const sentenceUnit: SentenceLearningUnit = {
+      id: `u${coverageUnits.length + 1}`,
+      stage: 'sentence',
+      text: sentenceText,
+      order: coverageUnits.length + 1,
+      source: 'sentence',
+    };
+
+    return {
+      chineseText: '',
+      analysis: undefined,
+      wordMeta,
+      learningUnits: this.normalizeLearningUnits(
+        [...coverageUnits, sentenceUnit],
+        '',
+        sentenceText,
+      ).filter((unit) => unit.stage === 'word' || unit.stage === 'phrase' || unit.stage === 'sentence'),
+    };
+  }
+
   private mergeEnrichment(
     base: SentenceAiResult,
     enriched: SentenceAiResult,
@@ -812,9 +1331,109 @@ export class AiService {
     };
   }
 
+  private resolveErrorMessage(error: unknown) {
+    if (error instanceof HttpError) return error.message;
+    if (error instanceof Error) return error.message;
+    return 'unknown error';
+  }
+
+  private chunkItems<T>(items: T[], size: number) {
+    const chunks: T[][] = [];
+    for (let i = 0; i < items.length; i += size) {
+      chunks.push(items.slice(i, i + size));
+    }
+    return chunks;
+  }
+
+  private mergeWordMetaOnlyEmpty(existing: WordMetaItem[], generated: WordMetaItem[]) {
+    if (!existing.length) return generated;
+
+    const existingByKey = new Map<string, WordMetaItem>();
+    for (const item of existing) {
+      const key = normalizeApostropheVariants(item.word).toLowerCase();
+      if (!key || existingByKey.has(key)) continue;
+      existingByKey.set(key, item);
+    }
+
+    const generatedByKey = new Map<string, WordMetaItem>();
+    for (const item of generated) {
+      const key = normalizeApostropheVariants(item.word).toLowerCase();
+      if (!key || generatedByKey.has(key)) continue;
+      generatedByKey.set(key, item);
+    }
+
+    const merged = existing.map((item) => {
+      const key = normalizeApostropheVariants(item.word).toLowerCase();
+      const matched = generatedByKey.get(key);
+      if (!matched) return item;
+      return {
+        ...item,
+        pos: item.pos || matched.pos,
+        tag: item.tag || matched.tag,
+        entType: item.entType || matched.entType,
+        meaning: item.meaning || matched.meaning,
+        usPhonetic: item.usPhonetic || matched.usPhonetic,
+        ukPhonetic: item.ukPhonetic || matched.ukPhonetic,
+      };
+    });
+
+    for (const [key, item] of generatedByKey.entries()) {
+      if (existingByKey.has(key)) continue;
+      merged.push(item);
+    }
+
+    return merged;
+  }
+
+  private mergeLearningUnitsOnlyEmpty(existing: SentenceLearningUnit[], generated: SentenceLearningUnit[]) {
+    if (!existing.length) return generated;
+
+    const generatedById = new Map(generated.map((item) => [item.id, item]));
+    const generatedByKey = new Map(
+      generated.map((item) => [
+        `${this.normalizeLearningUnitTextKey(item.text)}:${item.order}`,
+        item,
+      ]),
+    );
+
+    return existing.map((item) => {
+      const byId = generatedById.get(item.id);
+      const byKey = generatedByKey.get(`${this.normalizeLearningUnitTextKey(item.text)}:${item.order}`);
+      const matched = byId || byKey;
+      if (!matched) return item;
+
+      return {
+        ...item,
+        stage: item.stage || matched.stage,
+        chineseText: item.chineseText || matched.chineseText,
+        usPhonetic: item.usPhonetic || matched.usPhonetic,
+        ukPhonetic: item.ukPhonetic || matched.ukPhonetic,
+        source: item.source || matched.source,
+        role: item.role || matched.role,
+      };
+    });
+  }
+
+  private buildSpacyWordMetaSkeletonFromPayload(payload: unknown) {
+    const tokens = this.parseSpacyTokens(payload);
+    if (!tokens.length) return [];
+    return this.buildWordMetaFromSpacy(tokens);
+  }
+
+  private buildSpacyBaseResultFromPayload(englishText: string, spacyPayload: unknown): SentenceAiResult {
+    const tokens = this.parseSpacyTokens(spacyPayload);
+    if (!tokens.length) {
+      throw new Error('spaCy返回缺少tokens');
+    }
+
+    const wordMeta = this.buildWordMetaFromSpacy(tokens);
+    const phraseSpans = this.extractSpacyPhraseSpans(tokens, spacyPayload);
+    return this.buildBaseResultFromTokens(englishText, tokens, wordMeta, phraseSpans, 'spacy_rule');
+  }
+
   private async callSpacyAnalyze(englishText: string) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), Math.max(1000, env.spacyTimeoutMs || 10000));
+    const timeout = setTimeout(() => controller.abort(), Math.max(1000, env.spacyTimeoutMs || 360000));
 
     try {
       const response = await fetch(env.spacyAnalyzeUrl, {
@@ -836,103 +1455,328 @@ export class AiService {
     }
   }
 
-  private buildSpacyBaseResult(englishText: string, payload: unknown): SentenceAiResult {
-    const tokens = this.parseSpacyTokens(payload);
-    if (!tokens.length) {
-      throw new Error('spaCy返回缺少tokens');
+  private async callSpacyAnalyzeBatch(englishTexts: string[]) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), Math.max(1000, env.spacyTimeoutMs || 360000));
+
+    try {
+      const response = await fetch(env.spacyAnalyzeBatchUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ texts: englishTexts }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        throw new Error(`spaCy批量服务请求失败: ${response.status}`);
+      }
+
+      return (await response.json()) as unknown;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private parseSpacyBatchPayload(payload: unknown, expectedCount: number): unknown[] {
+    if (!isRecord(payload) || !Array.isArray(payload.results)) {
+      throw new HttpError(502, 'spaCy批量返回格式错误: 缺少 results 数组');
     }
 
-    const wordMeta = this.buildWordMetaFromSpacy(tokens);
+    const mapped = Array.from({ length: expectedCount }, () => ({ tokens: [] as unknown[] }));
 
-    const matcherSpans = this.buildMatcherSpans(tokens);
-    const dependencySpans = this.buildDependencySpans(tokens);
-    const nounChunkSpans = this.parseNounChunkSpans(payload, tokens.length);
-    const candidates = [...nounChunkSpans, ...matcherSpans, ...dependencySpans];
+    for (const result of payload.results) {
+      if (!isRecord(result)) continue;
+      const index = Number(result.index);
+      if (!Number.isInteger(index) || index < 0 || index >= expectedCount) continue;
+      if (!Array.isArray(result.sentences)) continue;
 
-    const selectedSpans = this.selectCoverageSpans(tokens, candidates);
-    const spanByStart = new Map<number, SpacySpan>();
-    selectedSpans.forEach((span) => spanByStart.set(span.start, span));
+      const tokens: unknown[] = [];
+      for (const sentence of result.sentences) {
+        if (!isRecord(sentence) || !Array.isArray(sentence.tokens)) continue;
+        for (const token of sentence.tokens) {
+          if (!isRecord(token)) continue;
+          tokens.push({
+            text: token.text,
+            lemma: token.lemma,
+            pos: token.pos,
+            tag: token.tag,
+            ent_type: token.ent_type,
+          });
+        }
+      }
 
-    const rawSegments: Array<{ start: number; end: number; role?: string; stage?: 'word' | 'phrase' }> = [];
-    for (let i = 0; i < tokens.length; ) {
-      const span = spanByStart.get(i);
-      if (span) {
-        rawSegments.push({ start: span.start, end: span.end, role: span.role, stage: 'phrase' });
-        i = span.end + 1;
+      mapped[index] = { tokens };
+    }
+
+    return mapped;
+  }
+
+  private parseSpacyBatchEnrichResult(
+    content: string,
+    batch: Array<{
+      key: string;
+      englishText: string;
+      skeleton: SentenceAiResult;
+    }>,
+  ) {
+    const cleaned = content.trim();
+    const unwrapped = cleaned
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(unwrapped);
+    } catch {
+      throw new HttpError(502, 'AI批量补全返回格式错误，无法解析JSON');
+    }
+
+    if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
+      throw new HttpError(502, 'AI批量补全返回格式错误，items 必须为数组');
+    }
+
+    const byKey = new Map(batch.map((item) => [item.key, item]));
+    const result = new Map<string, SentenceAiResult>();
+
+    for (const row of parsed.items) {
+      if (!isRecord(row)) continue;
+      const key = trimString(row.key);
+      if (!key) continue;
+      const matched = byKey.get(key);
+      if (!matched) continue;
+
+      const chineseText = trimString(row.chineseText) || matched.skeleton.chineseText || '';
+      const analysis = trimString(row.analysis) || matched.skeleton.analysis;
+      const wordMeta = this.normalizeWordMeta(
+        Array.isArray(row.wordMeta) ? row.wordMeta : (matched.skeleton.wordMeta as unknown),
+      );
+      const learningUnits = this.normalizeLearningUnits(
+        Array.isArray(row.learningUnits) ? row.learningUnits : (matched.skeleton.learningUnits as unknown),
+        chineseText,
+        matched.englishText,
+      );
+
+      result.set(key, {
+        chineseText,
+        analysis,
+        wordMeta,
+        learningUnits,
+      });
+    }
+
+    return result;
+  }
+
+  private async extractAiPhraseTexts(englishText: string, tokens: SpacyToken[]) {
+    const content = await this.requestModelJson(
+      this.createSpacyPhraseExtractSystemPrompt(),
+      this.createSpacyPhraseExtractUserPrompt(englishText, tokens),
+    );
+    return this.parsePhraseExtractionResult(content);
+  }
+
+  async batchSplitLearningUnits(englishTexts: string[]) {
+    try {
+      const content = await this.requestModelJson(
+        this.createBatchSplitSystemPrompt(),
+        this.createBatchSplitUserPrompt(englishTexts),
+      );
+      const items = this.parseBatchSplitResult(content, englishTexts);
+      return { items };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown error';
+      const items = englishTexts.map((text) => ({
+        englishText: text.trim(),
+        learningUnits: this.buildSimpleFallbackLearningUnits(text).map((unit) => ({
+          id: unit.id,
+          stage: unit.stage,
+          text: unit.text,
+          order: unit.order,
+        })),
+      }));
+
+      return {
+        items,
+        notice: `AI批量拆分失败，已降级为规则拆分：${message}`,
+      };
+    }
+  }
+
+  async generateWordMetaBatch(items: BatchGenerateWordMetaItem[]) {
+    const englishTexts = items.map((item) => item.englishText.trim());
+    const spacyBatchRaw = await this.callSpacyAnalyzeBatch(englishTexts);
+    const spacyPayloads = this.parseSpacyBatchPayload(spacyBatchRaw, items.length);
+
+    const prepared = items.map((item, index) => {
+      const englishText = item.englishText.trim();
+      const existingWordMeta = item.wordMeta?.length ? this.normalizeWordMeta(item.wordMeta as unknown) : [];
+      const existingLearningUnits = item.learningUnits?.length
+        ? this.normalizeLearningUnits(item.learningUnits, item.chineseText || '', englishText)
+        : [];
+      const hasLockedLearningUnits = existingLearningUnits.length > 0;
+
+      let skeleton: SentenceAiResult;
+      if (hasLockedLearningUnits) {
+        skeleton = {
+          chineseText: trimString(item.chineseText),
+          analysis: trimString(item.analysis) || undefined,
+          wordMeta: existingWordMeta.length ? existingWordMeta : this.buildSpacyWordMetaSkeletonFromPayload(spacyPayloads[index]),
+          learningUnits: existingLearningUnits,
+        };
       } else {
-        rawSegments.push({ start: i, end: i, stage: 'word' });
-        i += 1;
+        skeleton = this.buildSpacyBaseResultFromPayload(englishText, spacyPayloads[index]);
+      }
+
+      return {
+        index,
+        item,
+        englishText,
+        existingWordMeta,
+        existingLearningUnits,
+        hasLockedLearningUnits,
+        skeleton,
+      };
+    });
+
+    const results: Array<{
+      key: string;
+      success: boolean;
+      data?: SentenceAiResult;
+      error?: string;
+      notice?: string;
+      pipeline?: string;
+    }> = new Array(items.length);
+
+    const chunks = this.chunkItems(prepared, 10);
+    for (const chunk of chunks) {
+      try {
+        const content = await this.requestModelJson(
+          this.createSpacyBatchEnrichSystemPrompt(),
+          this.createSpacyBatchEnrichUserPrompt(
+            chunk.map((ctx) => ({
+              key: ctx.item.key,
+              englishText: ctx.englishText,
+              skeleton: ctx.skeleton,
+            })),
+          ),
+        );
+
+        const enrichedMap = this.parseSpacyBatchEnrichResult(
+          content,
+          chunk.map((ctx) => ({
+            key: ctx.item.key,
+            englishText: ctx.englishText,
+            skeleton: ctx.skeleton,
+          })),
+        );
+
+        for (const ctx of chunk) {
+          const enriched = enrichedMap.get(ctx.item.key);
+          if (!enriched) {
+            results[ctx.index] = {
+              key: ctx.item.key,
+              success: false,
+              error: 'AI批量补全返回缺少该句结果',
+            };
+            continue;
+          }
+
+          const generated = this.mergeEnrichment(ctx.skeleton, enriched);
+          const mergedWordMeta = this.mergeWordMetaOnlyEmpty(ctx.existingWordMeta, generated.wordMeta || []);
+          const mergedLearningUnits = ctx.hasLockedLearningUnits
+            ? this.mergeLearningUnitsOnlyEmpty(ctx.existingLearningUnits, generated.learningUnits || [])
+            : ctx.existingLearningUnits.length
+              ? this.mergeLearningUnitsOnlyEmpty(ctx.existingLearningUnits, generated.learningUnits || [])
+              : generated.learningUnits;
+
+          const data: SentenceAiResult = {
+            chineseText: trimString(ctx.item.chineseText) || generated.chineseText || '',
+            analysis: trimString(ctx.item.analysis) || generated.analysis,
+            wordMeta: mergedWordMeta.length ? mergedWordMeta : generated.wordMeta,
+            learningUnits: mergedLearningUnits.length ? mergedLearningUnits : generated.learningUnits,
+            notice: generated.notice,
+            pipeline: generated.pipeline || 'spacy_tokens + ai_phrases + ai_enrich',
+          };
+
+          results[ctx.index] = {
+            key: ctx.item.key,
+            success: true,
+            data,
+            notice: data.notice,
+            pipeline: data.pipeline,
+          };
+        }
+      } catch (error) {
+        const message = this.resolveErrorMessage(error);
+        for (const ctx of chunk) {
+          results[ctx.index] = {
+            key: ctx.item.key,
+            success: false,
+            error: message,
+          };
+        }
       }
     }
 
-    const segments = this.mergeTrailingPunctuation(tokens, rawSegments);
-    const coverageUnits = segments
-      .map((segment) => {
-        const text = this.buildSpanText(tokens, segment.start, segment.end);
-        if (!text) return null;
-        const lexicalCount = tokens
-          .slice(segment.start, segment.end + 1)
-          .filter((token) => !token.isPunct).length;
-        return {
-          id: '',
-          stage: segment.stage === 'phrase' && lexicalCount > 1 ? 'phrase' : 'word',
-          text,
-          order: 0,
-          source: 'spacy_rule',
-          role: segment.role,
-        } as SentenceLearningUnit;
-      })
-      .filter((unit): unit is SentenceLearningUnit => !!unit);
-
-    const coverageJoined = this.normalizeLearningUnitTextKey(
-      coverageUnits.map((unit) => unit.text).join(' '),
-    );
-    const sentenceNormalized = this.normalizeLearningUnitTextKey(englishText);
-
-    const fixedCoverage =
-      coverageJoined === sentenceNormalized
-        ? coverageUnits
-        : this.buildFallbackWordCoverage(tokens);
-
-    const finalUnits = [
-      ...fixedCoverage,
-      {
-        id: '',
-        stage: 'sentence',
-        text: englishText.trim(),
-        order: 0,
-        source: 'sentence',
-      } satisfies SentenceLearningUnit,
-    ].map((unit, index) => ({
-      ...unit,
-      id: `u${index + 1}`,
-      order: index + 1,
-    }));
+    const success = results.filter((item) => item.success).length;
+    const failed = results.length - success;
 
     return {
-      chineseText: '',
-      analysis: undefined,
-      wordMeta,
-      learningUnits: finalUnits,
+      items: results,
+      summary: {
+        total: results.length,
+        success,
+        failed,
+      },
+    };
+  }
+
+  private async generateWordMetaWithSpacyPayload(englishText: string, spacyPayload: unknown) {
+    const tokens = this.parseSpacyTokens(spacyPayload);
+    if (!tokens.length) {
+      throw new Error('spaCy返回缺少tokens');
+    }
+    const wordMeta = this.buildWordMetaFromSpacy(tokens);
+
+    let phraseSpans: PhraseSpanCandidate[] = [];
+    let phraseSource: 'ai_phrase' | 'spacy_rule' = 'ai_phrase';
+    let phraseSourcePipeline: SentenceAiResult['pipeline'] = 'spacy_tokens + ai_phrases + ai_enrich';
+    try {
+      const aiPhrases = await this.extractAiPhraseTexts(englishText, tokens);
+      phraseSpans = this.resolveAiPhraseSpans(tokens, aiPhrases);
+      if (!phraseSpans.length) {
+        phraseSpans = this.extractSpacyPhraseSpans(tokens, spacyPayload);
+        phraseSource = 'spacy_rule';
+        phraseSourcePipeline = 'spacy_tokens + fallback_spacy_phrases + ai_enrich';
+      }
+    } catch {
+      phraseSpans = this.extractSpacyPhraseSpans(tokens, spacyPayload);
+      phraseSource = 'spacy_rule';
+      phraseSourcePipeline = 'spacy_tokens + fallback_spacy_phrases + ai_enrich';
+    }
+
+    const baseResult = this.buildBaseResultFromTokens(englishText, tokens, wordMeta, phraseSpans, phraseSource);
+    const enrichedContent = await this.requestModelJson(
+      this.createSpacyEnrichSystemPrompt(),
+      this.createSpacyEnrichUserPrompt(englishText, baseResult),
+    );
+    const enrichedResult = this.parseAiResult(enrichedContent, englishText);
+    const merged = this.mergeEnrichment(baseResult, enrichedResult);
+
+    return {
+      ...merged,
+      pipeline: phraseSourcePipeline,
     };
   }
 
   async generateWordMeta(englishText: string) {
     try {
       const spacyPayload = await this.callSpacyAnalyze(englishText);
-      const baseResult = this.buildSpacyBaseResult(englishText, spacyPayload);
-
-      const enrichedContent = await this.requestModelJson(
-        this.createSpacyEnrichSystemPrompt(),
-        this.createSpacyEnrichUserPrompt(englishText, baseResult),
-      );
-      const enrichedResult = this.parseAiResult(enrichedContent, englishText);
-      const merged = this.mergeEnrichment(baseResult, enrichedResult);
-
-      return {
-        ...merged,
-        pipeline: 'spacy_plus_ai' as const,
-      };
+      return await this.generateWordMetaWithSpacyPayload(englishText, spacyPayload);
     } catch (error) {
       const fallback = await this.generateLegacyWordMeta(englishText);
       const message = error instanceof Error ? error.message : 'unknown error';
@@ -975,7 +1819,7 @@ export class AiService {
           teachingNotes: {
             aiProvider: env.openaiModel,
             generatedAt: new Date().toISOString(),
-            pipeline: aiResult.pipeline || 'spacy_plus_ai',
+            pipeline: aiResult.pipeline || 'spacy_tokens + ai_phrases + ai_enrich',
             ...(aiResult.notice ? { notice: aiResult.notice } : {}),
           } as unknown as Prisma.InputJsonValue,
         },

@@ -1,8 +1,7 @@
 import { computed, ref, watch } from 'vue';
+import { readWebSettings, writeWebSettings, type ThemeMode } from './webSettingsStorage';
+export type { ThemeMode } from './webSettingsStorage';
 
-export type ThemeMode = 'light' | 'dark' | 'system';
-
-const STORAGE_KEY = 'xiaoniao.web.theme-mode';
 const themeMode = ref<ThemeMode>('system');
 const systemPrefersDark = ref(false);
 let inited = false;
@@ -24,9 +23,11 @@ function applyTheme() {
 
 function setThemeMode(next: ThemeMode) {
   themeMode.value = next;
-  if (typeof window !== 'undefined') {
-    window.localStorage.setItem(STORAGE_KEY, next);
-  }
+  writeWebSettings({
+    appearance: {
+      themeMode: next,
+    },
+  });
 }
 
 function initTheme() {
@@ -39,10 +40,7 @@ function initTheme() {
     systemPrefersDark.value = event.matches;
   });
 
-  const saved = window.localStorage.getItem(STORAGE_KEY);
-  if (saved === 'light' || saved === 'dark' || saved === 'system') {
-    themeMode.value = saved;
-  }
+  themeMode.value = readWebSettings().appearance.themeMode;
 
   watch([themeMode, resolvedTheme], applyTheme, { immediate: true });
 }

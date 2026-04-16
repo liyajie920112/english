@@ -14,6 +14,7 @@ test('normalizeTtsRequest applies default US voice and neutral prosody', () => {
   });
 
   assert.equal(result.voice, 'en-US-JennyNeural');
+  assert.equal(result.voiceCode, 'us_female');
   assert.equal(result.accent, 'us');
   assert.equal(result.rate, '+0%');
   assert.equal(result.volume, '+0%');
@@ -30,6 +31,7 @@ test('normalizeTtsRequest maps UK accent and custom prosody values', () => {
   } satisfies RawTtsRequest);
 
   assert.equal(result.voice, 'en-GB-SoniaNeural');
+  assert.equal(result.voiceCode, 'uk_female');
   assert.equal(result.accent, 'uk');
   assert.equal(result.volume, '-30%');
   assert.equal(result.rate, '+20%');
@@ -44,6 +46,7 @@ test('normalizeTtsRequest keeps explicit voice over accent defaults', () => {
   });
 
   assert.equal(result.voice, 'en-US-GuyNeural');
+  assert.equal(result.voiceCode, 'us_male');
 });
 
 test('buildTtsCacheKey uses stable normalized path segments', () => {
@@ -57,7 +60,7 @@ test('buildTtsCacheKey uses stable normalized path segments', () => {
 
   const key = buildTtsCacheKey(normalized);
 
-  assert.match(key, /^tts\/v1\/en-US-JennyNeural\/rate-1\.2\/volume-80\/pitch--5\/[a-f0-9]{64}\.mp3$/);
+  assert.match(key, /^tts\/v1\/us_female\/[a-f0-9]{64}\.mp3$/);
 });
 
 test('buildTtsCacheKey ignores case, surrounding whitespace, and trailing punctuation', () => {
@@ -91,6 +94,7 @@ test('fetchAudio returns cached COS object when cache is hit', async () => {
       isConfigured: () => true,
       headObject: async () => true,
       getObjectBuffer: async () => cached,
+      getPublicObjectUrl: () => 'https://example.com/audio.mp3',
       putObject: async () => {
         throw new Error('should not upload when cache hits');
       },
@@ -117,6 +121,7 @@ test('fetchAudio generates and uploads audio when cache misses', async () => {
       getObjectBuffer: async () => {
         throw new Error('should not read cache on miss');
       },
+      getPublicObjectUrl: () => 'https://example.com/audio.mp3',
       putObject: async (key, body, contentType) => {
         uploads.push({ key, body, contentType: contentType ?? 'application/octet-stream' });
       },
@@ -138,6 +143,49 @@ test('fetchAudio generates and uploads audio when cache misses', async () => {
   assert.equal(uploads[0]?.contentType, 'audio/mpeg');
   assert.deepEqual(uploads[0]?.body, generated);
   assert.equal(uploads[0]?.key, result.cacheKey);
+});
+
+test('fetchAudioUrl returns public COS URL when cache is hit', async () => {
+  const service = new TtsService({
+    storageService: {
+      isConfigured: () => true,
+      headObject: async () => true,
+      getObjectBuffer: async () => Buffer.from('unused'),
+      getPublicObjectUrl: () => 'https://cos.example.com/tts/v1/abc.mp3',
+      putObject: async () => {
+        throw new Error('should not upload when cache hits');
+      },
+    },
+    generateAudioBuffer: async () => {
+      throw new Error('should not generate when cache hits');
+    },
+  });
+
+  const result = await service.fetchAudioUrl({ text: 'Hello there.' });
+  assert.equal(result.cacheStatus, 'HIT');
+  assert.equal(result.url, 'https://cos.example.com/tts/v1/abc.mp3');
+  assert.match(result.cacheKey, /^tts\/v1\/.+\.mp3$/);
+});
+
+test('fetchAudioUrl uploads and returns public URL when cache misses', async () => {
+  let uploaded = false;
+  const service = new TtsService({
+    storageService: {
+      isConfigured: () => true,
+      headObject: async () => false,
+      getObjectBuffer: async () => Buffer.from('unused'),
+      getPublicObjectUrl: () => 'https://cos.example.com/tts/v1/xyz.mp3',
+      putObject: async () => {
+        uploaded = true;
+      },
+    },
+    generateAudioBuffer: async () => Buffer.from('generated-audio'),
+  });
+
+  const result = await service.fetchAudioUrl({ text: 'Nice to meet you.' });
+  assert.equal(result.cacheStatus, 'MISS');
+  assert.equal(result.url, 'https://cos.example.com/tts/v1/xyz.mp3');
+  assert.equal(uploaded, true);
 });
 
 test('InMemoryTtsRateLimiter blocks when request budget is exhausted', () => {

@@ -7,7 +7,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import { VueDraggable } from 'vue-draggable-plus';
 import { aiApi, chapterApi, sentenceApi } from '../api/content';
-import type { Chapter, PracticeUnit, Sentence, SentenceWordMeta } from '../api/types';
+import type { Chapter, LearningUnit, PracticeUnit, Sentence, SentenceWordMeta } from '../api/types';
 import { ENT_TYPE_OPTIONS, POS_OPTIONS, TAG_OPTIONS } from '../config/linguistics';
 import VForm from '../components/form/VForm.vue';
 import VInput from '../components/form/VInput.vue';
@@ -86,6 +86,15 @@ interface EditablePracticeUnit {
   meaning: string;
 }
 
+interface AiWordMetaResultPayload {
+  chineseText: string;
+  analysis?: string;
+  wordMeta: SentenceWordMeta[];
+  learningUnits: LearningUnit[];
+  notice?: string;
+  pipeline?: string;
+}
+
 const loading = ref(false);
 const chapters = ref<Chapter[]>([]);
 const savedSentences = ref<WorkspaceSentence[]>([]);
@@ -96,6 +105,8 @@ const activeKey = ref<string | null>(null);
 const editorFormRef = ref<FormExpose | null>(null);
 const batchDialogVisible = ref(false);
 const batchInput = ref('');
+const batchSplitInput = ref('');
+const batchSplitting = ref(false);
 const batchGenerating = ref(false);
 const currentGenerating = ref(false);
 const savingCurrent = ref(false);
@@ -143,7 +154,16 @@ const draggableItems = computed<WorkspaceSentence[]>({
 
 const activeItem = computed(() => workspaceItems.value.find((item) => item.key === activeKey.value) || null);
 const hasUnsavedDrafts = computed(() => draftSentences.value.length > 0);
-const canGenerateDrafts = computed(() => batchInput.value.trim().length > 0 && !!selectedChapterId.value);
+const batchSentenceLines = computed(() =>
+  batchInput.value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean),
+);
+const canGenerateDrafts = computed(() => batchSentenceLines.value.length > 0 && !!selectedChapterId.value);
+const canRunBatchSplit = computed(
+  () => batchSentenceLines.value.length > 0 && !!selectedChapterId.value && !batchSplitting.value,
+);
 const draftCount = computed(() => draftSentences.value.length);
 const savedCount = computed(() => savedSentences.value.length);
 const activeChapterTitle = computed(
@@ -263,6 +283,98 @@ function parsePracticeUnitsJson(raw: string | undefined) {
     ElMessage.error(`练习单元格式错误：${message}`);
     return null;
   }
+}
+
+function buildLearningUnitsFromPracticeUnits(practiceUnits?: PracticeUnit[] | null) {
+  if (!practiceUnits || !practiceUnits.length) return undefined;
+  const sorted = [...practiceUnits].sort((a, b) => a.order - b.order);
+  const normalized: LearningUnit[] = [];
+
+  for (const [index, item] of sorted.entries()) {
+    const text = item.text.trim();
+    if (!text) continue;
+
+    const stage = (() => {
+      if (item.type === 'sentence') return 'sentence';
+      if (item.type === 'chunk' || item.type === 'combo_chunk') return 'phrase';
+      const compact = text.replace(/[.,!?;:'"()\-]/g, ' ').trim();
+      return compact && compact.split(/\s+/).length === 1 ? 'word' : 'phrase';
+    })();
+
+    const meta = (item.meta || {}) as Record<string, unknown>;
+    const chineseText =
+      (typeof meta.meaning === 'string' ? meta.meaning : '') ||
+      (typeof meta.chineseText === 'string' ? meta.chineseText : '') ||
+      undefined;
+
+    normalized.push({
+      id: `u${index + 1}`,
+      stage,
+      text,
+      chineseText,
+      usPhonetic: typeof meta.usPhonetic === 'string' ? meta.usPhonetic : undefined,
+      ukPhonetic: typeof meta.ukPhonetic === 'string' ? meta.ukPhonetic : undefined,
+      order: index + 1,
+      source: typeof meta.source === 'string' ? meta.source : undefined,
+      role: typeof meta.role === 'string' ? meta.role : undefined,
+    });
+  }
+
+  return normalized.length ? normalized : undefined;
+}
+
+function toAiRequestWordMeta(wordMeta?: SentenceWordMeta[] | null) {
+  if (!wordMeta?.length) return undefined;
+  return wordMeta.map((item) => ({
+    word: item.word,
+    meaning: item.meaning || undefined,
+    pos: item.pos || undefined,
+    tag: item.tag || undefined,
+    entType: item.entType || undefined,
+    usPhonetic: item.usPhonetic || undefined,
+    ukPhonetic: item.ukPhonetic || undefined,
+  }));
+}
+
+function toAiRequestLearningUnits(learningUnits?: LearningUnit[] | null) {
+  if (!learningUnits?.length) return undefined;
+  return learningUnits.map((unit) => ({
+    id: unit.id,
+    stage: unit.stage,
+    text: unit.text,
+    chineseText: unit.chineseText || undefined,
+    usPhonetic: unit.usPhonetic || undefined,
+    ukPhonetic: unit.ukPhonetic || undefined,
+    order: unit.order,
+    source: unit.source || undefined,
+    role: unit.role || undefined,
+  }));
+}
+
+function toPracticeUnitsJsonFromLearningUnits(learningUnits?: LearningUnit[] | null) {
+  return JSON.stringify(
+    (learningUnits || []).map((unit) => ({
+      type: unit.stage === 'sentence' ? 'sentence' : unit.stage === 'phrase' ? 'chunk' : 'phrase_word',
+      text: unit.text,
+      answerText: unit.text,
+      order: unit.order,
+      meta: {
+        meaning: unit.chineseText,
+        usPhonetic: unit.usPhonetic,
+        ukPhonetic: unit.ukPhonetic,
+        source: unit.source,
+        role: unit.role,
+      },
+    })),
+    null,
+    2,
+  );
+}
+
+function applyAiPayloadToItem(item: WorkspaceSentence, result: AiWordMetaResultPayload) {
+  item.chineseText = result.chineseText || '';
+  item.wordMetaJson = JSON.stringify(result.wordMeta || [], null, 2);
+  item.practiceUnitsJson = toPracticeUnitsJsonFromLearningUnits(result.learningUnits || []);
 }
 
 function deserializeWordMeta(raw: string | undefined) {
@@ -515,12 +627,92 @@ function hasDirtyDraftsPromptMessage() {
   return '当前有未保存草稿，切换后将丢失这些内容，是否继续？';
 }
 
+function normalizePracticeText(value: string) {
+  return value
+    .trim()
+    .replace(/[’‘]/g, "'")
+    .replace(/[.,!?]/g, '')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function parseSplitLineToPracticeUnits(englishText: string, splitLine: string): PracticeUnit[] {
+  const pieces = splitLine
+    .split('|')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (!pieces.length) return [];
+
+  const sentenceCanonical = normalizePracticeText(englishText);
+  return pieces.map((piece, index) => {
+    const pieceCanonical = normalizePracticeText(piece);
+    const isSentence = pieceCanonical && pieceCanonical === sentenceCanonical;
+    const type: PracticeUnit['type'] = isSentence
+      ? 'sentence'
+      : piece.split(/\s+/).filter(Boolean).length > 1
+        ? 'chunk'
+        : 'phrase_word';
+    return {
+      type,
+      text: piece,
+      answerText: piece,
+      order: index,
+      meta: undefined,
+    } satisfies PracticeUnit;
+  });
+}
+
+function buildSplitPreviewFromLearningUnits(learningUnits: Array<{ text: string; order: number }>) {
+  const parts = [...learningUnits]
+    .sort((a, b) => a.order - b.order)
+    .map((unit) => String(unit.text || '').trim())
+    .filter(Boolean);
+  return parts.join(' | ');
+}
+
 function openBatchDialog() {
   if (!selectedChapterId.value) {
     ElMessage.warning('请先选择章节');
     return;
   }
   batchDialogVisible.value = true;
+}
+
+async function runAiSplitForBatch() {
+  if (!selectedChapterId.value) {
+    ElMessage.warning('请先选择章节');
+    return;
+  }
+  const lines = [...batchSentenceLines.value];
+  if (!lines.length) {
+    ElMessage.warning('请先输入英文句子，每行一条');
+    return;
+  }
+
+  batchSplitting.value = true;
+  const splitLines: string[] = [];
+  const failedIndexes: number[] = [];
+  try {
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      try {
+        const result = await aiApi.generateWordMeta(line);
+        const preview = buildSplitPreviewFromLearningUnits(result.learningUnits || []);
+        splitLines.push(preview || line);
+      } catch {
+        splitLines.push('');
+        failedIndexes.push(index + 1);
+      }
+    }
+    batchSplitInput.value = splitLines.join('\n');
+    if (!failedIndexes.length) {
+      ElMessage.success(`AI拆分完成，共 ${lines.length} 条`);
+      return;
+    }
+    ElMessage.warning(`AI拆分完成，失败 ${failedIndexes.length} 条（第 ${failedIndexes.join('、')} 行）`);
+  } finally {
+    batchSplitting.value = false;
+  }
 }
 
 async function loadChapters() {
@@ -575,6 +767,7 @@ async function handleChapterChange(value: number) {
 
   draftSentences.value = [];
   batchInput.value = '';
+  batchSplitInput.value = '';
   selectedChapterId.value = value;
   chapterSelection.value = value;
   activeKey.value = null;
@@ -582,7 +775,7 @@ async function handleChapterChange(value: number) {
   await loadSentences();
 }
 
-function buildDraftsFromBatch(lines: string[]) {
+function buildDraftsFromBatch(lines: string[], splitLines: string[]) {
   const startOrder = nextSentenceOrder();
   return lines.map((line, index) => ({
     key: createDraftKey(),
@@ -591,7 +784,10 @@ function buildDraftsFromBatch(lines: string[]) {
     chineseText: '',
     audioUrl: '',
     wordMetaJson: '',
-    practiceUnitsJson: '',
+    practiceUnitsJson: (() => {
+      const parsed = parseSplitLineToPracticeUnits(line, splitLines[index] || '');
+      return parsed.length ? JSON.stringify(parsed, null, 2) : '';
+    })(),
     order: startOrder + index,
     chapterId: selectedChapterId.value,
     status: 'draft' as WorkspaceStatus,
@@ -604,19 +800,20 @@ async function generateDraftsFromBatch() {
     return;
   }
 
-  const lines = batchInput.value
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const lines = [...batchSentenceLines.value];
 
   if (!lines.length) {
     ElMessage.warning('请先输入英文句子，每行一条');
     return;
   }
 
-  const drafts = buildDraftsFromBatch(lines);
+  const splitLines = batchSplitInput.value
+    .split(/\r?\n/)
+    .map((line) => line.trim());
+  const drafts = buildDraftsFromBatch(lines, splitLines);
   draftSentences.value = [...drafts, ...draftSentences.value];
   batchInput.value = '';
+  batchSplitInput.value = '';
   batchDialogVisible.value = false;
   setActiveItem(drafts[0].key);
   ElMessage.success(`已生成 ${drafts.length} 条草稿，可在左侧继续编辑或手动批量AI补全`);
@@ -630,19 +827,21 @@ async function runAiForItem(item: WorkspaceSentence, notify = true) {
     item.chineseText = result.chineseText || '';
     item.wordMetaJson = JSON.stringify(result.wordMeta || [], null, 2);
     item.practiceUnitsJson = JSON.stringify(
-      (result.learningUnits || []).map((unit) => ({
-        type: unit.stage === 'sentence' ? 'sentence' : unit.stage === 'phrase' ? 'chunk' : 'phrase_word',
-        text: unit.text,
-        answerText: unit.text,
-        order: unit.order,
-        meta: {
-          meaning: unit.chineseText,
-          usPhonetic: unit.usPhonetic,
-          ukPhonetic: unit.ukPhonetic,
-          source: unit.source,
-          role: unit.role,
-        },
-      })),
+      (result.learningUnits || [])
+        .filter((unit) => unit.stage === 'word' || unit.stage === 'phrase' || unit.stage === 'sentence')
+        .map((unit) => ({
+          type: unit.stage === 'sentence' ? 'sentence' : unit.stage === 'phrase' ? 'chunk' : 'phrase_word',
+          text: unit.text,
+          answerText: unit.text,
+          order: unit.order,
+          meta: {
+            meaning: unit.chineseText,
+            usPhonetic: unit.usPhonetic,
+            ukPhonetic: unit.ukPhonetic,
+            source: unit.source,
+            role: unit.role,
+          },
+        })),
       null,
       2,
     );
@@ -683,6 +882,7 @@ async function generateAiForCurrent() {
 
 async function generateAiForDrafts(keys?: string[]) {
   if (batchGenerating.value) return;
+  syncEditorToActiveItem();
   const targets = draftSentences.value.filter((item) => (keys ? keys.includes(item.key) : true));
   if (!targets.length) {
     ElMessage.info('当前没有可生成的草稿');
@@ -690,25 +890,85 @@ async function generateAiForDrafts(keys?: string[]) {
   }
 
   batchGenerating.value = true;
-  let successCount = 0;
-  let failedCount = 0;
+  try {
+    const requestItems: Parameters<typeof aiApi.generateWordMetaBatch>[0] = [];
+    const precheckFailedKeys = new Set<string>();
 
-  for (const item of targets) {
-    try {
-      await runAiForItem(item, false);
-      if (item.status === 'draft') successCount += 1;
-      if (item.status === 'ai_failed') failedCount += 1;
-    } catch {
-      failedCount += 1;
+    for (const item of targets) {
+      const englishText = item.englishText.trim();
+      if (!englishText) {
+        item.status = 'ai_failed';
+        precheckFailedKeys.add(item.key);
+        continue;
+      }
+
+      const wordMeta = parseWordMetaJson(item.wordMetaJson);
+      if (wordMeta === null) {
+        item.status = 'ai_failed';
+        precheckFailedKeys.add(item.key);
+        continue;
+      }
+
+      const practiceUnits = parsePracticeUnitsJson(item.practiceUnitsJson);
+      if (practiceUnits === null) {
+        item.status = 'ai_failed';
+        precheckFailedKeys.add(item.key);
+        continue;
+      }
+
+      const learningUnits = buildLearningUnitsFromPracticeUnits(practiceUnits);
+      requestItems.push({
+        key: item.key,
+        englishText,
+        chineseText: item.chineseText.trim() || undefined,
+        wordMeta: toAiRequestWordMeta(wordMeta),
+        learningUnits: toAiRequestLearningUnits(learningUnits),
+      });
+      item.status = 'generating';
     }
-  }
 
-  batchGenerating.value = false;
-  if (failedCount > 0) {
-    ElMessage.warning(`批量AI完成，成功 ${successCount} 条，失败 ${failedCount} 条`);
-    return;
+    if (!requestItems.length) {
+      ElMessage.warning('没有可补全的数据，请先修复 JSON 格式或补充英文句子');
+      return;
+    }
+
+    const response = await aiApi.generateWordMetaBatch(requestItems);
+    const responseByKey = new Map(response.items.map((item) => [item.key, item]));
+    let successCount = 0;
+    let failedCount = precheckFailedKeys.size;
+
+    for (const item of targets) {
+      if (precheckFailedKeys.has(item.key)) continue;
+
+      const row = responseByKey.get(item.key);
+      if (!row?.success || !row.data) {
+        item.status = 'ai_failed';
+        failedCount += 1;
+        continue;
+      }
+
+      applyAiPayloadToItem(item, row.data as AiWordMetaResultPayload);
+      item.status = item.persisted ? 'saved' : 'draft';
+      successCount += 1;
+
+      if (isActive(item) && editorFormRef.value) {
+        editorFormRef.value.setFieldValue('chineseText', item.chineseText);
+        editorFormRef.value.setFieldValue('wordMetaJson', item.wordMetaJson);
+        editorFormRef.value.setFieldValue('practiceUnitsJson', item.practiceUnitsJson);
+        loadStructuredEditors(item);
+      }
+    }
+
+    if (failedCount > 0) {
+      ElMessage.warning(`批量 AI 完成，成功 ${successCount} 条，失败 ${failedCount} 条`);
+      return;
+    }
+    ElMessage.success(`批量 AI 生成完成，共 ${successCount} 条`);
+  } catch (error) {
+    ElMessage.error(resolveApiError(error));
+  } finally {
+    batchGenerating.value = false;
   }
-  ElMessage.success(`批量AI生成完成，共 ${successCount} 条`);
 }
 
 function persistWorkspaceOrder(items: WorkspaceSentence[]) {
@@ -870,10 +1130,16 @@ async function removeCurrent() {
 
   if (!activeItem.value.id) return;
   try {
+    const removingId = activeItem.value.id;
+    const removingKey = activeItem.value.key;
     await ElMessageBox.confirm('确认删除该句子吗？', '删除确认', { type: 'warning' });
-    await sentenceApi.remove(activeItem.value.id);
+    await sentenceApi.remove(removingId);
+    savedSentences.value = savedSentences.value.filter((sentence) => sentence.id !== removingId);
+    if (activeKey.value === removingKey) {
+      setActiveItem(workspaceItems.value[0]?.key || null);
+    }
     ElMessage.success('句子删除成功');
-    await loadSentences();
+    await loadSentences(activeKey.value);
   } catch (error) {
     if (error === 'cancel' || (error instanceof Error && error.message === 'cancel')) return;
     ElMessage.error(resolveApiError(error));
@@ -892,10 +1158,16 @@ async function quickRemove(item: WorkspaceSentence) {
 
   if (!item.id) return;
   try {
+    const removingId = item.id;
+    const removingKey = item.key;
     await ElMessageBox.confirm('确认删除该句子吗？', '删除确认', { type: 'warning' });
-    await sentenceApi.remove(item.id);
+    await sentenceApi.remove(removingId);
+    savedSentences.value = savedSentences.value.filter((sentence) => sentence.id !== removingId);
+    if (activeKey.value === removingKey) {
+      setActiveItem(workspaceItems.value[0]?.key || null);
+    }
     ElMessage.success('句子删除成功');
-    await loadSentences(activeKey.value === item.key ? null : activeKey.value);
+    await loadSentences(activeKey.value);
   } catch (error) {
     if (error === 'cancel' || (error instanceof Error && error.message === 'cancel')) return;
     ElMessage.error(resolveApiError(error));
@@ -1288,17 +1560,37 @@ watch(
     <el-dialog
       v-model="batchDialogVisible"
       title="批量录入句子"
-      width="680px"
+      width="980px"
       :close-on-click-modal="false"
       :close-on-press-escape="false"
     >
-      <el-input
-        v-model="batchInput"
-        type="textarea"
-        :rows="12"
-        resize="vertical"
-        placeholder="每行一条英文句子，例如：&#10;Hello, how are you?&#10;Nice to meet you.&#10;What is your name?"
-      />
+      <div class="batch-dialog-layout">
+        <div class="batch-dialog-column">
+          <div class="batch-dialog-column__title">英文句子（每行一条）</div>
+          <el-input
+            v-model="batchInput"
+            type="textarea"
+            :rows="12"
+            resize="vertical"
+            placeholder="每行一条英文句子，例如：&#10;Hello, how are you?&#10;Nice to meet you.&#10;What is your name?"
+          />
+        </div>
+        <div class="batch-dialog-middle">
+          <el-button type="primary" :loading="batchSplitting" :disabled="!canRunBatchSplit" @click="runAiSplitForBatch">
+            AI拆分
+          </el-button>
+        </div>
+        <div class="batch-dialog-column">
+          <div class="batch-dialog-column__title">拆分练习单元（每行对应一句，单元用 | 分割）</div>
+          <el-input
+            v-model="batchSplitInput"
+            type="textarea"
+            :rows="12"
+            resize="vertical"
+            placeholder="例如：&#10;Hello | how are you | Hello, how are you?&#10;Nice to meet you | Nice to meet you."
+          />
+        </div>
+      </div>
       <template #footer>
         <el-button @click="batchDialogVisible = false">取消</el-button>
         <el-button type="primary" :disabled="!canGenerateDrafts" @click="generateDraftsFromBatch">
@@ -1714,6 +2006,32 @@ watch(
 .structured-card--chosen {
   border-color: var(--el-color-primary-light-5);
   background: var(--el-color-primary-light-9);
+}
+
+.batch-dialog-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.batch-dialog-column {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.batch-dialog-column__title {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.batch-dialog-middle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
 }
 
 .structured-card--drag {

@@ -223,7 +223,7 @@ async function submitAnswerSettings() {
                     <div>
                       <h4 class="text-base font-bold text-base-content">忽略人名</h4>
                       <p class="mt-1 text-sm leading-6 text-base-content/58">
-                        开启后，AI 标注为“人名”的单词会在练习时自动跳过，无需手动输入。
+                        开启后，标注为“人名”的单词会在练习时自动跳过，无需手动输入。
                       </p>
                     </div>
                     <input v-model="answerForm.ignorePersonNames" type="checkbox" class="toggle toggle-primary mt-1" />

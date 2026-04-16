@@ -78,10 +78,14 @@ export class SentencesService {
     return toSentenceApiShape(updated);
   }
 
-  remove(id: number) {
-    return prisma.sentence.update({
-      where: { id },
+  async remove(id: number) {
+    const result = await prisma.sentence.updateMany({
+      where: { id, deletedAt: null },
       data: { deletedAt: new Date() },
     });
+    if (result.count === 0) {
+      throw new HttpError(404, '句子不存在或已删除');
+    }
+    return { success: true };
   }
 }

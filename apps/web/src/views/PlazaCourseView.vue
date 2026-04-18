@@ -3,8 +3,8 @@ import { Icon } from '@iconify/vue';
 import { courseIdParamSchema } from '@english/schemas';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { getCourse } from '../api/content';
-import type { Course, PracticeMode } from '../api/types';
+import { getCourse, getLearnedCourses, getMyChapterProgress, resetChapterProgress } from '../api/content';
+import type { ChapterProgress, Course, PracticeMode } from '../api/types';
 import PracticeModeModal from '../components/PracticeModeModal.vue';
 import WebShell from '../components/WebShell.vue';
 
@@ -12,6 +12,8 @@ const router = useRouter();
 const route = useRoute();
 
 const course = ref<Course | null>(null);
+const chapterProgress = ref<ChapterProgress[]>([]);
+const learnedCourseIds = ref<Set<number>>(new Set());
 const startPromptVisible = ref(false);
 const pendingChapterId = ref<number | null>(null);
 const pendingPracticeMode = ref<'translate' | 'dictation' | 'listening'>('translate');
@@ -30,15 +32,27 @@ const pendingChapter = computed(() => {
   if (!pendingChapterId.value) return null;
   return orderedChapters.value.find((chapter) => chapter.id === pendingChapterId.value) || null;
 });
+const pendingChapterProgress = computed(() => {
+  if (!pendingChapterId.value) return null;
+  return chapterProgress.value.find((item) => item.chapterId === pendingChapterId.value) || null;
+});
 
 const courseId = computed(() => {
   const parsed = courseIdParamSchema.safeParse({ courseId: route.params.courseId });
   return parsed.success ? parsed.data.courseId : 0;
 });
+const isLearnedCourse = computed(() => (course.value ? learnedCourseIds.value.has(course.value.id) : false));
 
 onMounted(async () => {
   if (!courseId.value) return;
-  course.value = await getCourse(courseId.value);
+  const [courseData, learnedCourses, progressData] = await Promise.all([
+    getCourse(courseId.value),
+    getLearnedCourses().catch(() => [] as Course[]),
+    getMyChapterProgress(courseId.value).catch(() => [] as ChapterProgress[]),
+  ]);
+  course.value = courseData;
+  learnedCourseIds.value = new Set(learnedCourses.map((item) => item.id));
+  chapterProgress.value = progressData;
 });
 
 function goPractice(chapterId: number, mode: 'restart' | 'resume') {
@@ -53,6 +67,16 @@ function goPractice(chapterId: number, mode: 'restart' | 'resume') {
       mode: pendingPracticeMode.value,
     },
   });
+}
+
+async function resetAndRestart(chapterId: number) {
+  await resetChapterProgress(chapterId, pendingPracticeMode.value);
+  if (pendingChapterProgress.value) {
+    if (pendingPracticeMode.value === 'translate') pendingChapterProgress.value.translatePracticeItemIndex = 0;
+    else if (pendingPracticeMode.value === 'dictation') pendingChapterProgress.value.dictationPracticeItemIndex = 0;
+    else pendingChapterProgress.value.listeningPracticeItemIndex = 0;
+  }
+  goPractice(chapterId, 'restart');
 }
 
 function openStartPrompt(chapterId: number) {
@@ -75,13 +99,17 @@ function startFirstChapter() {
   startPractice(firstChapter.value.id);
 }
 
-function handlePracticeModeSubmit(payload: {
+async function handlePracticeModeSubmit(payload: {
   mode: PracticeMode;
   action: 'resume' | 'restart';
 }) {
   if (!pendingChapter.value) return;
   pendingPracticeMode.value = payload.mode;
-  goPractice(pendingChapter.value.id, payload.action);
+  if (payload.action === 'restart') {
+    await resetAndRestart(pendingChapter.value.id);
+    return;
+  }
+  goPractice(pendingChapter.value.id, 'resume');
 }
 
 function backToPlaza() {
@@ -103,7 +131,7 @@ function backToPlaza() {
       <PracticeModeModal
         :open="startPromptVisible && !!pendingChapter"
         :chapter-title="pendingChapter?.title || ''"
-        :progress="null"
+        :progress="pendingChapterProgress"
         :initial-mode="pendingPracticeMode"
         @close="closeStartPrompt"
         @submit="handlePracticeModeSubmit"
@@ -129,11 +157,8 @@ function backToPlaza() {
                   class="absolute inset-0 h-full w-full object-cover"
                 />
                 <div v-if="course?.coverUrl" class="absolute inset-0 bg-gradient-to-t from-black/40 via-black/10 to-transparent"></div>
-                <div class="relative z-10">
-                  <h2 class="max-w-[9ch] text-[1.45rem] font-black leading-[1.02] tracking-[-0.05em] text-base-content">
-                    {{ course?.title || '课程详情' }}
-                  </h2>
-                  <p v-if="!course?.coverUrl" class="mt-3 text-xs text-base-content/58">No cover image available</p>
+                <div v-if="!course?.coverUrl" class="relative z-10">
+                  <p class="mt-3 text-xs text-base-content/58">No cover image available</p>
                 </div>
               </div>
               </div>
@@ -152,7 +177,14 @@ function backToPlaza() {
                 <span>{{ chapterCount }} 个章节可学习</span>
               </div>
               </div>
-              <div class="mt-3 flex justify-end">
+              <div class="mt-3 flex items-center justify-end gap-2">
+                <div
+                  v-if="isLearnedCourse"
+                  class="inline-flex items-center gap-1 rounded-md bg-base-200/70 px-2 py-1 text-xs font-medium text-base-content/58"
+                >
+                  <Icon icon="solar:check-circle-linear" class="text-[13px] text-base-content/45" />
+                  <span>已获得</span>
+                </div>
                 <button
                   type="button"
                   class="btn btn-primary btn-sm h-9 min-h-0 rounded-md px-4 text-sm font-semibold normal-case"
@@ -187,7 +219,7 @@ function backToPlaza() {
                 <div class="badge badge-primary rounded-md border-0 text-xs text-primary-content shadow-none">#{{ idx + 1 }}</div>
               </div>
               <div class="px-4 pb-4 pt-1">
-                <p class="line-clamp-2 min-h-[2.75rem] text-sm leading-5 text-base-content/58">
+                <p class="chapter-desc-two-lines h-[2.5rem] text-sm leading-5 text-base-content/58">
                   {{ chapter.description || '按顺序完成本章节的句子听写与发音练习。' }}
                 </p>
               </div>
@@ -198,3 +230,13 @@ function backToPlaza() {
     </div>
   </WebShell>
 </template>
+
+<style scoped>
+.chapter-desc-two-lines {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+</style>

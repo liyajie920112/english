@@ -235,40 +235,41 @@ function formatRecentPracticeTime(value: string | null) {
       />
 
       <div class="flex h-full w-full min-h-0 basis-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
-        <section class="shrink-0 overflow-hidden rounded-lg border border-base-300/55 bg-base-100">
-          <div class="grid min-h-[220px] gap-0 bg-base-100 xl:grid-cols-[220px_minmax(0,1fr)]">
-            <div class="min-h-[170px] border-b border-base-300/80 bg-base-100 p-3.5 xl:border-b-0 xl:border-r">
-              <div
-                class="relative flex h-full min-h-[136px] items-start overflow-hidden rounded-lg p-4"
-                :class="
-                  course?.coverUrl
-                    ? 'bg-base-200'
-                    : 'bg-[linear-gradient(180deg,#fffaf3,#fffdf8)]'
-                "
-              >
-                <img
-                  v-if="course?.coverUrl"
-                  :src="course.coverUrl"
-                  :alt="course.title"
-                  class="absolute inset-0 h-full w-full object-cover"
-                />
-                <div v-if="course?.coverUrl" class="absolute inset-0 bg-gradient-to-t from-black/40 via-black/10 to-transparent"></div>
-                <div class="relative z-10">
-                  <h2 class="max-w-[9ch] text-[1.45rem] font-black leading-[1.02] tracking-[-0.05em] text-base-content">
-                    {{ course?.title || '课程详情' }}
-                  </h2>
-                  <p v-if="!course?.coverUrl" class="mt-3 text-xs text-base-content/58">No cover image available</p>
+        <section class="shrink-0 h-[185px] overflow-hidden rounded-lg border border-base-300/55 bg-base-100">
+          <div class="grid h-full items-stretch gap-0 bg-base-100 xl:grid-cols-[calc(185px*3/4)_minmax(0,1fr)]">
+            <div class="h-full min-h-0 self-stretch border-b border-base-300/80 bg-base-100 xl:border-b-0 xl:border-r">
+              <div class="flex h-full w-full items-center justify-center p-1.5">
+                <div
+                  class="relative h-full aspect-[3/4] overflow-hidden rounded-md"
+                  :class="
+                    course?.coverUrl
+                      ? 'bg-base-200'
+                      : 'bg-[linear-gradient(180deg,#fffaf3,#fffdf8)]'
+                  "
+                >
+                  <img
+                    v-if="course?.coverUrl"
+                    :src="course.coverUrl"
+                    :alt="course.title"
+                    class="absolute inset-0 h-full w-full object-cover object-center"
+                  />
+                  <div
+                    v-else
+                    class="absolute inset-0 flex items-center justify-center px-2 text-center text-xs text-base-content/58"
+                  >
+                    No cover image available
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div class="bg-base-100 p-3.5">
+            <div class="h-full bg-base-100 p-3">
               <div class="flex items-start justify-between gap-4">
                 <div class="min-w-0 flex-1">
-                <h1 class="text-[1.55rem] font-black leading-[1.02] tracking-[-0.05em] text-base-content md:text-[1.9rem]">
+                <h1 class="line-clamp-1 text-[1.3rem] font-black leading-[1.05] tracking-[-0.04em] text-base-content md:text-[1.5rem]">
                   {{ course?.title || '课程详情' }}
                 </h1>
-                <p class="mt-2.5 max-w-4xl text-sm leading-6 text-base-content/66 md:text-[14px]">
+                <p class="mt-1.5 line-clamp-1 max-w-4xl text-xs leading-5 text-base-content/66 md:text-[13px]">
                   {{ course?.description || '按章节完成句子听写、发音回放与逐句练习，适合循序渐进地建立听写和表达能力。' }}
                 </p>
                 </div>
@@ -279,31 +280,30 @@ function formatRecentPracticeTime(value: string | null) {
                   @click="continueLearning"
                 >
                   <Icon icon="solar:play-circle-linear" class="text-base" />
-                  <span class="max-w-[20ch] truncate">继续学习 · {{ recentPracticeChapter.title }}</span>
+                  <span>继续学习 · {{ recentPracticeChapter.title }}</span>
                 </button>
               </div>
 
-              <div class="mt-5">
-                <p class="text-[11px] uppercase tracking-[0.3em] text-base-content/42">学习进度</p>
-                <div class="mt-2.5 h-2 w-full rounded-full bg-base-200">
+              <div class="mt-2.5">
+                <div class="h-2 w-full rounded-full bg-base-200">
                   <div
                     class="h-2 rounded-full bg-primary transition-all"
                     :style="{ width: `${progressPercent}%` }"
                   ></div>
                 </div>
-                <div class="mt-2.5 flex items-center justify-between text-[13px] font-semibold text-base-content/58">
+                <div class="mt-1.5 flex items-center justify-between text-xs font-semibold text-base-content/58">
                   <span>{{ learnedChapterCount }}/{{ chapterCount || 0 }}课程</span>
                   <span>{{ progressPercent }}%完成</span>
                 </div>
-                <div class="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-base-content/66">
+                <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-base-content/66">
                   <div class="inline-flex items-center gap-2">
                     <Icon icon="solar:clock-circle-linear" class="text-base text-base-content/50" />
-                    <span>累计练习时长</span>
+                    <span>练习时长</span>
                     <span class="font-semibold text-base-content/82">{{ formatPracticeTime(totalPracticeSeconds) }}</span>
                   </div>
                   <div class="inline-flex items-center gap-2">
                     <Icon icon="solar:calendar-mark-linear" class="text-base text-base-content/50" />
-                    <span>最近学习时间</span>
+                    <span>最近学习</span>
                     <span class="font-semibold text-base-content/82">{{ formatRecentPracticeTime(recentPracticeAt) }}</span>
                   </div>
                 </div>
@@ -333,9 +333,22 @@ function formatRecentPracticeTime(value: string | null) {
                 <div class="badge badge-primary rounded-md border-0 text-xs text-primary-content shadow-none">#{{ idx + 1 }}</div>
               </div>
               <div class="px-4 pb-4 pt-1">
-                <p class="line-clamp-2 min-h-[2.75rem] text-sm leading-5 text-base-content/58">
+                <p class="chapter-desc-two-lines h-[2.5rem] text-sm leading-5 text-base-content/58">
                   {{ chapter.description || '按顺序完成本章节的句子听写与发音练习。' }}
                 </p>
+                <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-base-content/54">
+                  <div
+                    v-if="(chapter.userProgress?.totalPracticeSeconds || 0) > 0"
+                    class="inline-flex items-center gap-1.5"
+                  >
+                    <Icon icon="solar:clock-circle-linear" class="text-sm" />
+                    <span>{{ formatPracticeTime(chapter.userProgress?.totalPracticeSeconds || 0) }}</span>
+                  </div>
+                  <div v-if="chapter.userProgress?.lastPracticedAt" class="inline-flex items-center gap-1.5">
+                    <Icon icon="solar:calendar-mark-linear" class="text-sm" />
+                    <span>{{ formatRecentPracticeTime(chapter.userProgress?.lastPracticedAt || null) }}</span>
+                  </div>
+                </div>
                 <div class="mt-3 flex flex-wrap items-center gap-2">
                   <div
                     v-if="isRecentlyLearned(idx)"
@@ -343,18 +356,12 @@ function formatRecentPracticeTime(value: string | null) {
                   >
                     最近学习
                   </div>
-                  <div class="inline-flex rounded-full bg-base-200 px-2.5 py-1 text-xs font-semibold text-base-content/70">
-                    已完成 {{ chapter.userProgress?.completionCount || 0 }} 次
-                  </div>
-                </div>
-                <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-base-content/54">
-                  <div class="inline-flex items-center gap-1.5">
-                    <Icon icon="solar:clock-circle-linear" class="text-sm" />
-                    <span>{{ formatPracticeTime(chapter.userProgress?.totalPracticeSeconds || 0) }}</span>
-                  </div>
-                  <div class="inline-flex items-center gap-1.5">
-                    <Icon icon="solar:calendar-mark-linear" class="text-sm" />
-                    <span>{{ formatRecentPracticeTime(chapter.userProgress?.lastPracticedAt || null) }}</span>
+                  <div
+                    v-if="(chapter.userProgress?.completionCount || 0) > 0"
+                    class="inline-flex items-center gap-1.5 rounded-full bg-success/15 px-2.5 py-1 text-xs font-semibold text-success"
+                  >
+                    <Icon icon="solar:check-circle-bold" class="text-sm" />
+                    <span>已完成 {{ chapter.userProgress?.completionCount || 0 }} 次</span>
                   </div>
                 </div>
               </div>
@@ -365,3 +372,13 @@ function formatRecentPracticeTime(value: string | null) {
     </div>
   </WebShell>
 </template>
+
+<style scoped>
+.chapter-desc-two-lines {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+</style>

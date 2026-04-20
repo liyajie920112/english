@@ -995,6 +995,10 @@ async function leaveToChapterList() {
   router.push({ name: source.value === 'mine' ? 'mine' : 'plaza' });
 }
 
+function goCourseListFromSummary() {
+  void leaveToChapterList();
+}
+
 function startPracticeAudio(mode: 'restart' | 'resume' = 'restart') {
   if (audioUnlocked.value) return;
   learningContentVisible.value = false;
@@ -1950,7 +1954,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="summary-links flex flex-wrap gap-2">
             <button type="button" class="btn btn-outline btn-sm rounded-full" @click="router.push({ name: 'HomeView' })">回到首页</button>
-            <button type="button" class="btn btn-outline btn-sm rounded-full" @click="router.back()">课程列表</button>
+            <button type="button" class="btn btn-outline btn-sm rounded-full" @click="goCourseListFromSummary()">课程列表</button>
           </div>
         </header>
 

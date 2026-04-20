@@ -182,7 +182,7 @@ export const aiApi = {
           success: number;
           failed: number;
         };
-      }>('/ai/word-meta/batch', { items }, { timeout: 6 * 60 * 1000 })
+      }>('/ai/word-meta/batch', { items }, { timeout: 15 * 60 * 1000 })
     ).data,
   batchSplitLearningUnits: async (englishTexts: string[]) =>
     (

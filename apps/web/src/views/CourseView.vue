@@ -358,9 +358,9 @@ function formatRecentPracticeTime(value: string | null) {
                   </div>
                   <div
                     v-if="(chapter.userProgress?.completionCount || 0) > 0"
-                    class="inline-flex items-center gap-1.5 rounded-full bg-success/15 px-2.5 py-1 text-xs font-semibold text-success"
+                    class="inline-flex items-center gap-1.5 rounded-full bg-info/12 px-2.5 py-1 text-xs font-semibold text-info/80"
                   >
-                    <Icon icon="solar:check-circle-bold" class="text-sm" />
+                    <Icon icon="solar:check-circle-bold" class="text-sm text-info/80" />
                     <span>已完成 {{ chapter.userProgress?.completionCount || 0 }} 次</span>
                   </div>
                 </div>

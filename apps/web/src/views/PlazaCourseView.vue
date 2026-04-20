@@ -166,7 +166,7 @@ function backToPlaza() {
 
             <div class="flex h-full flex-col justify-between bg-base-100 p-3.5">
               <div>
-              <h1 class="text-[1.55rem] font-black leading-[1.02] tracking-[-0.05em] text-base-content md:text-[1.9rem]">
+              <h1 class="text-[1.35rem] font-black leading-[1.06] tracking-[-0.04em] text-base-content md:text-[1.6rem]">
                 {{ course?.title || '课程详情' }}
               </h1>
               <p class="mt-2.5 max-w-4xl text-sm leading-6 text-base-content/66 md:text-[14px]">

@@ -15,14 +15,14 @@ const keyword = ref('');
 const selectedCategoryPath = ref<number[]>([]);
 
 const coverThemes = [
-  'from-[#E8EEFF] via-[#F6F8FF] to-[#C9D9FF]',
-  'from-[#2A2B61] via-[#4D3A8F] to-[#B166F8]',
-  'from-[#E7F5FF] via-[#EEFDFB] to-[#9BD8FF]',
-  'from-[#FFE9E8] via-[#FFF5F1] to-[#FFC9BC]',
-  'from-[#F3F0FF] via-[#F7F4FF] to-[#D5C7FF]',
-  'from-[#FFF2DE] via-[#FFF7EE] to-[#FFC88E]',
-  'from-[#E6FFF8] via-[#ECFFF8] to-[#9EE9D3]',
-  'from-[#FFEDED] via-[#FFF3F5] to-[#FFD6E6]',
+  'from-[#ffffff] via-[#f6f5f4] to-[#e9e5e2]',
+  'from-[#f2f9ff] via-[#f7fbff] to-[#dceeff]',
+  'from-[#f7f6f4] via-[#f0ece8] to-[#e2ddd8]',
+  'from-[#f2f9ff] via-[#eef7ff] to-[#dae9f8]',
+  'from-[#ffffff] via-[#f5f4f2] to-[#e8e4df]',
+  'from-[#f4f9ff] via-[#ecf6ff] to-[#dcecfb]',
+  'from-[#f7f5f2] via-[#f1ece7] to-[#e7e1da]',
+  'from-[#f2f8ff] via-[#eff7ff] to-[#deedf9]',
 ];
 
 onMounted(async () => {
@@ -106,6 +106,11 @@ const activeCategoryIds = computed(() => {
   return collectCategoryIds(match);
 });
 
+const secondaryCategories = computed(() => {
+  if (!selectedCategoryPath.value.length) return [];
+  return categoryLevels.value[1] || [];
+});
+
 function toggleCategory(level: number, categoryId: number) {
   const currentId = selectedCategoryPath.value[level];
   if (currentId === categoryId) {
@@ -118,6 +123,10 @@ function toggleCategory(level: number, categoryId: number) {
 
 function resetCategorySelection() {
   selectedCategoryPath.value = [];
+}
+
+function resetSecondaryCategorySelection() {
+  selectedCategoryPath.value = selectedCategoryPath.value.slice(0, 1);
 }
 
 const filteredCourses = computed(() => {
@@ -136,70 +145,96 @@ function openCourse(courseId: number) {
 
 <template>
   <WebShell active-menu="market">
-    <div class="mx-auto flex w-full max-w-[1620px] flex-col gap-4">
-      <section class="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-        <div class="min-w-0 flex-1">
-          <div class="rounded-lg border border-base-300/70 bg-base-200/35 px-3 py-3">
-            <div class="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                class="inline-flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-[12px] font-medium transition"
-                :class="
-                  selectedCategoryPath.length === 0
-                    ? 'border-primary bg-primary text-primary-content'
-                    : 'border-base-300/70 bg-base-100 text-base-content/72 hover:border-primary/35 hover:text-base-content'
-                "
-                @click="resetCategorySelection"
-              >
-                全部课程
-              </button>
-              <button
-                v-for="category in categoryLevels[0] || []"
-                :key="category.id"
-                type="button"
-                class="inline-flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-[12px] font-medium transition"
-                :class="
-                  selectedCategoryPath[0] === category.id
-                    ? 'border-primary bg-primary text-primary-content'
-                    : 'border-base-300/70 bg-base-100 text-base-content/72 hover:border-primary/35 hover:text-base-content'
-                "
-                @click="toggleCategory(0, category.id)"
-              >
-                {{ category.name }}
-              </button>
-            </div>
+    <div class="plaza-page mx-auto flex w-full max-w-[1440px] flex-col gap-5">
+      <section class="plaza-header-grid">
+        <div class="plaza-title-wrap">
+          <h1 class="plaza-title">课程市场</h1>
+          <p class="plaza-subtitle">按年级、场景与目标快速选课，今天就开始一段高质量英语练习。</p>
+        </div>
+        <div class="plaza-search-wrap">
+          <label class="plaza-search">
+            <Icon icon="solar:magnifer-linear" class="text-[1.2rem] text-[#6b7f9b]" />
+            <input
+              v-model="keyword"
+              type="text"
+              placeholder="搜索课程名称、教材版本或学习场景"
+              class="plaza-search-input"
+            />
+          </label>
+        </div>
+      </section>
 
-            <div
-              v-for="(levelCategories, levelIndex) in categoryLevels.slice(1)"
-              :key="`level-${levelIndex + 1}`"
-              class="mt-2.5 flex flex-wrap items-center gap-2.5"
+      <section class="plaza-notice">
+        <div class="plaza-notice-left">
+          <span class="plaza-notice-icon">
+            <Icon icon="solar:lightbulb-linear" class="plaza-notice-icon__glyph" />
+          </span>
+          <div class="plaza-notice-copy">
+            <p class="plaza-notice-title">小鸟英语课程持续上新</p>
+            <p class="plaza-notice-desc">已覆盖教材同步、日常口语与考试场景；如果暂未找到目标课程，可提交需求，我们会优先补齐。</p>
+          </div>
+        </div>
+        <button type="button" class="plaza-notice-btn">提交课程需求</button>
+      </section>
+
+      <section class="plaza-filter-row">
+        <div class="min-w-0 flex-1">
+          <div class="plaza-chip-row">
+            <button
+              type="button"
+              class="plaza-chip"
+              :class="selectedCategoryPath.length === 0 ? 'plaza-chip--active-strong' : 'plaza-chip--normal'"
+              @click="resetCategorySelection"
             >
-              <button
-                v-for="category in levelCategories"
-                :key="category.id"
-                type="button"
-                class="inline-flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-[12px] font-medium transition"
-                :class="
-                  selectedCategoryPath[levelIndex + 1] === category.id
-                    ? 'border-primary/70 bg-primary/12 text-primary'
-                    : 'border-base-300/70 bg-base-100 text-base-content/62 hover:border-primary/30 hover:text-base-content'
-                "
-                @click="toggleCategory(levelIndex + 1, category.id)"
-              >
-                {{ category.name }}
-              </button>
-            </div>
+              全部
+            </button>
+            <button
+              v-for="category in categoryLevels[0] || []"
+              :key="category.id"
+              type="button"
+              class="plaza-chip"
+              :class="selectedCategoryPath[0] === category.id ? 'plaza-chip--active-strong' : 'plaza-chip--normal'"
+              @click="toggleCategory(0, category.id)"
+            >
+              {{ category.name }}
+            </button>
+          </div>
+
+          <div v-if="secondaryCategories.length" class="plaza-chip-row mt-3">
+            <button
+              type="button"
+              class="plaza-chip"
+              :class="selectedCategoryPath.length <= 1 ? 'plaza-chip--active-soft' : 'plaza-chip--normal-soft'"
+              @click="resetSecondaryCategorySelection"
+            >
+              全部
+            </button>
+            <button
+              v-for="category in secondaryCategories"
+              :key="category.id"
+              type="button"
+              class="plaza-chip"
+              :class="selectedCategoryPath[1] === category.id ? 'plaza-chip--active-soft' : 'plaza-chip--normal-soft'"
+              @click="toggleCategory(1, category.id)"
+            >
+              {{ category.name }}
+            </button>
           </div>
         </div>
 
+        <aside class="plaza-count">
+          <p class="plaza-count-line">
+            共找到 <strong>{{ filteredCourses.length }}</strong> 门相关课程
+          </p>
+        </aside>
       </section>
 
-      <section class="px-1">
+      <section>
         <Transition name="view-fade" mode="out-in">
           <div
             v-if="loading"
             key="loading"
-            class="flex min-h-[320px] items-center justify-center rounded-xl border border-base-300/70 bg-base-100"
+            class="flex min-h-[320px] items-center justify-center rounded-xl bg-transparent"
           >
             <div class="flex flex-col items-center gap-3 text-base-content/55">
               <span class="loading loading-dots loading-lg text-primary"></span>
@@ -207,42 +242,45 @@ function openCourse(courseId: number) {
             </div>
           </div>
 
-          <div v-else-if="filteredCourses.length" key="list" class="grid gap-3 md:grid-cols-3 xl:grid-cols-8">
+          <div v-else-if="filteredCourses.length" key="list" class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <article
               v-for="(course, idx) in filteredCourses"
               :key="course.id"
-              class="group relative flex cursor-pointer flex-col bg-base-100 transition-all duration-250 ease-out hover:-translate-y-0.5"
+              class="group plaza-course-card"
               @click="openCourse(course.id)"
             >
               <figure
-                class="relative aspect-[3/4] overflow-hidden rounded-lg transition-transform duration-300 ease-out group-hover:scale-[1.015]"
+                class="relative aspect-[16/9] overflow-hidden rounded-t-[14px]"
                 :class="course.coverUrl ? ['bg-gradient-to-br', getTheme(idx)] : ''"
               >
                 <img
                   v-if="course.coverUrl"
                   :src="course.coverUrl"
                   :alt="course.title"
-                  class="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
+                  class="absolute inset-0 h-full w-full object-cover"
                 />
                 <CourseAutoCover
                   v-if="!course.coverUrl"
                   :title="course.title"
                   :category-id="course.categoryId"
                 />
-                <div
-                  v-if="course.coverUrl"
-                  class="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-black/10"
-                ></div>
               </figure>
-              <div class="px-2.5 py-2">
-                <h2 class="line-clamp-2 text-[14px] font-black leading-[1.35] tracking-[-0.02em] text-base-content">
+              <div class="px-4 pb-4 pt-3">
+                <div class="mb-3 flex items-center justify-between text-[13px]">
+                  <span class="inline-flex rounded-full bg-[#e9f6ee] px-2 py-0.5 font-medium text-[#2f9b65]">初级</span>
+                  <span class="inline-flex items-center gap-1 text-[#6e7f97]">
+                    <Icon icon="solar:users-group-rounded-linear" />
+                    {{ formatCount(getLearnerCount(course, idx)) }}人已加入
+                  </span>
+                </div>
+                <h2 class="line-clamp-2 text-[16px] font-medium leading-[1.35] tracking-[-0.02em] text-[#2a2f3a]">
                   {{ course.title }}
                 </h2>
               </div>
             </article>
           </div>
 
-          <div v-else key="empty" class="hero rounded-xl border border-base-300/70 bg-base-100 py-20">
+          <div v-else key="empty" class="hero rounded-xl bg-transparent py-20 shadow-none">
             <div class="hero-content text-center">
               <div class="max-w-md">
                 <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -260,6 +298,244 @@ function openCourse(courseId: number) {
 </template>
 
 <style scoped>
+.plaza-page {
+  border-radius: 0;
+  background: transparent;
+  padding: 22px;
+}
+
+.plaza-header-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 420px);
+  align-items: start;
+  gap: 18px;
+}
+
+.plaza-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #2c313d;
+}
+
+.plaza-subtitle {
+  margin-top: 8px;
+  font-size: 16px;
+  line-height: 1.65;
+  color: #72829a;
+}
+
+.plaza-search-wrap {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.plaza-search {
+  display: inline-flex;
+  width: min(100%, 420px);
+  align-items: center;
+  gap: 10px;
+  border-radius: 14px;
+  background: #f2f4f9;
+  border: 1px solid #dde3ee;
+  padding: 12px 16px;
+}
+
+.plaza-search-input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font-size: 20px;
+  color: #2f3642;
+  outline: none;
+}
+
+.plaza-search-input::placeholder {
+  color: #97a4b8;
+}
+
+.plaza-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  border-radius: 14px;
+  background: #eaf2ff;
+  border: 1px solid #d3e2ff;
+  padding: 14px 16px;
+}
+
+.plaza-notice-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.plaza-notice-copy {
+  min-width: 0;
+}
+
+.plaza-notice-title {
+  margin: 1px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #254c9a;
+}
+
+.plaza-notice-desc {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #4163a8;
+}
+
+.plaza-notice-copy p {
+  margin: 0;
+}
+
+.plaza-notice-icon {
+  display: inline-flex;
+  height: 44px;
+  width: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: radial-gradient(circle at 30% 30%, #fffdf2 0%, #fff6c9 62%, #ffefad 100%);
+  border: 1px solid #f3dc8c;
+  box-shadow:
+    0 0 0 3px rgba(255, 214, 102, 0.2),
+    0 0 14px rgba(255, 194, 64, 0.35);
+}
+
+.plaza-notice-icon__glyph {
+  font-size: 22px;
+  color: #d99600;
+  filter: drop-shadow(0 0 4px rgba(255, 174, 0, 0.55));
+}
+
+.plaza-notice-btn {
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 1px solid #c4d7ff;
+  background: #f7faff;
+  padding: 0 14px;
+  color: #2f63dd;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.plaza-notice-btn:hover {
+  background: #eef4ff;
+}
+
+.plaza-filter-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.plaza-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.plaza-chip {
+  display: inline-flex;
+  height: 40px;
+  align-items: center;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  padding: 0 18px;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.plaza-chip--normal {
+  background: #f1f3f8;
+  border-color: #dde2ec;
+  color: #4f5e75;
+}
+
+.plaza-chip--normal:hover {
+  background: #ffffff;
+}
+
+.plaza-chip--active-strong {
+  background: #0f0f11;
+  color: #ffffff;
+  border-color: #0f0f11;
+}
+
+.plaza-chip--normal-soft {
+  background: #f4f6fa;
+  border-color: #dfe4ee;
+  color: #5f6f86;
+  border-radius: 999px;
+  height: 38px;
+}
+
+.plaza-chip--normal-soft:hover {
+  background: #ffffff;
+}
+
+.plaza-chip--active-soft {
+  background: #2f63dd;
+  border-color: #2f63dd;
+  color: #ffffff;
+  border-radius: 999px;
+  height: 38px;
+}
+
+.plaza-count {
+  min-width: 112px;
+  color: #2f3a49;
+  text-align: right;
+  padding-top: 4px;
+}
+
+.plaza-count-line {
+  margin: 0;
+  white-space: nowrap;
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+.plaza-count-line strong {
+  color: #2f63dd;
+  font-size: 28px;
+  font-weight: 800;
+  margin: 0 4px;
+}
+
+.plaza-course-card {
+  display: flex;
+  cursor: pointer;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: none;
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+
+.plaza-course-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    rgba(35, 57, 95, 0.1) 0px 8px 20px,
+    rgba(35, 57, 95, 0.06) 0px 3px 8px;
+}
+
 .view-fade-enter-active,
 .view-fade-leave-active {
   transition: opacity 0.2s ease, transform 0.2s ease;
@@ -269,5 +545,63 @@ function openCourse(courseId: number) {
 .view-fade-leave-to {
   opacity: 0;
   transform: translateY(8px);
+}
+
+@media (max-width: 1280px) {
+  .plaza-page {
+    padding: 16px;
+  }
+
+  .plaza-title {
+    font-size: 24px;
+  }
+
+  .plaza-subtitle {
+    font-size: 15px;
+  }
+
+  .plaza-search-input,
+  .plaza-notice-title,
+  .plaza-notice-desc,
+  .plaza-chip {
+    font-size: 16px;
+  }
+
+  .plaza-count p {
+    font-size: 16px;
+  }
+
+  .plaza-count strong {
+    font-size: 32px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .plaza-header-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .plaza-search-wrap {
+    justify-content: flex-start;
+  }
+
+  .plaza-notice {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .plaza-notice-desc {
+    white-space: normal;
+    overflow: visible;
+  }
+
+  .plaza-filter-row {
+    flex-direction: column;
+  }
+
+  .plaza-count {
+    text-align: left;
+    padding-top: 0;
+  }
 }
 </style>

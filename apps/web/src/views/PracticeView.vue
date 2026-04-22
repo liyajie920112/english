@@ -314,10 +314,10 @@ const replayRate = computed(() => {
   return Math.round((manualReplayCount.value / base) * 100);
 });
 const ringMetrics = computed(() => [
-  { label: '完成率', percent: completionRate.value, display: `${completionRate.value}%`, color: '#f78631' },
-  { label: '一次命中率', percent: firstHitRate.value, display: `${firstHitRate.value}%`, color: '#f59e0b' },
-  { label: '整体正确率', percent: overallAccuracyRate.value, display: `${overallAccuracyRate.value}%`, color: '#22c55e' },
-  { label: '重听占比', percent: replayRate.value, display: `${replayRate.value}%`, color: '#ef4444' },
+  { label: '完成率', percent: completionRate.value, display: `${completionRate.value}%`, color: '#0075de' },
+  { label: '一次命中率', percent: firstHitRate.value, display: `${firstHitRate.value}%`, color: '#2a9d99' },
+  { label: '整体正确率', percent: overallAccuracyRate.value, display: `${overallAccuracyRate.value}%`, color: '#1aae39' },
+  { label: '重听占比', percent: replayRate.value, display: `${replayRate.value}%`, color: '#dd5b00' },
 ]);
 const SUMMARY_RING_RADIUS = 42;
 const SUMMARY_RING_CIRCUMFERENCE = 2 * Math.PI * SUMMARY_RING_RADIUS;
@@ -632,7 +632,7 @@ function triggerSuccessFireworks(stage: PracticeItem['stage']) {
   if (prefersReducedMotion.value) return;
   const config = fireworkConfigForStage(stage);
   const origin = getPracticeFireworkOrigin();
-  const colors = ['#ff7a59', '#ffb04c', '#ffd166', '#ff8fab', '#7dd3fc', '#ffffff'];
+  const colors = ['#0075de', '#62aef0', '#2a9d99', '#1aae39', '#dd5b00', '#ffffff'];
   void confetti({
     particleCount: config.particleCount,
     spread: config.spread,
@@ -701,7 +701,7 @@ function getSummaryConfettiOrigins() {
 function triggerSummaryFireworks() {
   if (prefersReducedMotion.value) return;
   const origins = getSummaryConfettiOrigins();
-  const colors = ['#ff7a59', '#ffb04c', '#ffd166', '#ff8fab', '#7dd3fc', '#ffffff'];
+  const colors = ['#0075de', '#62aef0', '#2a9d99', '#1aae39', '#dd5b00', '#ffffff'];
   void confetti({
     particleCount: 90,
     spread: 72,
@@ -1471,7 +1471,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
 }
 
 function answerColor(index: number) {
-  const palette = ['#f78631', '#64748b', '#22c55e', '#ef4444', '#eab308', '#0ea5e9'];
+  const palette = ['#0075de', '#615d59', '#1aae39', '#dd5b00', '#391c57', '#62aef0'];
   return palette[index % palette.length];
 }
 
@@ -2356,7 +2356,7 @@ onBeforeUnmount(() => {
 
 :global(:root[data-theme-mode="dark"]) .practice-screen {
   background:
-    radial-gradient(circle at top left, rgba(247, 134, 49, 0.08), transparent 24%),
+    radial-gradient(circle at top left, rgba(0, 117, 222, 0.12), transparent 24%),
     linear-gradient(180deg, #14181d, #14181d);
 }
 

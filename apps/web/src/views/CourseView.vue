@@ -221,10 +221,9 @@ function formatRecentPracticeTime(value: string | null) {
 <template>
   <WebShell
     active-menu="mine"
-    content-class="flex-1 min-h-0 overflow-hidden px-5 pt-4 pb-4"
     :header-breadcrumb="headerBreadcrumb"
   >
-    <div class="-mx-5 flex h-full min-h-0 flex-col overflow-hidden">
+    <div class="mx-auto flex w-full max-w-[1440px] flex-col">
       <PracticeModeModal
         :open="startPromptVisible && !!pendingChapter"
         :chapter-title="pendingChapter?.title || ''"
@@ -234,8 +233,8 @@ function formatRecentPracticeTime(value: string | null) {
         @submit="handlePracticeModeSubmit"
       />
 
-      <div class="flex h-full w-full min-h-0 basis-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
-        <section class="shrink-0 h-[185px] overflow-hidden rounded-lg border border-base-300/55 bg-base-100">
+      <div class="flex w-full flex-col gap-3 px-5 py-4">
+        <section class="shrink-0 h-[185px] overflow-hidden rounded-lg border border-base-300/70 bg-base-100 shadow-none">
           <div class="grid h-full items-stretch gap-0 bg-base-100 xl:grid-cols-[calc(185px*3/4)_minmax(0,1fr)]">
             <div class="h-full min-h-0 self-stretch border-b border-base-300/80 bg-base-100 xl:border-b-0 xl:border-r">
               <div class="flex h-full w-full items-center justify-center p-1.5">
@@ -276,7 +275,7 @@ function formatRecentPracticeTime(value: string | null) {
                 <button
                   v-if="recentPracticeChapter"
                   type="button"
-                  class="btn btn-ghost btn-sm h-8 min-h-0 shrink-0 rounded-md px-3 text-sm font-medium normal-case text-primary shadow-none hover:bg-primary/8"
+                  class="btn btn-ghost btn-sm h-8 min-h-0 shrink-0 rounded-md px-3 text-sm font-medium normal-case text-primary shadow-none hover:bg-primary/10"
                   @click="continueLearning"
                 >
                   <Icon icon="solar:play-circle-linear" class="text-base" />
@@ -321,7 +320,7 @@ function formatRecentPracticeTime(value: string | null) {
             <article
               v-for="(chapter, idx) in orderedChapters"
               :key="chapter.id"
-              class="cursor-pointer overflow-hidden border border-base-300/80 bg-base-100 transition duration-200 hover:border-primary/40 hover:bg-primary/5"
+              class="cursor-pointer overflow-hidden border border-base-300/80 bg-base-100 transition duration-200 hover:border-primary/30 hover:bg-base-100"
               @click="startPractice(chapter.id)"
             >
               <div class="flex items-start justify-between gap-3 px-4 pb-2 pt-4">

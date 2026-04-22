@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 @font-face {
@@ -36,24 +37,64 @@
   themes: light --default, dark --prefersdark;
 }
 @theme {
-  --font-sans: "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
-  --font-display: "Anonymous Pro", "PingFang SC", "Microsoft YaHei", monospace;
-  --font-accent: "Anonymous Pro", "PingFang SC", "Microsoft YaHei", monospace;
+  --font-sans: "Inter", "Songti SC", "STSong", "Noto Serif CJK SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Inter", "Songti SC", "STSong", "Noto Serif CJK SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  --font-accent: "Inter", "Songti SC", "STSong", "Noto Serif CJK SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
 }
 
 :root {
-  --accent: var(--color-primary);
-  --accent-strong: color-mix(in srgb, var(--color-primary) 82%, black);
+  --accent: #0075de;
+  --accent-strong: #005bab;
+  --notion-warm-white: #f6f5f4;
+  --notion-near-black: rgba(0, 0, 0, 0.95);
+  --notion-warm-gray-500: #615d59;
+  --notion-warm-gray-300: #a39e98;
+  --notion-border: rgba(0, 0, 0, 0.1);
+  --notion-shadow-card:
+    0px 4px 18px rgba(0, 0, 0, 0.04),
+    0px 2.025px 7.84688px rgba(0, 0, 0, 0.027),
+    0px 0.8px 2.925px rgba(0, 0, 0, 0.02),
+    0px 0.175px 1.04062px rgba(0, 0, 0, 0.01);
+  --notion-shadow-deep:
+    0px 1px 3px rgba(0, 0, 0, 0.01),
+    0px 3px 7px rgba(0, 0, 0, 0.02),
+    0px 7px 15px rgba(0, 0, 0, 0.02),
+    0px 14px 28px rgba(0, 0, 0, 0.04),
+    0px 23px 52px rgba(0, 0, 0, 0.05);
 }
 
-/* Raise border contrast in DaisyUI light theme for clearer card boundaries. */
 :root[data-theme="light"] {
-  --color-base-300: #d4dbe4;
+  --color-primary: #0075de;
+  --color-primary-content: #ffffff;
+  --color-secondary: #213183;
+  --color-secondary-content: #ffffff;
+  --color-accent: #0075de;
+  --color-accent-content: #ffffff;
+  --color-base-100: #ffffff;
+  --color-base-200: #f6f5f4;
+  --color-base-300: #e3dfdb;
+  --color-base-content: #171513;
+  --color-info: #097fe8;
+  --color-success: #1aae39;
+  --color-warning: #dd5b00;
+  --color-error: #c62828;
+  --radius-field: 0.25rem;
+  --radius-box: 0.75rem;
+  --size-field: 0.25rem;
+  --border: 1px;
 }
 
-/* Keep DaisyUI dark theme, but raise boundary contrast for card/list borders. */
 :root[data-theme="dark"] {
-  --color-base-300: oklch(36% 0.038 260);
+  --color-primary: #62aef0;
+  --color-primary-content: #0f172a;
+  --color-base-100: #1f1e1c;
+  --color-base-200: #2a2826;
+  --color-base-300: #3a3734;
+  --color-base-content: #f4f0eb;
+  --color-info: #7ec0ff;
+  --color-success: #44d16b;
+  --color-warning: #f2a45b;
+  --color-error: #ff8a8a;
 }
 
 @layer base {
@@ -70,8 +111,9 @@
 
   body {
     font-family: var(--app-font-sans, var(--font-sans));
-    background: linear-gradient(180deg, var(--color-base-100), var(--color-base-100));
-    color: var(--color-base-content);
+    background: #ffffff;
+    color: var(--notion-near-black);
+    text-rendering: optimizeLegibility;
   }
 
   button,
@@ -103,24 +145,123 @@
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--color-primary) 30%, transparent);
+    background: color-mix(in srgb, #0075de 22%, transparent);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    color: var(--notion-near-black);
+    font-weight: 700;
+  }
+
+  h1 {
+    letter-spacing: -0.075em;
+  }
+
+  h2 {
+    letter-spacing: -0.045em;
+  }
+
+  h3 {
+    letter-spacing: -0.02em;
+  }
+
+  p,
+  li,
+  small {
+    color: color-mix(in srgb, var(--notion-near-black) 78%, #615d59 22%);
+  }
+
+  a {
+    color: #0075de;
+  }
+
+  a:hover {
+    color: #005bab;
   }
 }
 
 @layer components {
   .app-panel {
-    @apply rounded-xl border border-base-300 bg-base-100 shadow-sm backdrop-blur-none;
+    border: 1px solid var(--notion-border);
+    background: var(--color-base-100);
+    box-shadow: var(--notion-shadow-card);
+    @apply rounded-xl;
   }
 
   :root[data-theme="dark"] .app-panel {
-    border-color: color-mix(in srgb, var(--color-base-content) 20%, transparent);
+    box-shadow: none;
+    border-color: color-mix(in srgb, var(--color-base-content) 22%, transparent);
   }
 
   .app-muted {
-    @apply text-sm text-base-content/60;
+    color: var(--notion-warm-gray-500);
+    @apply text-sm;
   }
 
   .app-title {
-    @apply text-2xl font-black tracking-tight md:text-3xl;
+    color: var(--notion-near-black);
+    @apply text-2xl font-black md:text-3xl;
+    letter-spacing: -0.03em;
+  }
+
+  .btn {
+    border-radius: 4px;
+    box-shadow: none;
+    font-weight: 600;
+  }
+
+  .btn-primary {
+    border: 1px solid transparent;
+    background: #0075de;
+    color: #ffffff;
+  }
+
+  .btn-primary:hover {
+    background: #005bab;
+  }
+
+  .btn-outline,
+  .btn-ghost {
+    border-color: var(--notion-border);
+  }
+
+  .badge {
+    border-radius: 9999px;
+    font-size: 12px;
+    letter-spacing: 0.01em;
+    font-weight: 600;
+  }
+
+  .badge-primary {
+    background: #f2f9ff;
+    color: #097fe8;
+    border: 1px solid color-mix(in srgb, #097fe8 20%, transparent);
+  }
+
+  .input,
+  .textarea,
+  .select {
+    border-radius: 4px;
+    border-color: color-mix(in srgb, #000000 12%, transparent);
+    background: #ffffff;
+    box-shadow: none;
+  }
+
+  .input:focus,
+  .textarea:focus,
+  .select:focus,
+  .btn:focus-visible {
+    outline: 2px solid #097fe8;
+    outline-offset: 1px;
+  }
+
+  .modal-box {
+    border: 1px solid var(--notion-border);
+    box-shadow: var(--notion-shadow-deep);
   }
 }

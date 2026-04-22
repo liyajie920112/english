@@ -40,8 +40,8 @@ const practiceModeOptions: Array<{
     summary: '根据中文提示主动组织整句英文。',
     detail: '适合训练表达、句型输出和完整造句能力。',
     icon: 'solar:chat-round-line-linear',
-    accentClass: 'text-[#ff7a59]',
-    softClass: 'bg-[#fff0eb]',
+    accentClass: 'text-primary',
+    softClass: 'bg-primary/10',
   },
   {
     label: '听写模式',
@@ -49,8 +49,8 @@ const practiceModeOptions: Array<{
     summary: '边听边写，强化句型和拼写。',
     detail: '适合已经比较熟悉句意后继续巩固语音与拼写。',
     icon: 'solar:pen-2-linear',
-    accentClass: 'text-[#f59e0b]',
-    softClass: 'bg-[#fff7e8]',
+    accentClass: 'text-[#2a9d99]',
+    softClass: 'bg-[#edf9f8]',
   },
   {
     label: '听力模式',
@@ -58,7 +58,7 @@ const practiceModeOptions: Array<{
     summary: '先建立整句声音印象和节奏感。',
     detail: '更适合预热、感知和整句理解。',
     icon: 'solar:music-note-4-linear',
-    accentClass: 'text-[#19b7a5]',
+    accentClass: 'text-[#2a9d99]',
     softClass: 'bg-[#ebfbf8]',
   },
 ];
@@ -122,8 +122,8 @@ function submit(action: 'resume' | 'restart') {
 <template>
   <div v-if="open" class="modal modal-open">
     <div
-      class="modal-box w-11/12 max-w-[880px] overflow-hidden rounded-[28px] border p-0 shadow-[0_30px_80px_rgba(15,23,42,0.18)]"
-      :class="isDarkTheme ? 'border-white/10 bg-[#101826] text-slate-50' : 'border-[#eadfcd] bg-[#fffdf8] text-[#23312b]'"
+      class="modal-box w-11/12 max-w-[880px] overflow-hidden rounded-[24px] border p-0 shadow-[rgba(0,0,0,0.04)_0px_4px_18px,rgba(0,0,0,0.027)_0px_2.025px_7.84688px,rgba(0,0,0,0.02)_0px_0.8px_2.925px,rgba(0,0,0,0.01)_0px_0.175px_1.04062px]"
+      :class="isDarkTheme ? 'border-base-300 bg-base-100 text-base-content' : 'border-base-300 bg-base-100 text-base-content'"
     >
       <div class="relative">
         <button
@@ -137,27 +137,27 @@ function submit(action: 'resume' | 'restart') {
 
         <section
           class="border-b px-6 pb-6 pt-6 md:px-8 md:pb-7 md:pt-8"
-          :class="isDarkTheme ? 'border-white/10 bg-[radial-gradient(circle_at_top_left,rgba(255,122,89,0.2),transparent_30%),linear-gradient(180deg,rgba(17,24,39,0.98),rgba(16,24,38,0.96))]' : 'border-[#efe4d6] bg-[radial-gradient(circle_at_top_left,rgba(255,122,89,0.15),transparent_28%),linear-gradient(180deg,#fffaf3,#fffdf8)]'"
+          :class="isDarkTheme ? 'border-base-300 bg-[radial-gradient(circle_at_top_left,rgba(0,117,222,0.2),transparent_30%),linear-gradient(180deg,rgba(17,24,39,0.98),rgba(16,24,38,0.96))]' : 'border-base-300 bg-[radial-gradient(circle_at_top_left,rgba(0,117,222,0.12),transparent_28%),linear-gradient(180deg,#ffffff,#f6f5f4)]'"
         >
           <div class="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
             <div class="max-w-[520px]">
-              <p class="text-[11px] font-semibold uppercase tracking-[0.3em]" :class="isDarkTheme ? 'text-slate-300/55' : 'text-[#9b8d7d]'">
+              <p class="text-[11px] font-semibold uppercase tracking-[0.3em]" :class="isDarkTheme ? 'text-slate-300/55' : 'text-[#a39e98]'">
                 Chapter Launch
               </p>
               <h2 class="mt-3 text-[2rem] font-black tracking-[-0.05em] md:text-[2.4rem]">
                 {{ chapterTitle }}
               </h2>
-              <p class="mt-3 text-sm leading-7 md:text-[15px]" :class="isDarkTheme ? 'text-slate-300/75' : 'text-[#6f665d]'">
+              <p class="mt-3 text-sm leading-7 md:text-[15px]" :class="isDarkTheme ? 'text-slate-300/75' : 'text-[#615d59]'">
                 选择一种更适合你当前状态的进入方式，然后直接开始这一章的练习。
               </p>
             </div>
 
             <div
               class="flex min-w-[220px] flex-col gap-3 rounded-[22px] border p-4"
-              :class="isDarkTheme ? 'border-white/10 bg-white/[0.04]' : 'border-white/70 bg-white/70 shadow-[0_16px_30px_rgba(255,122,89,0.08)]'"
+              :class="isDarkTheme ? 'border-white/10 bg-white/[0.04]' : 'border-white/70 bg-white/70 shadow-[0_16px_30px_rgba(0,117,222,0.08)]'"
             >
               <div class="flex items-center justify-between gap-3">
-                <span class="text-xs font-semibold uppercase tracking-[0.22em]" :class="isDarkTheme ? 'text-slate-300/50' : 'text-[#a59687]'">当前选择</span>
+                <span class="text-xs font-semibold uppercase tracking-[0.22em]" :class="isDarkTheme ? 'text-slate-300/50' : 'text-[#a39e98]'">当前选择</span>
                 <span
                   class="inline-flex rounded-full px-3 py-1 text-xs font-semibold"
                   :class="isDarkTheme ? 'bg-primary/16 text-primary' : 'bg-primary/10 text-primary'"
@@ -165,7 +165,7 @@ function submit(action: 'resume' | 'restart') {
                   {{ selectedPracticeModeOption.label }}
                 </span>
               </div>
-              <p class="text-sm leading-6" :class="isDarkTheme ? 'text-slate-300/70' : 'text-[#6f665d]'">
+              <p class="text-sm leading-6" :class="isDarkTheme ? 'text-slate-300/70' : 'text-[#615d59]'">
                 {{ selectedModeDescription }}
               </p>
             </div>
@@ -183,10 +183,10 @@ function submit(action: 'resume' | 'restart') {
                 pendingPracticeMode === mode.value
                   ? isDarkTheme
                     ? 'border-white/15 bg-white/[0.08] shadow-[0_18px_35px_rgba(0,0,0,0.22)]'
-                    : 'border-[#f2d6cf] bg-white shadow-[0_18px_40px_rgba(35,49,43,0.08)]'
+                    : 'border-[#d8d5d2] bg-white shadow-[0_18px_40px_rgba(35,49,43,0.08)]'
                   : isDarkTheme
                     ? 'border-white/8 bg-white/[0.03] hover:border-white/14 hover:bg-white/[0.06]'
-                    : 'border-[#eee4d7] bg-[#fffaf5] hover:border-[#e7d8c6] hover:bg-white'
+                    : 'border-[#d8d5d2] bg-[#f6f5f4] hover:border-[#d8d5d2] hover:bg-white'
               "
               @click="pendingPracticeMode = mode.value"
             >
@@ -207,19 +207,19 @@ function submit(action: 'resume' | 'restart') {
               </div>
 
               <div class="mt-4 flex-1">
-                <h3 class="text-[1.02rem] font-black tracking-tight" :class="isDarkTheme ? 'text-slate-50' : 'text-[#23312b]'">
+                <h3 class="text-[1.02rem] font-black tracking-tight" :class="isDarkTheme ? 'text-slate-50' : 'text-[#000000f2]'">
                   {{ mode.label }}
                 </h3>
-                <p class="mt-2 text-sm leading-6" :class="isDarkTheme ? 'text-slate-300/72' : 'text-[#655c54]'">
+                <p class="mt-2 text-sm leading-6" :class="isDarkTheme ? 'text-slate-300/72' : 'text-[#615d59]'">
                   {{ mode.summary }}
                 </p>
-                <p class="mt-3 text-xs leading-6" :class="isDarkTheme ? 'text-slate-300/52' : 'text-[#94877a]'">
+                <p class="mt-3 text-xs leading-6" :class="isDarkTheme ? 'text-slate-300/52' : 'text-[#a39e98]'">
                   {{ mode.detail }}
                 </p>
               </div>
 
               <div class="mt-5 flex items-center justify-between">
-                <span class="text-[11px] font-semibold uppercase tracking-[0.22em]" :class="isDarkTheme ? 'text-slate-300/40' : 'text-[#b2a393]'">
+                <span class="text-[11px] font-semibold uppercase tracking-[0.22em]" :class="isDarkTheme ? 'text-slate-300/40' : 'text-[#a39e98]'">
                   {{ pendingPracticeMode === mode.value ? '已选中' : '点击切换' }}
                 </span>
                 <span
@@ -231,7 +231,7 @@ function submit(action: 'resume' | 'restart') {
                         : 'border-primary/15 bg-primary text-white'
                       : isDarkTheme
                         ? 'border-white/10 text-slate-300/60'
-                        : 'border-[#e7dacc] text-[#9c8e82]'
+                        : 'border-[#d8d5d2] text-[#a39e98]'
                   "
                 >
                   <Icon icon="solar:arrow-right-linear" class="text-lg" />
@@ -243,9 +243,9 @@ function submit(action: 'resume' | 'restart') {
 
         <footer
           class="flex flex-col gap-4 border-t px-6 py-5 md:flex-row md:items-center md:justify-between md:px-8"
-          :class="isDarkTheme ? 'border-white/10 bg-white/[0.025]' : 'border-[#efe4d6] bg-[#fffaf4]'"
+          :class="isDarkTheme ? 'border-white/10 bg-white/[0.025]' : 'border-[#d8d5d2] bg-[#f6f5f4]'"
         >
-          <p class="text-sm leading-6" :class="isDarkTheme ? 'text-slate-300/65' : 'text-[#7a7067]'">
+          <p class="text-sm leading-6" :class="isDarkTheme ? 'text-slate-300/65' : 'text-[#615d59]'">
             {{ pendingCanResume ? '你可以继续上次的练习，也可以从头重新开始。' : '当前模式还没有历史进度，会从第一题开始。' }}
           </p>
 
@@ -253,7 +253,7 @@ function submit(action: 'resume' | 'restart') {
             <button
               type="button"
               class="rounded-full px-4 py-2.5 text-sm font-semibold transition-colors"
-              :class="isDarkTheme ? 'text-slate-300/72 hover:bg-white/6 hover:text-slate-100' : 'text-[#72685f] hover:bg-white hover:text-[#23312b]'"
+              :class="isDarkTheme ? 'text-slate-300/72 hover:bg-white/6 hover:text-slate-100' : 'text-[#615d59] hover:bg-white hover:text-[#000000f2]'"
               @click="emit('close')"
             >
               取消
@@ -263,7 +263,7 @@ function submit(action: 'resume' | 'restart') {
               v-if="pendingCanResume"
               type="button"
               class="rounded-full border px-5 py-2.5 text-sm font-semibold transition-all"
-              :class="isDarkTheme ? 'border-white/12 bg-transparent text-slate-100 hover:bg-white/6' : 'border-[#e5d6c7] bg-white text-[#23312b] hover:border-[#d9c6b2]'"
+              :class="isDarkTheme ? 'border-white/12 bg-transparent text-slate-100 hover:bg-white/6' : 'border-[#d8d5d2] bg-white text-[#000000f2] hover:border-[#d8d5d2]'"
               @click="submit('restart')"
             >
               重新开始

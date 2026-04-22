@@ -48,8 +48,8 @@ const fontOptions: Array<{ label: string; value: AppFontFamily; description: str
 const fontPreviewStyle = computed(() => ({
   fontFamily:
     fontFamily.value === 'anonymouspro'
-      ? '"Anonymous Pro", "PingFang SC", "Microsoft YaHei", monospace'
-      : '"PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+      ? '"Anonymous Pro", "Songti SC", "STSong", "Noto Serif CJK SC", "Microsoft YaHei", monospace'
+      : '"Songti SC", "STSong", "Noto Serif CJK SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
 }));
 
 const thresholdOptions = [
@@ -130,7 +130,7 @@ async function submitAnswerSettings() {
     <div class="mx-auto flex w-full max-w-[1320px] flex-col gap-4">
       <section class="app-panel overflow-hidden">
         <div class="grid gap-0 lg:grid-cols-[220px_minmax(0,1fr)]">
-          <aside class="border-b border-base-300/70 bg-base-200/35 p-4 lg:border-b-0 lg:border-r lg:p-5">
+          <aside class="border-b border-base-300/70 bg-base-200 p-4 lg:border-b-0 lg:border-r lg:p-5">
             <div>
               <h1 class="text-2xl font-black tracking-tight text-base-content">设置</h1>
               <p class="mt-2 text-sm leading-6 text-base-content/58">管理当前账号的资料、答题偏好与界面外观。</p>
@@ -172,7 +172,7 @@ async function submitAnswerSettings() {
                 </div>
               </div>
 
-              <div class="mt-6 flex items-center gap-4 rounded-[1rem] border border-base-300 bg-base-200/55 p-5">
+              <div class="mt-6 flex items-center gap-4 rounded-[1rem] border border-base-300/70 bg-base-200 p-5">
                 <div class="avatar">
                   <div class="h-16 w-16 rounded-2xl border border-base-300 bg-base-100">
                     <img :src="displayAvatar" alt="用户头像" class="object-cover" />
@@ -208,7 +208,7 @@ async function submitAnswerSettings() {
               </div>
 
               <div class="mt-6 space-y-4">
-                <div class="rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
+                <div class="rounded-[1rem] border border-base-300/70 bg-base-200 p-4">
                   <div class="flex items-start justify-between gap-4">
                     <div>
                       <h4 class="text-base font-bold text-base-content">忽略大小写</h4>
@@ -218,7 +218,7 @@ async function submitAnswerSettings() {
                   </div>
                 </div>
 
-                <div class="rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
+                <div class="rounded-[1rem] border border-base-300/70 bg-base-200 p-4">
                   <div class="flex items-start justify-between gap-4">
                     <div>
                       <h4 class="text-base font-bold text-base-content">忽略人名</h4>
@@ -230,7 +230,7 @@ async function submitAnswerSettings() {
                   </div>
                 </div>
 
-                <div class="rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
+                <div class="rounded-[1rem] border border-base-300/70 bg-base-200 p-4">
                   <h4 class="text-base font-bold text-base-content">自动显示答案</h4>
                   <p class="mt-1 text-sm leading-6 text-base-content/58">用户连续答错达到阈值后，自动显示顶部答案卡片。</p>
                   <select v-model="answerForm.autoShowAnswerAfter" class="select select-bordered mt-4 w-full rounded-xl">
@@ -239,7 +239,7 @@ async function submitAnswerSettings() {
                   </select>
                 </div>
 
-                <div class="rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
+                <div class="rounded-[1rem] border border-base-300/70 bg-base-200 p-4">
                   <h4 class="text-base font-bold text-base-content">记录到复习本</h4>
                   <p class="mt-1 text-sm leading-6 text-base-content/58">用户连续答错达到阈值后，会自动把当前句子加入复习本。</p>
                   <select v-model="answerForm.autoAddReviewAfter" class="select select-bordered mt-4 w-full rounded-xl">
@@ -276,7 +276,7 @@ async function submitAnswerSettings() {
                   :class="
                     themeMode === item.value
                       ? 'border-primary bg-primary/10 shadow-sm'
-                      : 'border-base-300/70 bg-base-200/35 hover:border-primary/35 hover:bg-base-100'
+                      : 'border-base-300/70 bg-base-200 hover:border-primary/35 hover:bg-base-100'
                   "
                   @click="setThemeMode(item.value)"
                 >
@@ -293,7 +293,7 @@ async function submitAnswerSettings() {
                 </button>
               </div>
 
-              <div class="mt-4 rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
+              <div class="mt-4 rounded-[1rem] border border-base-300/70 bg-base-200 p-4">
                 <div class="flex items-start justify-between gap-4">
                   <div>
                     <h4 class="text-base font-bold text-base-content">字体</h4>

@@ -6,7 +6,7 @@ defineProps<{
 
 const backgroundStyle = {
   background:
-    'linear-gradient(160deg, #fff6ec 0%, #ffe6d3 46%, #ffd8bf 100%)',
+    'linear-gradient(160deg, #ffffff 0%, #f2f9ff 46%, #d9ebfb 100%)',
 };
 
 const glowStyle = {
@@ -16,7 +16,7 @@ const glowStyle = {
 
 const lineStyle = {
   backgroundImage:
-    'repeating-linear-gradient(135deg, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 1px, transparent 1px, transparent 11px)',
+    'repeating-linear-gradient(135deg, rgba(9,127,232,0.1) 0px, rgba(9,127,232,0.1) 1px, transparent 1px, transparent 11px)',
 };
 </script>
 

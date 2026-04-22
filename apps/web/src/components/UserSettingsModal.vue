@@ -76,8 +76,8 @@ const fontOptions: Array<{ label: string; value: AppFontFamily; description: str
 const fontPreviewStyle = computed(() => ({
   fontFamily:
     fontFamily.value === 'anonymouspro'
-      ? '"Anonymous Pro", "PingFang SC", "Microsoft YaHei", monospace'
-      : '"PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+      ? '"Anonymous Pro", "Songti SC", "STSong", "Noto Serif CJK SC", "Microsoft YaHei", monospace'
+      : '"Songti SC", "STSong", "Noto Serif CJK SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
 }));
 
 const thresholdOptions = [

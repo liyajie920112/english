@@ -275,7 +275,7 @@ onMounted(load);
         <el-form-item label="课程封面">
           <div class="flex w-full flex-col gap-3">
             <div
-              class="flex h-40 w-full items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-slate-50"
+              class="flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-slate-50"
             >
               <img v-if="createCoverPreview" :src="createCoverPreview" alt="课程封面预览" class="h-full w-full object-cover" />
               <span v-else class="text-sm text-slate-400">上传后在这里预览课程封面</span>
@@ -288,7 +288,7 @@ onMounted(load);
               <el-button type="primary" plain :loading="createGeneratingCover" @click="generateAiCover('create')">
                 AI 生成封面
               </el-button>
-              <span class="text-xs text-slate-500">固定比例 3:4（960 × 1280）</span>
+              <span class="text-xs text-slate-500">预览比例 16:9</span>
             </div>
           </div>
         </el-form-item>
@@ -311,7 +311,7 @@ onMounted(load);
         <el-form-item label="课程封面">
           <div class="flex w-full flex-col gap-3">
             <div
-              class="flex h-40 w-full items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-slate-50"
+              class="flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-slate-50"
             >
               <img v-if="editCoverPreview" :src="editCoverPreview" alt="课程封面预览" class="h-full w-full object-cover" />
               <span v-else class="text-sm text-slate-400">上传后在这里预览课程封面</span>
@@ -324,7 +324,7 @@ onMounted(load);
               <el-button type="primary" plain :loading="editGeneratingCover" @click="generateAiCover('edit')">
                 AI 生成封面
               </el-button>
-              <span class="text-xs text-slate-500">固定比例 3:4（960 × 1280）</span>
+              <span class="text-xs text-slate-500">预览比例 16:9</span>
             </div>
           </div>
         </el-form-item>

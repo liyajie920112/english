@@ -6,8 +6,8 @@ const fontFamily = ref<AppFontFamily>('system');
 let inited = false;
 
 const fontStacks: Record<AppFontFamily, string> = {
-  system: '"PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
-  anonymouspro: '"Anonymous Pro", "PingFang SC", "Microsoft YaHei", monospace',
+  system: '"Songti SC", "STSong", "Noto Serif CJK SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif',
+  anonymouspro: '"Anonymous Pro", "Songti SC", "STSong", "Noto Serif CJK SC", "Microsoft YaHei", monospace',
 };
 
 function applyFont() {

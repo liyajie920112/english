@@ -17,12 +17,12 @@ const removeTargetCourse = ref<Course | null>(null);
 const removing = ref(false);
 
 const coverThemes = [
-  'from-[#E8EEFF] via-[#F6F8FF] to-[#C9D9FF]',
-  'from-[#2A2B61] via-[#4D3A8F] to-[#B166F8]',
-  'from-[#E7F5FF] via-[#EEFDFB] to-[#9BD8FF]',
-  'from-[#FFE9E8] via-[#FFF5F1] to-[#FFC9BC]',
-  'from-[#F3F0FF] via-[#F7F4FF] to-[#D5C7FF]',
-  'from-[#E6FFF8] via-[#ECFFF8] to-[#9EE9D3]',
+  'from-[#ffffff] via-[#f6f5f4] to-[#e9e5e2]',
+  'from-[#f2f9ff] via-[#f7fbff] to-[#dceeff]',
+  'from-[#f7f6f4] via-[#f0ece8] to-[#e2ddd8]',
+  'from-[#f2f9ff] via-[#eef7ff] to-[#dae9f8]',
+  'from-[#ffffff] via-[#f5f4f2] to-[#e8e4df]',
+  'from-[#f4f9ff] via-[#ecf6ff] to-[#dcecfb]',
 ];
 
 onMounted(loadLearnedCourses);
@@ -95,7 +95,7 @@ const filteredCourses = computed(() => {
           <div
             v-if="loading"
             key="loading"
-            class="flex min-h-[320px] items-center justify-center rounded-lg bg-base-200/35"
+            class="flex min-h-[320px] items-center justify-center rounded-lg border border-base-300/70 bg-base-200"
           >
             <div class="flex flex-col items-center gap-3 text-base-content/55">
               <span class="loading loading-dots loading-lg text-primary"></span>
@@ -165,7 +165,7 @@ const filteredCourses = computed(() => {
             </article>
           </div>
 
-          <div v-else key="empty" class="hero rounded-xl border border-base-300/70 bg-base-100 py-20">
+          <div v-else key="empty" class="hero rounded-xl border border-base-300/70 bg-base-100 py-20 shadow-none">
             <div class="hero-content text-center">
               <div class="max-w-md">
                 <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">

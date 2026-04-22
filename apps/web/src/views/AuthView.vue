@@ -511,26 +511,26 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="h-screen overflow-hidden bg-[#fff4f3]">
+  <div class="h-screen overflow-hidden bg-[#ffffff]">
     <div
       v-if="agreementConfirmVisible"
-      class="fixed inset-0 z-[120] flex items-center justify-center bg-[#2c1516]/30 px-4"
+      class="fixed inset-0 z-[120] flex items-center justify-center bg-[#000000]/30 px-4"
       @click.self="cancelAgreementConfirm"
     >
-      <div class="w-full max-w-sm rounded-xl bg-[#fff4f3] p-5 shadow-xl">
-        <h3 class="text-base font-bold text-[#4e2122]">确认同意条款</h3>
-        <p class="mt-2 text-sm leading-6 text-[#834c4c]/80">继续前需要同意服务条款与隐私政策，是否确认并勾选？</p>
+      <div class="w-full max-w-sm rounded-xl bg-[#ffffff] p-5 shadow-xl">
+        <h3 class="text-base font-bold text-[#000000f2]">确认同意条款</h3>
+        <p class="mt-2 text-sm leading-6 text-[#615d59]/80">继续前需要同意服务条款与隐私政策，是否确认并勾选？</p>
         <div class="mt-4 flex justify-end gap-2">
           <button
             type="button"
-            class="h-9 rounded-lg px-4 text-sm font-semibold text-[#834c4c] transition hover:bg-[#ffedec]"
+            class="h-9 rounded-lg px-4 text-sm font-semibold text-[#615d59] transition hover:bg-[#f6f5f4]"
             @click="cancelAgreementConfirm"
           >
             取消
           </button>
           <button
             type="button"
-            class="h-9 rounded-lg bg-[#a3371c] px-4 text-sm font-semibold text-[#fff4f3] transition hover:opacity-95"
+            class="h-9 rounded-lg bg-[#0075de] px-4 text-sm font-semibold text-[#ffffff] transition hover:opacity-95"
             @click="confirmAgreementAndContinue"
           >
             确认
@@ -541,13 +541,13 @@ onBeforeUnmount(() => {
 
     <div
       v-if="forgotPasswordVisible"
-      class="fixed inset-0 z-[121] flex items-center justify-center bg-[#2c1516]/35 px-4"
+      class="fixed inset-0 z-[121] flex items-center justify-center bg-[#000000]/35 px-4"
       @click.self="closeForgotPasswordModal"
     >
-      <div class="w-full max-w-md rounded-2xl bg-[#fff4f3] p-5 shadow-xl sm:p-6">
+      <div class="w-full max-w-md rounded-2xl bg-[#ffffff] p-5 shadow-xl sm:p-6">
         <div class="mb-4">
-          <h3 class="text-lg font-bold text-[#4e2122]">{{ forgotModalTitle }}</h3>
-          <p class="mt-1 text-xs leading-6 text-[#834c4c]/75">
+          <h3 class="text-lg font-bold text-[#000000f2]">{{ forgotModalTitle }}</h3>
+          <p class="mt-1 text-xs leading-6 text-[#615d59]/75">
             {{
               passwordSubMode === 'verify-code'
                 ? '请先验证手机号/邮箱与验证码，验证通过后再设置新密码。'
@@ -562,22 +562,22 @@ onBeforeUnmount(() => {
           @submit.prevent="submitResetCodeVerify"
         >
           <label class="flex flex-col gap-2">
-            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">账号</span>
+            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">账号</span>
             <input
               v-model="resetPasswordForm.account"
               type="text"
-              class="h-12 w-full rounded-lg border-0 bg-[#ffedec] px-4 text-[#4e2122] placeholder:text-[#834c4c]/45 focus:outline-none focus:ring-2 focus:ring-[#fd7958]"
+              class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
               placeholder="请输入手机号或邮箱"
             />
             <span class="field-error-slot ml-1">{{ fieldErrors.resetVerify.account || ' ' }}</span>
           </label>
           <label class="flex flex-col gap-2">
-            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">验证码</span>
+            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">验证码</span>
             <div class="flex items-center gap-2">
               <input
                 v-model="resetPasswordForm.code"
                 type="text"
-                class="h-12 w-full rounded-lg border-0 bg-[#ffedec] px-4 text-[#4e2122] placeholder:text-[#834c4c]/45 focus:outline-none focus:ring-2 focus:ring-[#fd7958]"
+                class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
                 placeholder="请输入验证码"
               />
               <button
@@ -585,8 +585,8 @@ onBeforeUnmount(() => {
                 class="send-code-btn h-10 shrink-0 rounded-md px-3 text-[11px] font-bold tracking-[0.08em] transition"
                 :class="
                   smsCountdown > 0 || sendingCodeTarget
-                    ? 'cursor-not-allowed border-[#dfb2b1] bg-[#f4dedd] text-[#9c6c6d]'
-                    : 'cursor-pointer border-[#f0b6ac] bg-white text-[#a3371c] hover:bg-[#fff1ef] active:translate-y-[1px]'
+                    ? 'cursor-not-allowed border-[#d8d5d2] bg-[#f0efee] text-[#a39e98]'
+                    : 'cursor-pointer border-[#d8d5d2] bg-white text-[#0075de] hover:bg-[#ffffff] active:translate-y-[1px]'
                 "
                 :disabled="smsCountdown > 0 || !!sendingCodeTarget"
                 @click="handleSendSmsCode('reset-password')"
@@ -599,14 +599,14 @@ onBeforeUnmount(() => {
           <div class="mt-1 flex items-center justify-between">
             <button
               type="button"
-              class="h-10 rounded-lg px-3 text-xs font-semibold text-[#834c4c] transition hover:bg-[#ffedec]"
+              class="h-10 rounded-lg px-3 text-xs font-semibold text-[#615d59] transition hover:bg-[#f6f5f4]"
               @click="closeForgotPasswordModal"
             >
               取消
             </button>
             <button
               type="submit"
-              class="h-10 rounded-lg bg-gradient-to-r from-[#a3371c] to-[#fd7958] px-5 text-sm font-bold text-[#ffefec] transition"
+              class="h-10 rounded-lg bg-gradient-to-r from-[#0075de] to-[#005bab] px-5 text-sm font-bold text-[#ffffff] transition"
               :class="pending ? 'cursor-not-allowed opacity-70' : 'hover:opacity-95'"
             >
               <span v-if="pending" class="loading loading-spinner loading-xs mr-2"></span>
@@ -617,30 +617,30 @@ onBeforeUnmount(() => {
 
         <form v-else class="flex flex-col gap-2" @submit.prevent="submitResetPassword">
           <label class="flex flex-col gap-2">
-            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">账号</span>
+            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">账号</span>
             <input
               v-model="resetPasswordForm.account"
               type="text"
               disabled
-              class="h-12 w-full cursor-not-allowed rounded-lg border-0 bg-[#f8e8e6] px-4 text-[#6f4546]"
+              class="h-12 w-full cursor-not-allowed rounded-lg border-0 bg-[#f0efee] px-4 text-[#615d59]"
             />
           </label>
           <label class="flex flex-col gap-2">
-            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">新密码</span>
+            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">新密码</span>
             <input
               v-model="resetPasswordForm.password"
               type="password"
-              class="h-12 w-full rounded-lg border-0 bg-[#ffedec] px-4 text-[#4e2122] placeholder:text-[#834c4c]/45 focus:outline-none focus:ring-2 focus:ring-[#fd7958]"
+              class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
               placeholder="请输入新密码"
             />
             <span class="field-error-slot ml-1">{{ fieldErrors.resetPassword.password || ' ' }}</span>
           </label>
           <label class="flex flex-col gap-2">
-            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">确认新密码</span>
+            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">确认新密码</span>
             <input
               v-model="resetPasswordForm.confirmPassword"
               type="password"
-              class="h-12 w-full rounded-lg border-0 bg-[#ffedec] px-4 text-[#4e2122] placeholder:text-[#834c4c]/45 focus:outline-none focus:ring-2 focus:ring-[#fd7958]"
+              class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
               placeholder="请再次输入新密码"
             />
             <span class="field-error-slot ml-1">{{ fieldErrors.resetPassword.confirmPassword || ' ' }}</span>
@@ -648,14 +648,14 @@ onBeforeUnmount(() => {
           <div class="mt-1 flex items-center justify-between">
             <button
               type="button"
-              class="h-10 rounded-lg px-3 text-xs font-semibold text-[#834c4c] transition hover:bg-[#ffedec]"
+              class="h-10 rounded-lg px-3 text-xs font-semibold text-[#615d59] transition hover:bg-[#f6f5f4]"
               @click="passwordSubMode = 'verify-code'"
             >
               返回上一步
             </button>
             <button
               type="submit"
-              class="h-10 rounded-lg bg-gradient-to-r from-[#a3371c] to-[#fd7958] px-5 text-sm font-bold text-[#ffefec] transition"
+              class="h-10 rounded-lg bg-gradient-to-r from-[#0075de] to-[#005bab] px-5 text-sm font-bold text-[#ffffff] transition"
               :class="pending ? 'cursor-not-allowed opacity-70' : 'hover:opacity-95'"
             >
               <span v-if="pending" class="loading loading-spinner loading-xs mr-2"></span>
@@ -675,16 +675,16 @@ onBeforeUnmount(() => {
           alt="Fluency Visual"
         />
         <div class="auth-hero__content">
-          <h1 class="text-4xl font-extrabold tracking-tight text-[#ffefec]">Fluency</h1>
+          <h1 class="text-4xl font-extrabold tracking-tight text-[#ffffff]">Fluency</h1>
           <div class="max-w-md">
-            <h2 class="text-6xl font-extrabold leading-[1.1] tracking-tight text-[#ffefec]">
+            <h2 class="text-6xl font-extrabold leading-[1.1] tracking-tight text-[#ffffff]">
               Your story deserves to be heard.
             </h2>
-            <div class="mt-8 h-1 w-24 rounded-full bg-[#ffefec]/30"></div>
+            <div class="mt-8 h-1 w-24 rounded-full bg-[#ffffff]/30"></div>
           </div>
-          <div class="flex items-center gap-4 text-sm font-semibold uppercase tracking-[0.2em] text-[#ffefec]/80">
+          <div class="flex items-center gap-4 text-sm font-semibold uppercase tracking-[0.2em] text-[#ffffff]/80">
             <span>Editorial Learning</span>
-            <span class="h-2 w-2 rounded-full bg-[#ffefec]"></span>
+            <span class="h-2 w-2 rounded-full bg-[#ffffff]"></span>
             <span>Global Narrative</span>
           </div>
         </div>
@@ -693,17 +693,17 @@ onBeforeUnmount(() => {
       <section class="auth-panel w-full bg-white px-6 py-6 md:px-10 lg:px-20 lg:py-8">
         <div class="mx-auto flex h-full w-full max-w-[440px] flex-col justify-center gap-5">
           <div class="lg:hidden">
-            <h1 class="text-3xl font-black tracking-tight text-[#a3371c]">Fluency</h1>
+            <h1 class="text-3xl font-black tracking-tight text-[#0075de]">Fluency</h1>
           </div>
 
-          <div class="grid h-12 grid-cols-3 rounded-xl bg-[#ffedec] p-1">
+          <div class="grid h-12 grid-cols-3 rounded-xl bg-[#f6f5f4] p-1">
             <button
               type="button"
-              class="inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fd7958]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#fff4f3] active:scale-[0.99]"
+              class="inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005bab]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#ffffff] active:scale-[0.99]"
               :class="
                 mode === 'code-login'
-                  ? 'bg-[#fd7958] text-[#fff4f3]'
-                  : 'text-[#834c4c]/80 hover:bg-[#ffe1de] hover:text-[#6d3536]'
+                  ? 'bg-[#005bab] text-[#ffffff]'
+                  : 'text-[#615d59]/80 hover:bg-[#ecebea] hover:text-[#31302e]'
               "
               @click="switchMode('code-login')"
             >
@@ -711,11 +711,11 @@ onBeforeUnmount(() => {
             </button>
             <button
               type="button"
-              class="inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fd7958]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#fff4f3] active:scale-[0.99]"
+              class="inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005bab]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#ffffff] active:scale-[0.99]"
               :class="
                 mode === 'password-login'
-                  ? 'bg-[#fd7958] text-[#fff4f3]'
-                  : 'text-[#834c4c]/80 hover:bg-[#ffe1de] hover:text-[#6d3536]'
+                  ? 'bg-[#005bab] text-[#ffffff]'
+                  : 'text-[#615d59]/80 hover:bg-[#ecebea] hover:text-[#31302e]'
               "
               @click="switchMode('password-login')"
             >
@@ -723,11 +723,11 @@ onBeforeUnmount(() => {
             </button>
             <button
               type="button"
-              class="inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fd7958]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#fff4f3] active:scale-[0.99]"
+              class="inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005bab]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#ffffff] active:scale-[0.99]"
               :class="
                 mode === 'register'
-                  ? 'bg-[#fd7958] text-[#fff4f3]'
-                  : 'text-[#834c4c]/80 hover:bg-[#ffe1de] hover:text-[#6d3536]'
+                  ? 'bg-[#005bab] text-[#ffffff]'
+                  : 'text-[#615d59]/80 hover:bg-[#ecebea] hover:text-[#31302e]'
               "
               @click="switchMode('register')"
             >
@@ -736,7 +736,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div>
-            <h2 class="text-3xl font-extrabold tracking-tight text-[#4e2122]">
+            <h2 class="text-3xl font-extrabold tracking-tight text-[#000000f2]">
               {{ panelTitle }}
             </h2>
           </div>
@@ -750,22 +750,22 @@ onBeforeUnmount(() => {
 
           <form v-if="mode === 'code-login'" class="flex flex-col gap-2" @submit.prevent="submitCodeLogin">
                 <label class="flex flex-col gap-2">
-                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">账号</span>
+                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">账号</span>
                   <input
                     v-model="codeLoginForm.account"
                     type="text"
-                    class="h-12 w-full rounded-lg border-0 bg-[#ffedec] px-4 text-[#4e2122] placeholder:text-[#834c4c]/45 focus:outline-none focus:ring-2 focus:ring-[#fd7958]"
+                    class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
                     placeholder="请输入手机号或邮箱"
                   />
                   <span class="field-error-slot ml-1">{{ fieldErrors.codeLogin.account || ' ' }}</span>
                 </label>
                 <label class="flex flex-col gap-2">
-                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">验证码</span>
+                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">验证码</span>
                   <div class="flex items-center gap-2">
                     <input
                       v-model="codeLoginForm.code"
                       type="text"
-                      class="h-12 w-full rounded-lg border-0 bg-[#ffedec] px-4 text-[#4e2122] placeholder:text-[#834c4c]/45 focus:outline-none focus:ring-2 focus:ring-[#fd7958]"
+                      class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
                       placeholder="请输入验证码"
                     />
                     <button
@@ -773,8 +773,8 @@ onBeforeUnmount(() => {
                       class="send-code-btn h-10 shrink-0 rounded-md px-3 text-[11px] font-bold tracking-[0.08em] transition"
                       :class="
                         smsCountdown > 0 || sendingCodeTarget
-                          ? 'cursor-not-allowed border-[#dfb2b1] bg-[#f4dedd] text-[#9c6c6d]'
-                          : 'cursor-pointer border-[#f0b6ac] bg-white text-[#a3371c] hover:bg-[#fff1ef] active:translate-y-[1px]'
+                          ? 'cursor-not-allowed border-[#d8d5d2] bg-[#f0efee] text-[#a39e98]'
+                          : 'cursor-pointer border-[#d8d5d2] bg-white text-[#0075de] hover:bg-[#ffffff] active:translate-y-[1px]'
                       "
                       :disabled="smsCountdown > 0 || !!sendingCodeTarget"
                       @click="handleSendSmsCode('code-login')"
@@ -784,22 +784,22 @@ onBeforeUnmount(() => {
                   </div>
                   <span class="field-error-slot ml-1">{{ fieldErrors.codeLogin.code || ' ' }}</span>
                 </label>
-                <label class="flex items-start gap-2 text-xs leading-6 text-[#834c4c]/70">
+                <label class="flex items-start gap-2 text-xs leading-6 text-[#615d59]/70">
                   <input
                     v-model="agreedCodeLogin"
                     type="checkbox"
-                    class="checkbox checkbox-xs mt-1 border-[#df9c9b] bg-[#ffedec]"
+                    class="checkbox checkbox-xs mt-1 border-[#d8d5d2] bg-[#f6f5f4]"
                   />
                   <span>
                     已阅读并同意
-                    <a href="#" class="underline hover:text-[#a3371c]">服务条款</a>
+                    <a href="#" class="underline hover:text-[#0075de]">服务条款</a>
                     与
-                    <a href="#" class="underline hover:text-[#a3371c]">隐私政策</a>
+                    <a href="#" class="underline hover:text-[#0075de]">隐私政策</a>
                   </span>
                 </label>
                 <button
                   type="submit"
-                  class="h-12 w-full rounded-lg bg-gradient-to-r from-[#a3371c] to-[#fd7958] text-sm font-extrabold uppercase tracking-[0.16em] text-[#ffefec] transition active:scale-[0.99]"
+                  class="h-12 w-full rounded-lg bg-gradient-to-r from-[#0075de] to-[#005bab] text-sm font-extrabold uppercase tracking-[0.16em] text-[#ffffff] transition active:scale-[0.99]"
                   :class="pending ? 'cursor-not-allowed opacity-70' : 'hover:opacity-95'"
                 >
                   <span v-if="pending" class="loading loading-spinner loading-sm mr-2"></span>
@@ -809,21 +809,21 @@ onBeforeUnmount(() => {
 
           <form v-else-if="mode === 'password-login'" class="flex flex-col gap-2" @submit.prevent="submitPasswordLogin">
             <label class="flex flex-col gap-2">
-              <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">账号</span>
+              <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">账号</span>
               <input
                 v-model="passwordLoginForm.account"
                 type="text"
-                class="h-12 w-full rounded-lg border-0 bg-[#ffedec] px-4 text-[#4e2122] placeholder:text-[#834c4c]/45 focus:outline-none focus:ring-2 focus:ring-[#fd7958]"
+                class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
                 placeholder="请输入手机号或邮箱"
               />
               <span class="field-error-slot ml-1">{{ fieldErrors.passwordLogin.account || ' ' }}</span>
             </label>
             <label class="flex flex-col gap-2">
-              <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">密码</span>
+              <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">密码</span>
               <input
                 v-model="passwordLoginForm.password"
                 type="password"
-                class="h-12 w-full rounded-lg border-0 bg-[#ffedec] px-4 text-[#4e2122] placeholder:text-[#834c4c]/45 focus:outline-none focus:ring-2 focus:ring-[#fd7958]"
+                class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
                 placeholder="请输入密码"
               />
               <span class="field-error-slot ml-1">{{ fieldErrors.passwordLogin.password || ' ' }}</span>
@@ -831,28 +831,28 @@ onBeforeUnmount(() => {
             <div class="-mt-1 flex items-center justify-end">
               <button
                 type="button"
-                class="cursor-pointer text-xs font-semibold text-[#a3371c]/85 transition hover:text-[#a3371c] hover:underline"
+                class="cursor-pointer text-xs font-semibold text-[#0075de]/85 transition hover:text-[#0075de] hover:underline"
                 @click="openForgotPassword"
               >
                 忘记密码？
               </button>
             </div>
-            <label class="flex items-start gap-2 text-xs leading-6 text-[#834c4c]/70">
+            <label class="flex items-start gap-2 text-xs leading-6 text-[#615d59]/70">
               <input
                 v-model="agreedPasswordLogin"
                 type="checkbox"
-                class="checkbox checkbox-xs mt-1 border-[#df9c9b] bg-[#ffedec]"
+                class="checkbox checkbox-xs mt-1 border-[#d8d5d2] bg-[#f6f5f4]"
               />
               <span>
                 已阅读并同意
-                <a href="#" class="underline hover:text-[#a3371c]">服务条款</a>
+                <a href="#" class="underline hover:text-[#0075de]">服务条款</a>
                 与
-                <a href="#" class="underline hover:text-[#a3371c]">隐私政策</a>
+                <a href="#" class="underline hover:text-[#0075de]">隐私政策</a>
               </span>
             </label>
             <button
               type="submit"
-              class="h-12 w-full rounded-lg bg-gradient-to-r from-[#a3371c] to-[#fd7958] text-sm font-extrabold uppercase tracking-[0.16em] text-[#ffefec] transition active:scale-[0.99]"
+              class="h-12 w-full rounded-lg bg-gradient-to-r from-[#0075de] to-[#005bab] text-sm font-extrabold uppercase tracking-[0.16em] text-[#ffffff] transition active:scale-[0.99]"
               :class="pending ? 'cursor-not-allowed opacity-70' : 'hover:opacity-95'"
             >
               <span v-if="pending" class="loading loading-spinner loading-sm mr-2"></span>
@@ -862,22 +862,22 @@ onBeforeUnmount(() => {
 
           <form v-else class="flex flex-col gap-2" @submit.prevent="submitRegister">
                 <label class="flex flex-col gap-2">
-                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">账号</span>
+                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">账号</span>
                   <input
                     v-model="registerForm.account"
                     type="text"
-                    class="h-12 w-full rounded-lg border-0 bg-[#ffedec] px-4 text-[#4e2122] placeholder:text-[#834c4c]/45 focus:outline-none focus:ring-2 focus:ring-[#fd7958]"
+                    class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
                     placeholder="请输入手机号或邮箱"
                   />
                   <span class="field-error-slot ml-1">{{ fieldErrors.register.account || ' ' }}</span>
                 </label>
                 <label class="flex flex-col gap-2">
-                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">验证码</span>
+                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">验证码</span>
                   <div class="flex items-center gap-2">
                     <input
                       v-model="registerForm.code"
                       type="text"
-                      class="h-12 w-full rounded-lg border-0 bg-[#ffedec] px-4 text-[#4e2122] placeholder:text-[#834c4c]/45 focus:outline-none focus:ring-2 focus:ring-[#fd7958]"
+                      class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
                       placeholder="请输入验证码"
                     />
                     <button
@@ -885,8 +885,8 @@ onBeforeUnmount(() => {
                       class="send-code-btn h-10 shrink-0 rounded-md px-3 text-[11px] font-bold tracking-[0.08em] transition"
                       :class="
                         smsCountdown > 0 || sendingCodeTarget
-                          ? 'cursor-not-allowed border-[#dfb2b1] bg-[#f4dedd] text-[#9c6c6d]'
-                          : 'cursor-pointer border-[#f0b6ac] bg-white text-[#a3371c] hover:bg-[#fff1ef] active:translate-y-[1px]'
+                          ? 'cursor-not-allowed border-[#d8d5d2] bg-[#f0efee] text-[#a39e98]'
+                          : 'cursor-pointer border-[#d8d5d2] bg-white text-[#0075de] hover:bg-[#ffffff] active:translate-y-[1px]'
                       "
                       :disabled="smsCountdown > 0 || !!sendingCodeTarget"
                       @click="handleSendSmsCode('register')"
@@ -897,41 +897,41 @@ onBeforeUnmount(() => {
                   <span class="field-error-slot ml-1">{{ fieldErrors.register.code || ' ' }}</span>
                 </label>
                 <label class="flex flex-col gap-2">
-                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">密码</span>
+                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">密码</span>
                   <input
                     v-model="registerForm.password"
                     type="password"
-                    class="h-12 w-full rounded-lg border-0 bg-[#ffedec] px-4 text-[#4e2122] placeholder:text-[#834c4c]/45 focus:outline-none focus:ring-2 focus:ring-[#fd7958]"
+                    class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
                     placeholder="请输入密码"
                   />
                   <span class="field-error-slot ml-1">{{ fieldErrors.register.password || ' ' }}</span>
                 </label>
                 <label class="flex flex-col gap-2">
-                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#834c4c]">确认密码</span>
+                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">确认密码</span>
                   <input
                     v-model="registerForm.confirmPassword"
                     type="password"
-                    class="h-12 w-full rounded-lg border-0 bg-[#ffedec] px-4 text-[#4e2122] placeholder:text-[#834c4c]/45 focus:outline-none focus:ring-2 focus:ring-[#fd7958]"
+                    class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
                     placeholder="请再次输入密码"
                   />
                   <span class="field-error-slot ml-1">{{ fieldErrors.register.confirmPassword || ' ' }}</span>
                 </label>
-                <label class="flex items-start gap-2 text-xs leading-6 text-[#834c4c]/70">
+                <label class="flex items-start gap-2 text-xs leading-6 text-[#615d59]/70">
                   <input
                     v-model="agreedRegister"
                     type="checkbox"
-                    class="checkbox checkbox-xs mt-1 border-[#df9c9b] bg-[#ffedec]"
+                    class="checkbox checkbox-xs mt-1 border-[#d8d5d2] bg-[#f6f5f4]"
                   />
                   <span>
                     已阅读并同意
-                    <a href="#" class="underline hover:text-[#a3371c]">服务条款</a>
+                    <a href="#" class="underline hover:text-[#0075de]">服务条款</a>
                     与
-                    <a href="#" class="underline hover:text-[#a3371c]">隐私政策</a>
+                    <a href="#" class="underline hover:text-[#0075de]">隐私政策</a>
                   </span>
                 </label>
                 <button
                   type="submit"
-                  class="h-12 w-full rounded-lg bg-gradient-to-r from-[#a3371c] to-[#fd7958] text-sm font-extrabold uppercase tracking-[0.16em] text-[#ffefec] transition active:scale-[0.99]"
+                  class="h-12 w-full rounded-lg bg-gradient-to-r from-[#0075de] to-[#005bab] text-sm font-extrabold uppercase tracking-[0.16em] text-[#ffffff] transition active:scale-[0.99]"
                   :class="pending ? 'cursor-not-allowed opacity-70' : 'hover:opacity-95'"
                 >
                   <span v-if="pending" class="loading loading-spinner loading-sm mr-2"></span>
@@ -940,14 +940,14 @@ onBeforeUnmount(() => {
           </form>
 
           <div class="flex items-center gap-4 py-1">
-            <div class="h-px w-full bg-[#df9c9b]/35"></div>
-            <span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.2em] text-[#834c4c]/45">Social Connect</span>
-            <div class="h-px w-full bg-[#df9c9b]/35"></div>
+            <div class="h-px w-full bg-[#d8d5d2]/35"></div>
+            <span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.2em] text-[#615d59]/45">Social Connect</span>
+            <div class="h-px w-full bg-[#d8d5d2]/35"></div>
           </div>
 
           <button
             type="button"
-            class="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-[#df9c9b]/45 text-xs font-bold uppercase tracking-[0.12em] text-[#4e2122] transition hover:bg-[#ffedec]"
+            class="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-[#d8d5d2]/45 text-xs font-bold uppercase tracking-[0.12em] text-[#000000f2] transition hover:bg-[#f6f5f4]"
           >
             <Icon icon="solar:qr-code-linear" class="text-base" />
             微信扫码（即将开放）
@@ -963,7 +963,7 @@ onBeforeUnmount(() => {
 .auth-hero {
   position: relative;
   overflow: hidden;
-  background: #fd7958;
+  background: #005bab;
 }
 
 @media (min-width: 1024px) {
@@ -987,7 +987,7 @@ onBeforeUnmount(() => {
 .auth-hero__overlay {
   position: absolute;
   inset: 0;
-  background: rgba(163, 55, 28, 0.4);
+  background: rgba(0, 0, 0, 0.34);
   z-index: 1;
 }
 
@@ -1011,7 +1011,7 @@ onBeforeUnmount(() => {
 
 .send-code-btn {
   border-width: 1px;
-  box-shadow: 0 1px 0 rgba(163, 55, 28, 0.06);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.06);
 }
 
 .auth-panel input[type='text'],

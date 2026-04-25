@@ -14,10 +14,6 @@ const course = ref<Course | null>(null);
 const chapterProgress = ref<ChapterProgress[]>([]);
 const removeConfirmVisible = ref(false);
 const removing = ref(false);
-const startConfirmVisible = ref(false);
-const pendingStartChapterId = ref<number | null>(null);
-const pendingStartMode = ref<PracticeMode>('translate');
-const pendingStartCheckpoint = ref(0);
 const lastPracticeModeStorageKey = 'english.practice.lastMode.v1';
 const chapterCount = computed(() => course.value?.chapters?.length || 0);
 const learnedChapterCount = computed(() => {
@@ -87,11 +83,6 @@ onMounted(async () => {
   chapterProgress.value = progressData;
 });
 
-function practiceModeLabel(mode: PracticeMode) {
-  if (mode === 'listening') return '学习';
-  return '听写';
-}
-
 function getProgressByChapter(chapterId: number) {
   const progress = chapterProgress.value.find((item) => item.chapterId === chapterId);
   return progress || null;
@@ -144,29 +135,7 @@ function goPractice(chapterId: number, start: 'restart' | 'resume', mode: Practi
 
 function startPractice(chapterId: number) {
   const mode = resolveDefaultPracticeMode(chapterId);
-  const checkpoint = modeCheckpoint(getProgressByChapter(chapterId), mode);
-  if (checkpoint > 0) {
-    pendingStartChapterId.value = chapterId;
-    pendingStartMode.value = mode;
-    pendingStartCheckpoint.value = checkpoint;
-    startConfirmVisible.value = true;
-    return;
-  }
-  goPractice(chapterId, 'restart', mode);
-}
-
-function closeStartConfirm() {
-  startConfirmVisible.value = false;
-  pendingStartChapterId.value = null;
-  pendingStartCheckpoint.value = 0;
-}
-
-function confirmStartPractice(start: 'restart' | 'resume') {
-  if (!pendingStartChapterId.value) return;
-  const chapterId = pendingStartChapterId.value;
-  const mode = pendingStartMode.value;
-  closeStartConfirm();
-  goPractice(chapterId, start, mode);
+  goPractice(chapterId, 'resume', mode);
 }
 
 function backToSource() {
@@ -243,22 +212,6 @@ function formatRecentPracticeTime(value: string | null) {
         <Icon icon="solar:alt-arrow-left-linear" />
         返回课程列表
       </button>
-
-      <div v-if="startConfirmVisible" class="modal modal-open">
-        <div class="modal-box max-w-lg rounded-xl border border-base-300 bg-base-100 p-5 shadow-xl">
-          <h3 class="text-lg font-bold text-base-content">继续上次练习吗？</h3>
-          <p class="mt-3 text-sm leading-7 text-base-content/68">
-            检测到你上次使用「{{ practiceModeLabel(pendingStartMode) }}」模式练到了第 {{ pendingStartCheckpoint + 1 }} 题。
-            你可以从上次位置继续，也可以从第一句重新开始。
-          </p>
-          <div class="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <button type="button" class="btn btn-ghost rounded-lg" @click="closeStartConfirm">取消</button>
-            <button type="button" class="btn btn-outline rounded-lg" @click="confirmStartPractice('restart')">重新开始</button>
-            <button type="button" class="btn btn-primary rounded-lg" @click="confirmStartPractice('resume')">继续练习</button>
-          </div>
-        </div>
-        <button type="button" class="modal-backdrop" @click="closeStartConfirm">关闭</button>
-      </div>
 
       <section class="course-hero-panel">
         <figure class="course-hero-cover">
@@ -474,13 +427,14 @@ function formatRecentPracticeTime(value: string | null) {
 
 .course-hero-panel {
   display: grid;
-  grid-template-columns: minmax(320px, 520px) minmax(0, 1fr);
-  gap: 28px;
-  padding: 28px;
+  grid-template-columns: minmax(320px, 437.33px) minmax(0, 1fr);
+  gap: 20px;
+  padding: 20px;
 }
 
 .course-hero-cover {
-  aspect-ratio: 16 / 8.65;
+  width: 100%;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
   border-radius: 12px;
   background: color-mix(in srgb, var(--color-base-200) 75%, var(--color-base-100));
@@ -505,13 +459,13 @@ function formatRecentPracticeTime(value: string | null) {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 18px;
 }
 
 .course-hero-content h1 {
   color: var(--color-base-content);
-  font-size: 25px;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.55px;
   line-height: 1.2;
@@ -597,21 +551,21 @@ function formatRecentPracticeTime(value: string | null) {
   align-items: center;
   gap: 12px;
   border: 0;
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--color-primary);
   color: var(--color-primary-content);
-  min-height: 54px;
-  padding: 0 28px;
-  font-size: 15px;
+  min-height: 46px;
+  padding: 0 22px;
+  font-size: 14px;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 12px 26px color-mix(in srgb, var(--color-primary) 22%, transparent);
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--color-primary) 18%, transparent);
 }
 
 .start-main-btn span {
   display: inline-flex;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   align-items: center;
   justify-content: center;
   border-radius: 999px;
@@ -631,7 +585,7 @@ function formatRecentPracticeTime(value: string | null) {
 }
 
 .course-section-panel {
-  padding: 28px;
+  padding: 20px;
 }
 
 .section-title-row {

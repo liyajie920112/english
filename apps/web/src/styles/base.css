@@ -85,16 +85,12 @@
 }
 
 :root[data-theme="dark"] {
-  --color-primary: #62aef0;
-  --color-primary-content: #0f172a;
-  --color-base-100: #1f1e1c;
-  --color-base-200: #2a2826;
-  --color-base-300: #3a3734;
-  --color-base-content: #f4f0eb;
-  --color-info: #7ec0ff;
-  --color-success: #44d16b;
-  --color-warning: #f2a45b;
-  --color-error: #ff8a8a;
+  --accent: var(--color-primary);
+  --accent-strong: color-mix(in srgb, var(--color-primary) 86%, #000000 14%);
+  --notion-near-black: var(--color-base-content);
+  --notion-warm-gray-500: color-mix(in srgb, var(--color-base-content) 64%, transparent);
+  --notion-warm-gray-300: color-mix(in srgb, var(--color-base-content) 44%, transparent);
+  --notion-border: color-mix(in srgb, var(--color-base-content) 14%, transparent);
 }
 
 @layer base {
@@ -111,8 +107,8 @@
 
   body {
     font-family: var(--app-font-sans, var(--font-sans));
-    background: #ffffff;
-    color: var(--notion-near-black);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
     text-rendering: optimizeLegibility;
   }
 
@@ -154,7 +150,7 @@
   h4,
   h5,
   h6 {
-    color: var(--notion-near-black);
+    color: var(--color-base-content);
     font-weight: 700;
   }
 
@@ -173,15 +169,15 @@
   p,
   li,
   small {
-    color: color-mix(in srgb, var(--notion-near-black) 78%, #615d59 22%);
+    color: color-mix(in srgb, var(--color-base-content) 78%, transparent);
   }
 
   a {
-    color: #0075de;
+    color: var(--color-primary);
   }
 
   a:hover {
-    color: #005bab;
+    color: color-mix(in srgb, var(--color-primary) 86%, #ffffff 14%);
   }
 }
 
@@ -195,7 +191,8 @@
 
   :root[data-theme="dark"] .app-panel {
     box-shadow: none;
-    border-color: color-mix(in srgb, var(--color-base-content) 22%, transparent);
+    border-color: color-mix(in srgb, var(--color-base-content) 18%, transparent);
+    background: var(--color-base-100);
   }
 
   .app-muted {
@@ -248,7 +245,7 @@
   .select {
     border-radius: 4px;
     border-color: color-mix(in srgb, #000000 12%, transparent);
-    background: #ffffff;
+    background: var(--color-base-100);
     box-shadow: none;
   }
 
@@ -263,5 +260,83 @@
   .modal-box {
     border: 1px solid var(--notion-border);
     box-shadow: var(--notion-shadow-deep);
+  }
+
+  :root[data-theme="dark"] .btn {
+    color: var(--color-base-content);
+  }
+
+  :root[data-theme="dark"] .btn-primary {
+    background: var(--color-primary);
+    color: var(--color-primary-content);
+  }
+
+  :root[data-theme="dark"] .btn-primary:hover {
+    background: color-mix(in srgb, var(--color-primary) 88%, var(--color-base-content) 12%);
+  }
+
+  :root[data-theme="dark"] .btn-outline,
+  :root[data-theme="dark"] .btn-ghost {
+    border-color: color-mix(in srgb, var(--color-base-content) 16%, transparent);
+    background: var(--color-base-100);
+  }
+
+  :root[data-theme="dark"] .btn-outline:hover,
+  :root[data-theme="dark"] .btn-ghost:hover {
+    background: var(--color-base-200);
+    border-color: color-mix(in srgb, var(--color-primary) 38%, transparent);
+  }
+
+  :root[data-theme="dark"] .input,
+  :root[data-theme="dark"] .textarea,
+  :root[data-theme="dark"] .select {
+    background: var(--color-base-200);
+    border-color: color-mix(in srgb, var(--color-base-content) 18%, transparent);
+    color: var(--color-base-content);
+  }
+
+  :root[data-theme="dark"] .input::placeholder,
+  :root[data-theme="dark"] .textarea::placeholder {
+    color: color-mix(in srgb, var(--color-base-content) 48%, transparent);
+  }
+
+  :root[data-theme="dark"] .badge-primary {
+    background: color-mix(in srgb, var(--color-primary) 16%, var(--color-base-100));
+    color: color-mix(in srgb, var(--color-primary) 82%, var(--color-base-content) 18%);
+    border-color: color-mix(in srgb, var(--color-primary) 36%, transparent);
+  }
+
+  :root[data-theme="dark"] .modal-box {
+    border-color: color-mix(in srgb, var(--color-base-content) 18%, transparent);
+    background: var(--color-base-100);
+    box-shadow:
+      0px 1px 3px rgba(0, 0, 0, 0.22),
+      0px 6px 14px rgba(0, 0, 0, 0.28),
+      0px 18px 36px rgba(0, 0, 0, 0.34);
+  }
+
+  /* 历史硬编码色值在暗黑下的兜底映射，避免局部亮色残留。 */
+  :root[data-theme="dark"] [class*="bg-[#ffffff"] {
+    background-color: var(--color-base-100) !important;
+  }
+
+  :root[data-theme="dark"] [class*="bg-[#f6f5f4"] {
+    background-color: var(--color-base-200) !important;
+  }
+
+  :root[data-theme="dark"] [class*="bg-[#f0efee"] {
+    background-color: var(--color-base-200) !important;
+  }
+
+  :root[data-theme="dark"] [class*="text-[#000000f2"] {
+    color: var(--color-base-content) !important;
+  }
+
+  :root[data-theme="dark"] [class*="text-[#615d59"] {
+    color: color-mix(in srgb, var(--color-base-content) 72%, transparent) !important;
+  }
+
+  :root[data-theme="dark"] [class*="border-[#d8d5d2"] {
+    border-color: color-mix(in srgb, var(--color-base-content) 24%, transparent) !important;
   }
 }

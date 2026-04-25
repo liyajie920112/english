@@ -7,6 +7,7 @@ import { addLearnedCourse, getCourse, getCourseCategoryTree, getLearnedCourses, 
 import type { Chapter, ChapterProgress, Course, CourseCategoryTreeNode, PracticeMode } from '../api/types';
 import PracticeModeModal from '../components/PracticeModeModal.vue';
 import WebShell from '../components/WebShell.vue';
+import { writePracticeLaunch } from '../utils/practiceLaunch';
 
 const router = useRouter();
 const route = useRoute();
@@ -76,15 +77,15 @@ onMounted(async () => {
 
 function goPractice(chapterId: number, mode: 'restart' | 'resume') {
   closeStartPrompt();
+  writePracticeLaunch(chapterId, {
+    courseId: courseId.value,
+    source: 'plaza',
+    start: mode,
+    mode: pendingPracticeMode.value,
+  });
   router.push({
     name: 'practice',
     params: { chapterId },
-    query: {
-      courseId: String(courseId.value),
-      source: 'plaza',
-      start: mode,
-      mode: pendingPracticeMode.value,
-    },
   });
 }
 
@@ -594,6 +595,119 @@ function onPrimaryAction() {
   -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+:global(:root[data-theme='dark'] .plaza-detail-breadcrumb) {
+  color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-breadcrumb-back) {
+  color: color-mix(in srgb, var(--color-base-content) 68%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-breadcrumb-back:hover) {
+  background: var(--color-base-300);
+}
+
+:global(:root[data-theme='dark'] .plaza-breadcrumb-current) {
+  color: var(--color-base-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-breadcrumb-sep) {
+  color: color-mix(in srgb, var(--color-base-content) 42%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-course-hero) {
+  background: var(--color-base-100);
+  box-shadow:
+    rgba(0, 0, 0, 0.3) 0px 10px 24px,
+    rgba(0, 0, 0, 0.2) 0px 3px 8px;
+}
+
+:global(:root[data-theme='dark'] .plaza-course-cover) {
+  background: linear-gradient(135deg, var(--color-base-300), var(--color-base-200));
+}
+
+:global(:root[data-theme='dark'] .plaza-cover-empty) {
+  color: color-mix(in srgb, var(--color-base-content) 52%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-course-title) {
+  color: var(--color-base-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-course-meta) {
+  background: var(--color-base-200);
+}
+
+:global(:root[data-theme='dark'] .plaza-meta-split) {
+  background: color-mix(in srgb, var(--color-base-content) 14%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-meta-item) {
+  color: color-mix(in srgb, var(--color-base-content) 78%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-meta-item svg) {
+  color: var(--color-primary);
+}
+
+:global(:root[data-theme='dark'] .plaza-course-desc) {
+  color: color-mix(in srgb, var(--color-base-content) 66%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-course-actions .btn:not(.btn-primary)) {
+  border-color: color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  background: var(--color-base-200);
+  color: color-mix(in srgb, var(--color-base-content) 82%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-course-actions .btn:not(.btn-primary):hover) {
+  background: var(--color-base-300);
+}
+
+:global(:root[data-theme='dark'] .plaza-chapter-panel) {
+  background: var(--color-base-100);
+  box-shadow:
+    rgba(0, 0, 0, 0.3) 0px 10px 24px,
+    rgba(0, 0, 0, 0.2) 0px 3px 8px;
+}
+
+:global(:root[data-theme='dark'] .plaza-chapter-head) {
+  border-bottom-color: color-mix(in srgb, var(--color-base-content) 14%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-chapter-head h2) {
+  color: var(--color-base-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-chapter-head h2 svg) {
+  color: var(--color-primary);
+}
+
+:global(:root[data-theme='dark'] .plaza-chapter-summary) {
+  background: var(--color-base-200);
+  color: color-mix(in srgb, var(--color-base-content) 58%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-chapter-item) {
+  background: var(--color-base-200);
+}
+
+:global(:root[data-theme='dark'] .plaza-chapter-item:hover) {
+  background: var(--color-base-300);
+}
+
+:global(:root[data-theme='dark'] .plaza-chapter-content h3) {
+  color: var(--color-base-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-chapter-content p) {
+  color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-chapter-right) {
+  color: color-mix(in srgb, var(--color-base-content) 68%, transparent);
 }
 
 @media (max-width: 1280px) {

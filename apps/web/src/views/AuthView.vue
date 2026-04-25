@@ -511,7 +511,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="h-screen overflow-hidden bg-[#ffffff]">
+  <div class="auth-page h-screen overflow-hidden bg-[#ffffff]">
     <div
       v-if="agreementConfirmVisible"
       class="fixed inset-0 z-[120] flex items-center justify-center bg-[#000000]/30 px-4"
@@ -696,10 +696,10 @@ onBeforeUnmount(() => {
             <h1 class="text-3xl font-black tracking-tight text-[#0075de]">Fluency</h1>
           </div>
 
-          <div class="grid h-12 grid-cols-3 rounded-xl bg-[#f6f5f4] p-1">
+          <div class="auth-tab-group grid h-12 grid-cols-3 rounded-xl bg-[#f6f5f4] p-1">
             <button
               type="button"
-              class="inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005bab]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#ffffff] active:scale-[0.99]"
+              class="auth-tab-btn inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005bab]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#ffffff] active:scale-[0.99]"
               :class="
                 mode === 'code-login'
                   ? 'bg-[#005bab] text-[#ffffff]'
@@ -711,7 +711,7 @@ onBeforeUnmount(() => {
             </button>
             <button
               type="button"
-              class="inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005bab]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#ffffff] active:scale-[0.99]"
+              class="auth-tab-btn inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005bab]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#ffffff] active:scale-[0.99]"
               :class="
                 mode === 'password-login'
                   ? 'bg-[#005bab] text-[#ffffff]'
@@ -723,7 +723,7 @@ onBeforeUnmount(() => {
             </button>
             <button
               type="button"
-              class="inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005bab]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#ffffff] active:scale-[0.99]"
+              class="auth-tab-btn inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005bab]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#ffffff] active:scale-[0.99]"
               :class="
                 mode === 'register'
                   ? 'bg-[#005bab] text-[#ffffff]'
@@ -1021,6 +1021,59 @@ onBeforeUnmount(() => {
 
 .auth-panel input::placeholder {
   font-size: 12px;
+}
+
+:global(:root[data-theme='dark']) .auth-page {
+  background: var(--color-base-200) !important;
+}
+
+:global(:root[data-theme='dark']) .auth-panel {
+  background: var(--color-base-100) !important;
+  color: var(--color-base-content);
+}
+
+:global(:root[data-theme='dark']) .auth-tab-group {
+  background: color-mix(in srgb, var(--color-base-200) 90%, #000000 10%) !important;
+}
+
+:global(:root[data-theme='dark']) .auth-tab-btn {
+  color: color-mix(in srgb, var(--color-base-content) 72%, transparent) !important;
+}
+
+:global(:root[data-theme='dark']) .auth-tab-btn[class*='bg-[#005bab'] {
+  background: var(--color-primary) !important;
+  color: #102033 !important;
+}
+
+:global(:root[data-theme='dark']) .auth-panel input[type='text'],
+:global(:root[data-theme='dark']) .auth-panel input[type='password'] {
+  background: color-mix(in srgb, var(--color-base-200) 86%, #000000 14%) !important;
+  color: var(--color-base-content) !important;
+}
+
+:global(:root[data-theme='dark']) .auth-panel input::placeholder {
+  color: color-mix(in srgb, var(--color-base-content) 46%, transparent) !important;
+}
+
+:global(:root[data-theme='dark']) .auth-panel .checkbox {
+  border-color: color-mix(in srgb, var(--color-base-content) 26%, transparent) !important;
+  background: color-mix(in srgb, var(--color-base-200) 90%, #000000 10%) !important;
+}
+
+:global(:root[data-theme='dark']) .send-code-btn {
+  border-color: color-mix(in srgb, var(--color-base-content) 24%, transparent) !important;
+  background: color-mix(in srgb, var(--color-base-100) 84%, #000000 16%) !important;
+  color: var(--color-primary) !important;
+  box-shadow: none;
+}
+
+:global(:root[data-theme='dark']) .send-code-btn[disabled] {
+  background: color-mix(in srgb, var(--color-base-200) 92%, #000000 8%) !important;
+  color: color-mix(in srgb, var(--color-base-content) 40%, transparent) !important;
+}
+
+:global(:root[data-theme='dark']) .field-error-slot {
+  color: #ff9ab3;
 }
 
 </style>

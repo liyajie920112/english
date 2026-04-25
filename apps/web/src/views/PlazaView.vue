@@ -547,6 +547,113 @@ function openCourse(courseId: number) {
   transform: translateY(8px);
 }
 
+:global(:root[data-theme='dark'] .plaza-title) {
+  color: var(--color-base-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-subtitle) {
+  color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-search) {
+  background: var(--color-base-100);
+  border-color: color-mix(in srgb, var(--color-base-content) 12%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-search-input) {
+  color: var(--color-base-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-search-input::placeholder) {
+  color: color-mix(in srgb, var(--color-base-content) 42%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-notice) {
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-base-100));
+  border-color: color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-notice-title) {
+  color: color-mix(in srgb, var(--color-primary) 70%, var(--color-base-content) 30%);
+}
+
+:global(:root[data-theme='dark'] .plaza-notice-desc) {
+  color: color-mix(in srgb, var(--color-base-content) 68%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-notice-btn) {
+  background: var(--color-base-100);
+  border-color: color-mix(in srgb, var(--color-primary) 24%, transparent);
+  color: var(--color-primary);
+}
+
+:global(:root[data-theme='dark'] .plaza-notice-btn:hover) {
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-base-100));
+}
+
+:global(:root[data-theme='dark'] .plaza-chip--normal) {
+  background: var(--color-base-100);
+  border-color: color-mix(in srgb, var(--color-base-content) 12%, transparent);
+  color: color-mix(in srgb, var(--color-base-content) 72%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-chip--normal:hover) {
+  background: var(--color-base-300);
+}
+
+:global(:root[data-theme='dark'] .plaza-chip--normal-soft) {
+  background: var(--color-base-100);
+  border-color: color-mix(in srgb, var(--color-base-content) 12%, transparent);
+  color: color-mix(in srgb, var(--color-base-content) 68%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-chip--normal-soft:hover) {
+  background: var(--color-base-300);
+}
+
+:global(:root[data-theme='dark'] .plaza-chip--active-strong) {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-primary-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-chip--active-soft) {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-primary-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-count) {
+  color: color-mix(in srgb, var(--color-base-content) 78%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-count-line strong) {
+  color: var(--color-primary);
+}
+
+:global(:root[data-theme='dark'] .plaza-course-card) {
+  background: var(--color-base-100);
+}
+
+:global(:root[data-theme='dark'] .plaza-course-card:hover) {
+  box-shadow:
+    rgba(0, 0, 0, 0.3) 0px 10px 24px,
+    rgba(0, 0, 0, 0.2) 0px 3px 8px;
+}
+
+:global(:root[data-theme='dark'] .plaza-course-card h2) {
+  color: var(--color-base-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-course-card .text-\[\#6e7f97\]) {
+  color: color-mix(in srgb, var(--color-base-content) 56%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-course-card .bg-\[\#e9f6ee\]) {
+  background: color-mix(in srgb, var(--color-success) 14%, var(--color-base-100));
+  color: var(--color-success);
+}
+
 @media (max-width: 1280px) {
   .plaza-page {
     padding: 16px;

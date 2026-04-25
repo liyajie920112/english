@@ -23,30 +23,36 @@ import type {
   Sentence,
   SentenceWordMeta,
 } from '../api/types';
-import PracticeModeModal from '../components/PracticeModeModal.vue';
 import UserSettingsModal from '../components/UserSettingsModal.vue';
 import WordInputRow from '../components/WordInputRow.vue';
 import PracticeAnswerCard from '../components/PracticeAnswerCard.vue';
 import { useAuth } from '../composables/useAuth';
 import { usePronunciationPreference } from '../composables/usePronunciationPreference';
 import { getTtsAudioUrl } from '../composables/useTtsCache';
-import { resolvePosName, resolveTagName } from '../config/linguistics';
+import { resolvePosName, resolvePosUnderlineColor, resolveTagName } from '../config/linguistics';
+import {
+  readPracticeLaunch,
+  readPracticeLaunchFromQuery,
+  writePracticeLaunch,
+  type PracticeLaunchOptions,
+} from '../utils/practiceLaunch';
 
 const route = useRoute();
 const router = useRouter();
 const { currentUser } = useAuth();
 const { pronunciation } = usePronunciationPreference();
-const source = computed(() => (route.query.source === 'mine' ? 'mine' : 'market'));
 const chapterId = computed(() => {
   const parsed = chapterIdParamSchema.safeParse({ chapterId: route.params.chapterId });
   return parsed.success ? parsed.data.chapterId : 0;
 });
-const startMode = computed<'restart' | 'resume'>(() => (route.query.start === 'resume' ? 'resume' : 'restart'));
+const practiceLaunch = ref<PracticeLaunchOptions>({});
+const source = computed(() => (practiceLaunch.value.source === 'mine' ? 'mine' : 'market'));
+const startMode = computed<'restart' | 'resume'>(() => (practiceLaunch.value.start === 'resume' ? 'resume' : 'restart'));
 const practiceMode = computed<PracticeMode>(() => {
-  const value = route.query.mode;
+  const value = practiceLaunch.value.mode;
   return value === 'dictation' || value === 'listening' || value === 'translate' ? value : 'translate';
 });
-const segmentedPracticeEnabled = computed(() => route.query.segmented === '1');
+const segmentedPracticeEnabled = computed(() => practiceLaunch.value.segmented === true);
 const sentences = ref<Sentence[]>([]);
 const practiceItemIndex = ref(0);
 const inputWords = ref<string[]>([]);
@@ -67,8 +73,9 @@ const summaryShownAt = ref(0);
 const exitPromptVisible = ref(false);
 const pausePromptVisible = ref(false);
 const settingsVisible = ref(false);
-const practiceModeModalVisible = ref(false);
 const resetPromptVisible = ref(false);
+const modeSwitchPromptVisible = ref(false);
+const pendingSwitchMode = ref<PracticeMode | null>(null);
 const learningContentVisible = ref(false);
 const practiceDataReady = ref(false);
 const totalChecks = ref(0);
@@ -109,7 +116,77 @@ const ttsPlaybackOptions = computed(() => ({
   rate: pronunciation.value.ttsRate,
   volume: pronunciation.value.ttsVolume,
 }));
+const lastPracticeModeStorageKey = 'english.practice.lastMode.v1';
+function syncPracticeLaunchFromStorage() {
+  const stored = readPracticeLaunch(chapterId.value);
+  const legacy = readPracticeLaunchFromQuery(route.query);
+  const nextLaunch = stored || legacy;
+  practiceLaunch.value = {
+    courseId: nextLaunch.courseId,
+    source: nextLaunch.source,
+    start: nextLaunch.start,
+    mode: nextLaunch.mode,
+    segmented: nextLaunch.segmented,
+  };
+  if (!stored && Object.values(nextLaunch).some((value) => value !== undefined && value !== false)) {
+    writePracticeLaunch(chapterId.value, practiceLaunch.value);
+  }
+}
+
+function updatePracticeLaunchForChapter(chapter: number, overrides: PracticeLaunchOptions) {
+  const nextLaunch: PracticeLaunchOptions = {
+    courseId: overrides.courseId ?? (navCourseId.value || practiceLaunch.value.courseId),
+    source: overrides.source ?? practiceLaunch.value.source ?? (source.value === 'mine' ? 'mine' : 'plaza'),
+    start: overrides.start,
+    mode: overrides.mode ?? practiceMode.value,
+    segmented: overrides.segmented ?? segmentedPracticeEnabled.value,
+  };
+  writePracticeLaunch(chapter, nextLaunch);
+  if (chapter === chapterId.value) {
+    practiceLaunch.value = nextLaunch;
+  }
+}
 const canUseSegmentedPractice = computed(() => practiceMode.value === 'translate' || practiceMode.value === 'dictation');
+type PracticeModeMenuItem = {
+  key: 'translate' | 'listening' | 'puzzle';
+  label: string;
+  description: string;
+  icon: string;
+  mode?: PracticeMode;
+  disabled?: boolean;
+};
+
+const practiceModeMenuItems: PracticeModeMenuItem[] = [
+  {
+    key: 'translate',
+    label: '听写',
+    description: '根据中文提示写英文',
+    icon: 'solar:pen-2-linear',
+    mode: 'translate' as PracticeMode,
+  },
+  {
+    key: 'listening',
+    label: '学习',
+    description: '展示答案并跟读学习',
+    icon: 'solar:book-2-linear',
+    mode: 'listening' as PracticeMode,
+  },
+  {
+    key: 'puzzle',
+    label: '拼图',
+    description: '即将上线',
+    icon: 'solar:puzzle-linear',
+    disabled: true,
+  },
+] as const;
+const currentPracticeModeMenuItem = computed(() => {
+  if (practiceMode.value === 'listening') return practiceModeMenuItems[1];
+  return practiceModeMenuItems[0];
+});
+function practiceModeLabel(mode: PracticeMode | null | undefined) {
+  return practiceModeMenuItems.find((item) => item.mode === mode)?.label || '听写';
+}
+const pendingSwitchModeLabel = computed(() => practiceModeLabel(pendingSwitchMode.value));
 const phoneticMode = computed<'us' | 'uk'>(() =>
   ttsPlaybackOptions.value.voice?.startsWith('uk_') || ttsPlaybackOptions.value.voice?.startsWith('en-GB-') ? 'uk' : 'us',
 );
@@ -364,7 +441,7 @@ const answerDisplayItems = computed(() =>
       phonetic: getPhonetic(token.word),
       pos: resolvePosName(meta?.pos) || resolveTagName(meta?.tag) || '',
       meaning: hideWordMeaning ? '' : meta?.meaning || '',
-      underlineColor: answerColor(idx),
+      underlineColor: resolvePosUnderlineColor(meta?.pos),
     };
   }),
 );
@@ -466,6 +543,7 @@ const currentSourceSentenceIndex = computed(() => {
 const visibleReadyPromptItems = computed(() => practiceItems.value);
 const shouldAutoShowReadyPrompt = computed(() => !!currentSentence.value && !audioUnlocked.value);
 const readyPromptVisible = computed(() => (practiceDataReady.value && shouldAutoShowReadyPrompt.value) || learningContentVisible.value);
+const readyPromptHasProgress = computed(() => canResumeFromCheckpoint.value);
 const ignoreCaseEnabled = computed(() => currentUser.value?.ignoreCase ?? true);
 const ignorePersonNamesEnabled = computed(() => currentUser.value?.ignorePersonNames ?? false);
 const autoShowAnswerAfter = computed(() => currentUser.value?.autoShowAnswerAfter ?? 3);
@@ -825,7 +903,19 @@ function resetPractice() {
 }
 
 function syncInitialSentenceIndex() {
-  practiceItemIndex.value = canResumeFromCheckpoint.value ? resumePracticeItemIndex.value : 0;
+  practiceItemIndex.value = startMode.value === 'resume' && canResumeFromCheckpoint.value ? resumePracticeItemIndex.value : 0;
+}
+
+function rememberLastPracticeMode() {
+  if (typeof window === 'undefined' || !chapterId.value) return;
+  try {
+    const raw = window.localStorage.getItem(lastPracticeModeStorageKey);
+    const map = raw ? JSON.parse(raw) : {};
+    map[String(chapterId.value)] = practiceMode.value;
+    window.localStorage.setItem(lastPracticeModeStorageKey, JSON.stringify(map));
+  } catch {
+    // Ignore local preference persistence failures.
+  }
 }
 
 function revokeCurrentTtsObjectUrl() {
@@ -847,11 +937,11 @@ function resetAudioState(options?: { keepUnlocked?: boolean }) {
 }
 
 async function resolveLessonNavigation() {
-  const queryCourseId = Number(route.query.courseId || 0);
-  if (Number.isFinite(queryCourseId) && queryCourseId > 0) {
-    navCourseId.value = queryCourseId;
-    await addLearnedCourse(queryCourseId).catch(() => undefined);
-    const course = await getCourse(queryCourseId);
+  const launchCourseId = Number(practiceLaunch.value.courseId || 0);
+  if (Number.isFinite(launchCourseId) && launchCourseId > 0) {
+    navCourseId.value = launchCourseId;
+    await addLearnedCourse(launchCourseId).catch(() => undefined);
+    const course = await getCourse(launchCourseId);
     lessonChapters.value = [...(course.chapters || [])].sort((a, b) => a.order - b.order || a.id - b.id);
     return;
   }
@@ -875,19 +965,19 @@ async function loadCurrentChapterProgress() {
 
 function goPrevLesson() {
   if (!prevChapterId.value) return;
+  updatePracticeLaunchForChapter(prevChapterId.value, { start: undefined });
   router.push({
     name: 'practice',
     params: { chapterId: prevChapterId.value },
-    query: buildPracticeRouteQuery({ start: undefined }),
   });
 }
 
 function goNextLesson() {
   if (!nextChapterId.value) return;
+  updatePracticeLaunchForChapter(nextChapterId.value, { start: undefined });
   router.push({
     name: 'practice',
     params: { chapterId: nextChapterId.value },
-    query: buildPracticeRouteQuery({ start: undefined }),
   });
 }
 
@@ -902,18 +992,6 @@ async function loadPracticeChapterData(id: number) {
   syncInitialSentenceIndex();
   resetForSentence();
   practiceDataReady.value = true;
-}
-
-function buildPracticeRouteQuery(
-  overrides?: Partial<{ start: 'restart' | 'resume'; mode: PracticeMode; segmented: boolean }>,
-) {
-  return {
-    courseId: navCourseId.value ? String(navCourseId.value) : undefined,
-    source: source.value,
-    start: overrides?.start,
-    mode: overrides?.mode ?? practiceMode.value,
-    segmented: (overrides?.segmented ?? segmentedPracticeEnabled.value) ? '1' : undefined,
-  };
 }
 
 async function playSentence() {
@@ -1002,7 +1080,7 @@ function goCourseListFromSummary() {
 function startPracticeAudio(mode: 'restart' | 'resume' = 'restart') {
   if (audioUnlocked.value) return;
   learningContentVisible.value = false;
-  practiceItemIndex.value = mode === 'resume' || canResumeFromCheckpoint.value ? resumePracticeItemIndex.value : 0;
+  practiceItemIndex.value = mode === 'resume' && canResumeFromCheckpoint.value ? resumePracticeItemIndex.value : 0;
   resetForSentence();
   audioUnlocked.value = true;
   if (isListeningMode.value) {
@@ -1030,51 +1108,62 @@ function openLearningContent() {
 
 function closeLearningContent() {
   if (!audioUnlocked.value) {
-    startPracticeAudio(startMode.value);
+    startPracticeAudio(readyPromptHasProgress.value ? 'resume' : startMode.value);
     return;
   }
   learningContentVisible.value = false;
   restoreTypingFocus();
 }
 
-function openPracticeModeModal() {
-  practiceModeModalVisible.value = true;
+function startFromReadyPrompt(mode: 'restart' | 'resume') {
+  startPracticeAudio(mode);
 }
 
-function closePracticeModeModal() {
-  practiceModeModalVisible.value = false;
+function requestPracticeModeSwitch(nextMode: PracticeMode) {
+  if (nextMode === practiceMode.value) {
+    restoreTypingFocus();
+    return;
+  }
+
+  pendingSwitchMode.value = nextMode;
+  modeSwitchPromptVisible.value = true;
+}
+
+function closeModeSwitchPrompt() {
+  modeSwitchPromptVisible.value = false;
+  pendingSwitchMode.value = null;
   restoreTypingFocus();
 }
 
-async function handlePracticeModeSubmit(payload: {
-  mode: PracticeMode;
-  action: 'resume' | 'restart';
-}) {
-  const nextSegmented = payload.mode === 'listening' ? false : segmentedPracticeEnabled.value;
-  if (payload.action === 'restart') {
-    await resetChapterProgress(chapterId.value, payload.mode, nextSegmented).catch(() => undefined);
-    if (chapterProgress.value) {
-      if (payload.mode === 'translate') {
-        if (nextSegmented) chapterProgress.value.translateSegmentedPracticeItemIndex = 0;
-        else chapterProgress.value.translatePracticeItemIndex = 0;
-      } else if (payload.mode === 'dictation') {
-        if (nextSegmented) chapterProgress.value.dictationSegmentedPracticeItemIndex = 0;
-        else chapterProgress.value.dictationPracticeItemIndex = 0;
-      }
-      else chapterProgress.value.listeningPracticeItemIndex = 0;
+async function confirmPracticeModeSwitch() {
+  const nextMode = pendingSwitchMode.value;
+  if (!nextMode) return;
+
+  await persistPracticeProgress({ force: true });
+  const nextSegmented = nextMode === 'listening' ? false : segmentedPracticeEnabled.value;
+  await resetChapterProgress(chapterId.value, nextMode, nextSegmented).catch(() => undefined);
+  if (chapterProgress.value) {
+    if (nextMode === 'translate') {
+      if (nextSegmented) chapterProgress.value.translateSegmentedPracticeItemIndex = 0;
+      else chapterProgress.value.translatePracticeItemIndex = 0;
+    } else if (nextMode === 'dictation') {
+      if (nextSegmented) chapterProgress.value.dictationSegmentedPracticeItemIndex = 0;
+      else chapterProgress.value.dictationPracticeItemIndex = 0;
+    } else {
+      chapterProgress.value.listeningPracticeItemIndex = 0;
     }
   }
-
-  practiceModeModalVisible.value = false;
+  modeSwitchPromptVisible.value = false;
+  pendingSwitchMode.value = null;
   learningContentVisible.value = false;
+  updatePracticeLaunchForChapter(chapterId.value, {
+    start: 'restart',
+    mode: nextMode,
+    segmented: nextSegmented,
+  });
   await router.replace({
     name: 'practice',
     params: { chapterId: chapterId.value },
-    query: buildPracticeRouteQuery({
-      start: payload.action,
-      mode: payload.mode,
-      segmented: nextSegmented,
-    }),
   });
 }
 
@@ -1083,13 +1172,13 @@ async function toggleSegmentedPractice(nextValue: boolean) {
   await persistPracticeProgress({ force: true });
   learningContentVisible.value = false;
   const nextCheckpointIndex = modeCheckpointIndexFor(chapterProgress.value, practiceMode.value, nextValue);
+  updatePracticeLaunchForChapter(chapterId.value, {
+    start: nextCheckpointIndex > 0 ? 'resume' : 'restart',
+    segmented: nextValue,
+  });
   await router.replace({
     name: 'practice',
     params: { chapterId: chapterId.value },
-    query: buildPracticeRouteQuery({
-      start: nextCheckpointIndex > 0 ? 'resume' : 'restart',
-      segmented: nextValue,
-    }),
   });
 }
 
@@ -1122,10 +1211,10 @@ async function confirmResetProgress() {
 
   resetPromptVisible.value = false;
   learningContentVisible.value = false;
+  updatePracticeLaunchForChapter(chapterId.value, { start: 'restart' });
   await router.replace({
     name: 'practice',
     params: { chapterId: chapterId.value },
-    query: buildPracticeRouteQuery({ start: 'restart' }),
   });
 }
 
@@ -1409,11 +1498,12 @@ function onGlobalKeydown(event: KeyboardEvent) {
     return;
   }
 
-  if (settingsVisible.value || practiceModeModalVisible.value || resetPromptVisible.value) {
+  if (settingsVisible.value || modeSwitchPromptVisible.value || resetPromptVisible.value) {
     if (event.key === 'Escape') {
       event.preventDefault();
       settingsVisible.value = false;
-      practiceModeModalVisible.value = false;
+      modeSwitchPromptVisible.value = false;
+      pendingSwitchMode.value = null;
       resetPromptVisible.value = false;
       restoreTypingFocus();
     }
@@ -1468,11 +1558,6 @@ function onGlobalKeydown(event: KeyboardEvent) {
     event.preventDefault();
     nextSentence();
   }
-}
-
-function answerColor(index: number) {
-  const palette = ['#0075de', '#615d59', '#1aae39', '#dd5b00', '#391c57', '#62aef0'];
-  return palette[index % palette.length];
 }
 
 watch(practiceItemIndex, () => {
@@ -1531,6 +1616,10 @@ onMounted(async () => {
     prefersReducedMotion.value = event.matches;
   };
   reducedMotionMediaQuery.addEventListener('change', handleReducedMotionChange);
+  syncPracticeLaunchFromStorage();
+  if (Object.keys(route.query).length) {
+    void router.replace({ name: 'practice', params: { chapterId: chapterId.value } });
+  }
   await loadPracticeChapterData(chapterId.value);
   nextTick(() => rowRef.value?.focusWord(activeWordIndex.value));
   setTimeout(() => rowRef.value?.focusWord(activeWordIndex.value), 0);
@@ -1552,6 +1641,9 @@ watch(
   () => [chapterId.value, practiceMode.value, startMode.value, segmentedPracticeEnabled.value] as const,
   async ([nextChapterId, nextMode, nextStart, nextSegmented], [prevChapterId, prevMode, prevStart, prevSegmented]) => {
     if (!nextChapterId) return;
+    if (nextChapterId !== prevChapterId) {
+      syncPracticeLaunchFromStorage();
+    }
     if (
       nextChapterId === prevChapterId &&
       nextMode === prevMode &&
@@ -1563,6 +1655,12 @@ watch(
     chapterCompletionReported.value = false;
     await loadPracticeChapterData(nextChapterId);
   },
+);
+
+watch(
+  () => [chapterId.value, practiceMode.value] as const,
+  () => rememberLastPracticeMode(),
+  { immediate: true },
 );
 
 onBeforeUnmount(() => {
@@ -1595,19 +1693,49 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="flex shrink-0 items-center gap-1.5 md:gap-2">
-        <div class="tooltip tooltip-bottom" data-tip="设置">
-          <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="openSettingsModal">
-            <Icon icon="solar:settings-linear" class="text-lg" />
+        <div class="dropdown dropdown-bottom dropdown-end">
+          <button
+            type="button"
+            tabindex="0"
+            class="btn btn-ghost btn-sm h-8 min-h-0 gap-1.5 rounded-md px-2 text-sm font-semibold shadow-none hover:bg-base-200/70"
+          >
+            <Icon :icon="currentPracticeModeMenuItem.icon" class="text-lg" />
+            <span class="hidden sm:inline">{{ currentPracticeModeMenuItem.label }}</span>
+            <Icon icon="solar:alt-arrow-down-linear" class="text-sm text-base-content/55" />
           </button>
+          <ul
+            tabindex="0"
+            class="dropdown-content menu z-[120] mt-2 w-48 rounded-xl border border-base-300 bg-base-100 p-2 shadow-xl"
+          >
+            <li v-for="item in practiceModeMenuItems" :key="item.key">
+              <button
+                type="button"
+                class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left"
+                :class="[
+                  item.disabled ? 'pointer-events-none opacity-45' : '',
+                  item.mode === practiceMode ? 'bg-primary/10 text-primary' : 'text-base-content hover:bg-base-200/70',
+                ]"
+                :disabled="item.disabled"
+                @click="item.mode && requestPracticeModeSwitch(item.mode)"
+              >
+                <Icon :icon="item.icon" class="text-lg" />
+                <span class="min-w-0 flex-1">
+                  <span class="block text-sm font-bold">{{ item.label }}</span>
+                  <span class="block truncate text-xs opacity-65">{{ item.description }}</span>
+                </span>
+                <Icon v-if="item.mode === practiceMode" icon="solar:check-circle-bold" class="text-base" />
+              </button>
+            </li>
+          </ul>
         </div>
         <div class="tooltip tooltip-bottom" data-tip="练习内容">
           <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="openLearningContent">
             <Icon icon="solar:list-check-linear" class="text-lg" />
           </button>
         </div>
-        <div class="tooltip tooltip-bottom" data-tip="练习模式">
-          <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="openPracticeModeModal">
-            <Icon icon="solar:tuning-square-2-linear" class="text-lg" />
+        <div class="tooltip tooltip-bottom" data-tip="设置">
+          <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="openSettingsModal">
+            <Icon icon="solar:settings-linear" class="text-lg" />
           </button>
         </div>
         <div class="tooltip tooltip-bottom" data-tip="暂停练习">
@@ -1625,14 +1753,31 @@ onBeforeUnmount(() => {
 
     <UserSettingsModal :open="settingsVisible" @close="closeSettingsModal" />
 
-    <PracticeModeModal
-      :open="practiceModeModalVisible"
-      :chapter-title="currentChapter?.title || `Chapter ${chapterId}`"
-      :progress="chapterProgress"
-      :initial-mode="practiceMode"
-      @close="closePracticeModeModal"
-      @submit="handlePracticeModeSubmit"
-    />
+    <div v-if="modeSwitchPromptVisible" class="modal modal-open">
+      <div class="modal-box w-11/12 max-w-lg rounded-[1.5rem] border border-base-300 bg-base-100 p-0 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-base-300 px-5 py-4 md:px-6">
+          <h3 class="text-xl font-black tracking-tight md:text-2xl">切换练习模式</h3>
+          <button type="button" class="btn btn-ghost btn-circle btn-sm" @click="closeModeSwitchPrompt">
+            <Icon icon="solar:close-line-duotone" class="text-xl" />
+          </button>
+        </div>
+        <div class="space-y-4 px-5 py-5 md:px-6 md:py-6">
+          <p class="text-sm leading-7 text-base-content/68 md:text-base">
+            切换后会结束当前「{{ currentPracticeModeMenuItem.label }}」模式，并从第一句开始「{{ pendingSwitchModeLabel }}」模式。
+          </p>
+          <div class="rounded-xl bg-primary/8 px-4 py-3 text-sm font-semibold leading-6 text-primary">
+            当前进度会先自动保存；新模式会从第 1 句重新开始。
+          </div>
+          <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <button type="button" class="btn btn-ghost rounded-[0.95rem]" @click="closeModeSwitchPrompt">继续当前模式</button>
+            <button type="button" class="btn btn-primary rounded-[0.95rem]" @click="confirmPracticeModeSwitch">
+              开始{{ pendingSwitchModeLabel }}模式
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-backdrop bg-black/50"></div>
+    </div>
 
     <div v-if="exitPromptVisible" class="modal modal-open">
       <div class="modal-box w-11/12 max-w-xl rounded-[1.5rem] border border-base-300 bg-base-100 p-0 shadow-2xl">
@@ -1892,10 +2037,15 @@ onBeforeUnmount(() => {
     </footer>
 
     <div v-if="readyPromptVisible" class="modal modal-open">
-      <div class="modal-box h-[500px] w-11/12 max-w-2xl rounded-[1.5rem] border border-base-300 bg-base-100 p-0 shadow-2xl">
+      <div class="modal-box flex max-h-[min(720px,calc(100vh-64px))] w-11/12 max-w-2xl flex-col overflow-hidden rounded-[1.5rem] border border-base-300 bg-base-100 p-0 shadow-2xl">
         <div class="flex items-center justify-between border-b border-base-300 px-5 py-4 md:px-6">
-          <div>
-            <h3 class="text-xl font-black tracking-tight md:text-2xl">练习内容</h3>
+          <div class="min-w-0">
+            <h3 class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xl font-black tracking-tight md:text-2xl">
+              <span>练习内容</span>
+              <span v-if="readyPromptHasProgress" class="text-sm font-semibold tracking-normal text-primary">
+                上次停在第 {{ resumePracticeItemIndex + 1 }} 题，可继续或重新开始
+              </span>
+            </h3>
           </div>
           <button
             type="button"
@@ -1906,7 +2056,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="h-[calc(500px-73px)] space-y-2 overflow-y-auto px-5 py-5 md:px-6 md:py-6">
+        <div class="min-h-0 flex-1 space-y-2 overflow-y-auto px-5 py-5 md:px-6 md:py-6">
           <div
             v-for="(item, index) in visibleReadyPromptItems"
             :key="item.key"
@@ -1920,6 +2070,24 @@ onBeforeUnmount(() => {
             <span class="mr-2 text-xs font-semibold text-base-content/38">{{ index + 1 }}.</span>
             <span>{{ item.answerText }}</span>
           </div>
+        </div>
+
+        <div class="flex flex-col-reverse gap-3 border-t border-base-300 px-5 py-4 sm:flex-row sm:justify-end md:px-6">
+          <button
+            v-if="readyPromptHasProgress"
+            type="button"
+            class="btn btn-ghost rounded-lg"
+            @click="startFromReadyPrompt('restart')"
+          >
+            从第一句开始
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary rounded-lg"
+            @click="startFromReadyPrompt(readyPromptHasProgress ? 'resume' : startMode)"
+          >
+            {{ readyPromptHasProgress ? '继续练习' : '开始练习' }}
+          </button>
         </div>
       </div>
       <div class="modal-backdrop bg-black/50"></div>
@@ -2354,14 +2522,14 @@ onBeforeUnmount(() => {
   }
 }
 
-:global(:root[data-theme-mode="dark"]) .practice-screen {
+:global(:root[data-theme="dark"]) .practice-screen {
   background:
-    radial-gradient(circle at top left, rgba(0, 117, 222, 0.12), transparent 24%),
-    linear-gradient(180deg, #14181d, #14181d);
+    radial-gradient(circle at top left, color-mix(in srgb, var(--color-primary) 14%, transparent), transparent 24%),
+    linear-gradient(180deg, var(--color-base-200), var(--color-base-200));
 }
 
-:global(:root[data-theme-mode="dark"]) .start-overlay {
-  background: rgba(15, 17, 21, 0.76);
+:global(:root[data-theme="dark"]) .start-overlay {
+  background: color-mix(in srgb, var(--color-base-200) 84%, transparent);
 }
 
 @media (max-width: 768px) {

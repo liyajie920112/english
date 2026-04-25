@@ -52,7 +52,7 @@ export class LearnedCoursesService {
         }
         return {
           ...normalizedCourse,
-          coverUrl: await this.storageService.getSignedObjectUrl(normalizedCourse.coverKey),
+          coverUrl: this.storageService.getPublicObjectUrl(normalizedCourse.coverKey),
         };
       }),
     );

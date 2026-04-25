@@ -18,10 +18,12 @@ const props = withDefaults(
 );
 
 const router = useRouter();
-const { themeMode, setThemeMode } = useTheme();
+const { themeMode, setThemeMode, resolvedTheme } = useTheme();
 const { currentUser, logoutUser } = useAuth();
 const logoSrc = '/logo/xiaoniao-logo.png';
-const logoTextSrc = '/logo/xiaoniao-text-black.png';
+const logoTextSrc = computed(() =>
+  resolvedTheme.value === 'dark' ? '/logo/xiaoniao-text-white.png' : '/logo/xiaoniao-text-black.png',
+);
 const profileMenuOpen = ref(false);
 const settingsModalOpen = ref(false);
 const mobileMenuRef = ref<HTMLElement | null>(null);
@@ -374,14 +376,17 @@ onBeforeUnmount(() => {
 .app-content-card {
   /* WebShell 页面统一滚动宿主：页面主内容不要再单独包主滚动容器。 */
   width: 100%;
+  box-sizing: border-box;
+  padding: 20px;
   border-radius: 12px;
-  background: #f5f7fb;
-  box-shadow:
-    rgba(0, 0, 0, 0.012) 0px 1px 4px,
-    rgba(0, 0, 0, 0.008) 0px 1px 2px;
+  background: #edf2f8;
+  border: 0;
+  box-shadow: none;
 }
 
-:global(:root[data-theme='dark']) .app-content-card {
-  background: color-mix(in srgb, var(--color-base-100) 94%, #000000);
+:global(:root[data-theme='dark'] .app-content-card) {
+  background: var(--color-base-200);
+  border: 0;
+  box-shadow: none;
 }
 </style>

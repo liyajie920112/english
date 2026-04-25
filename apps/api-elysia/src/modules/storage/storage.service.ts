@@ -59,7 +59,7 @@ export class StorageService {
 
     return {
       key,
-      url: await this.getSignedObjectUrl(key),
+      url: this.getPublicObjectUrl(key),
       contentType,
       size: file.size,
     };

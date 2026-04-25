@@ -852,7 +852,7 @@ export class AiService {
     const key = `course-covers/ai-generated/${datePrefix}/${randomUUID()}${this.extensionByContentType(contentType)}`;
 
     await this.storageService.putObject(key, buffer, contentType);
-    const url = await this.storageService.getSignedObjectUrl(key);
+    const url = this.storageService.getPublicObjectUrl(key);
 
     return { key, url, contentType, size: buffer.length };
   }

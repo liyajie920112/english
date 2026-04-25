@@ -402,12 +402,12 @@ onMounted(() => {
   user-select: none;
 }
 
-:global(:root[data-theme-mode='dark']) .word-input {
-  border-bottom-color: color-mix(in srgb, white 68%, var(--color-base-300));
+:global(:root[data-theme='dark']) .word-input {
+  border-bottom-color: color-mix(in srgb, var(--color-base-content) 70%, transparent);
 }
 
-:global(:root[data-theme-mode='dark']) .word-punctuation {
-  color: color-mix(in srgb, white 82%, var(--color-base-content));
+:global(:root[data-theme='dark']) .word-punctuation {
+  color: color-mix(in srgb, var(--color-base-content) 84%, transparent);
 }
 
 .hidden-editor-input {

@@ -116,7 +116,7 @@ export class CoursesService {
 
     return {
       ...course,
-      coverUrl: await this.storageService.getSignedObjectUrl(course.coverKey),
+      coverUrl: this.storageService.getPublicObjectUrl(course.coverKey),
     };
   }
 }

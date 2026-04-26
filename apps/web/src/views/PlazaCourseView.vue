@@ -47,7 +47,10 @@ const courseId = computed(() => {
 });
 const isLearnedCourse = computed(() => (course.value ? learnedCourseIds.value.has(course.value.id) : false));
 const totalSentenceCount = computed(() =>
-  orderedChapters.value.reduce((total, chapter) => total + (chapter.sentences?.length || 0), 0),
+  orderedChapters.value.reduce(
+    (total, chapter) => total + (chapter.sentenceCount ?? chapter.sentences?.length ?? 0),
+    0,
+  ),
 );
 const learnerCount = computed(() => Math.max(1300, totalSentenceCount.value * 3 + chapterCount.value * 120));
 
@@ -141,7 +144,7 @@ function backToPlaza() {
 }
 
 function chapterSentenceCount(chapter: Chapter) {
-  return chapter.sentences?.length || 0;
+  return chapter.sentenceCount ?? chapter.sentences?.length ?? 0;
 }
 
 function findCategoryPath(

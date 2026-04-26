@@ -458,6 +458,11 @@ const answerCardChineseText = computed(() => {
   if (!currentPracticeItem.value) return currentSentence.value?.chineseText || '暂无中文释义';
   return currentPracticeItem.value.chineseText || currentSentence.value?.chineseText || '暂无中文释义';
 });
+const answerCardGrammarUnits = computed(() => {
+  if (currentPracticeItem.value?.stage !== 'sentence') return [];
+  return currentSentence.value?.grammarUnits || [];
+});
+const answerCardSentenceText = computed(() => currentPracticeItem.value?.answerText || currentSentence.value?.englishText || '');
 
 const wordMetaMap = computed<Record<string, SentenceWordMeta>>(() => {
   const map: Record<string, SentenceWordMeta> = {};
@@ -1968,6 +1973,8 @@ onBeforeUnmount(() => {
         :chinese-text="answerCardChineseText"
         :overall-phonetic="overallPhonetic"
         :phonetic-mode="phoneticMode"
+        :sentence-text="answerCardSentenceText"
+        :grammar-units="answerCardGrammarUnits"
         @replay="replaySentence"
       />
     </section>

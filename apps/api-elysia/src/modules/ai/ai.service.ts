@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
+  GRAMMAR_UNIT_ROLE_NAME_MAP,
   SPACY_ENT_TYPE_NAME_MAP,
   SPACY_POS_NAME_MAP,
   SPACY_TAG_NAME_MAP,
+  grammarUnitSchema,
   learningUnitSchema,
   z,
 } from '@english/schemas';
@@ -16,6 +18,7 @@ import { StorageService } from '../storage/storage.service';
 type SpacyPosCode = keyof typeof SPACY_POS_NAME_MAP;
 type SpacyTagCode = keyof typeof SPACY_TAG_NAME_MAP;
 type SpacyEntTypeCode = keyof typeof SPACY_ENT_TYPE_NAME_MAP;
+type GrammarUnitRole = keyof typeof GRAMMAR_UNIT_ROLE_NAME_MAP;
 
 export interface WordMetaItem {
   word: string;
@@ -32,6 +35,7 @@ export interface SentenceAiResult {
   analysis?: string;
   wordMeta: WordMetaItem[];
   learningUnits: SentenceLearningUnit[];
+  grammarUnits: SentenceGrammarUnit[];
   notice?: string;
   pipeline?:
     | 'spacy_tokens + ai_phrases + ai_enrich'
@@ -49,6 +53,15 @@ interface SentenceLearningUnit {
   order: number;
   source?: string;
   role?: string;
+}
+
+interface SentenceGrammarUnit {
+  id: string;
+  role: GrammarUnitRole;
+  text: string;
+  chineseText?: string;
+  explanation?: string;
+  order: number;
 }
 
 interface SpacyToken {
@@ -82,6 +95,7 @@ interface PreparedBatchContext {
   englishText: string;
   existingWordMeta: WordMetaItem[];
   existingLearningUnits: SentenceLearningUnit[];
+  existingGrammarUnits: SentenceGrammarUnit[];
   hasLockedLearningUnits: boolean;
   skeleton: SentenceAiResult;
 }
@@ -125,6 +139,11 @@ const batchWordMetaWordRowSchema = z
   })
   .strict();
 
+const batchGrammarUnitRowSchema = grammarUnitSchema.partial({ id: true, order: true }).extend({
+  id: z.string().trim().max(120).optional(),
+  order: z.number().int().min(0).optional(),
+});
+
 const batchWordMetaItemSchema = z
   .object({
     key: z.string().trim().min(1, { message: 'key不能为空' }).max(120),
@@ -133,6 +152,7 @@ const batchWordMetaItemSchema = z
     analysis: z.string().trim().max(4000).optional(),
     wordMeta: z.array(batchWordMetaWordRowSchema).max(500).optional(),
     learningUnits: z.array(learningUnitSchema).max(500).optional(),
+    grammarUnits: z.array(batchGrammarUnitRowSchema).max(200).optional(),
   })
   .strict();
 
@@ -387,6 +407,27 @@ export class AiService {
     }));
   }
 
+  private normalizeGrammarUnits(parsed: unknown): SentenceGrammarUnit[] {
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed
+      .map((item, index) =>
+        grammarUnitSchema.safeParse({
+          ...(item as Record<string, unknown>),
+          id: String((item as Record<string, unknown>)?.id || `g${index + 1}`),
+          order: Number((item as Record<string, unknown>)?.order ?? index + 1),
+        }),
+      )
+      .filter((result) => result.success)
+      .map((result) => result.data as SentenceGrammarUnit)
+      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+      .map((item, index) => ({
+        ...item,
+        id: `g${index + 1}`,
+        order: index + 1,
+      }));
+  }
+
   private parseAiResult(content: string, sourceEnglishText: string): SentenceAiResult {
     const cleaned = content.trim();
     const unwrapped = cleaned
@@ -408,6 +449,7 @@ export class AiService {
         analysis: undefined,
         wordMeta: this.normalizeWordMeta(parsed),
         learningUnits: this.normalizeLearningUnits([], '', sourceEnglishText),
+        grammarUnits: [],
       };
     }
 
@@ -425,6 +467,7 @@ export class AiService {
         trimString(row.chineseText),
         sourceEnglishText,
       ),
+      grammarUnits: this.normalizeGrammarUnits(row.grammarUnits),
     };
   }
 
@@ -433,7 +476,7 @@ export class AiService {
       '你是英语教学内容结构化助手。',
       '任务：根据输入的英文句子，生成适合英语学习系统使用的 JSON 数据。',
       '只能返回 JSON 对象，不要返回 markdown 和解释。',
-      'JSON 结构固定为：{"chineseText":"","analysis":"","wordMeta":[{"word":"","meaning":"","pos":"","tag":"","entType":"","usPhonetic":"","ukPhonetic":""}],"learningUnits":[{"id":"","stage":"word|phrase|sentence","text":"","chineseText":"","usPhonetic":"","ukPhonetic":"","order":0}]}。',
+      'JSON 结构固定为：{"chineseText":"","analysis":"","wordMeta":[{"word":"","meaning":"","pos":"","tag":"","entType":"","usPhonetic":"","ukPhonetic":""}],"learningUnits":[{"id":"","stage":"word|phrase|sentence","text":"","chineseText":"","usPhonetic":"","ukPhonetic":"","order":0}],"grammarUnits":[{"id":"","role":"","text":"","chineseText":"","explanation":"","order":0}]}。',
       '要求：',
       '1) learningUnits 的最后一项必须是 sentence，且 text 等于原句。',
       '2) learningUnits 按 order 递增。',
@@ -442,6 +485,8 @@ export class AiService {
       '5) pos/tag/entType 需使用标准英文代码；不要返回 posName/tagName/entTypeName。',
       "6) learningUnits.text 必须保留表层缩写，不可用 lemma 展开；附着词 ['s,'re,'ve,'ll,'d,'m,n't]（含弯引号）需与前词无空格拼接；并遵循 ca+n't=can't, wo+n't=won't, sha+n't=shan't。",
       "7) wordMeta.word 也必须保留表层缩写，不可拆成 Let 和 's 这类分裂形式。",
+      `8) grammarUnits 用于语法结构展示；role 只能使用这些枚举：${Object.keys(GRAMMAR_UNIT_ROLE_NAME_MAP).join(', ')}；不要返回 roleName。`,
+      '9) grammarUnits.text 必须是原句连续文本，按原句从左到右排序；explanation 简短说明该部分作用。',
     ].join('\n');
   }
 
@@ -532,8 +577,11 @@ export class AiService {
       '1) 顶层：chineseText, analysis',
       '2) wordMeta：meaning, usPhonetic, ukPhonetic',
       '3) learningUnits：chineseText, usPhonetic, ukPhonetic',
+      '4) grammarUnits：role, text, chineseText, explanation, order',
       '严禁改动 wordMeta.word 与 learningUnits.id/stage/text/order。',
       'learningUnits 中仅允许 word + phrase + sentence 三种 stage。',
+      `grammarUnits.role 只能使用这些枚举：${Object.keys(GRAMMAR_UNIT_ROLE_NAME_MAP).join(', ')}；不要返回 roleName。`,
+      'grammarUnits.text 必须是原句连续文本，不可改写；按原句从左到右排序；explanation 要学生可读、简短。',
       "learningUnits.text 里的缩写必须保持表层写法（如 Let's/can't/I'm），禁止改写成 lemma 展开。",
       "wordMeta.word 也必须保持表层缩写（如 Let's/can't），不要拆成 Let + 's。",
       '必须仅返回 JSON 对象，不要 markdown。',
@@ -552,6 +600,7 @@ export class AiService {
           analysis: skeleton.analysis,
           wordMeta: skeleton.wordMeta,
           learningUnits: skeleton.learningUnits,
+          grammarUnits: skeleton.grammarUnits,
         },
         null,
         2,
@@ -567,10 +616,13 @@ export class AiService {
       '1) 顶层：chineseText, analysis',
       '2) wordMeta：meaning, usPhonetic, ukPhonetic',
       '3) learningUnits：chineseText, usPhonetic, ukPhonetic',
+      '4) grammarUnits：role, text, chineseText, explanation, order',
       '严禁改动 wordMeta.word/pos/tag/entType。',
       '严禁改动 learningUnits.id/stage/text/order。',
+      `grammarUnits.role 只能使用这些枚举：${Object.keys(GRAMMAR_UNIT_ROLE_NAME_MAP).join(', ')}；不要返回 roleName。`,
+      'grammarUnits.text 必须是原句连续文本，不可改写；按原句从左到右排序；explanation 要学生可读、简短。',
       '必须仅返回 JSON 对象，不要 markdown。',
-      '返回格式固定为：{"items":[{"key":"","chineseText":"","analysis":"","wordMeta":[],"learningUnits":[]}]}。',
+      '返回格式固定为：{"items":[{"key":"","chineseText":"","analysis":"","wordMeta":[],"learningUnits":[],"grammarUnits":[]}]}。',
     ].join('\n');
   }
 
@@ -592,6 +644,7 @@ export class AiService {
             analysis: item.skeleton.analysis,
             wordMeta: item.skeleton.wordMeta,
             learningUnits: item.skeleton.learningUnits,
+            grammarUnits: item.skeleton.grammarUnits,
           })),
         },
         null,
@@ -1303,6 +1356,7 @@ export class AiService {
         '',
         sentenceText,
       ).filter((unit) => unit.stage === 'word' || unit.stage === 'phrase' || unit.stage === 'sentence'),
+      grammarUnits: [],
     };
   }
 
@@ -1351,6 +1405,7 @@ export class AiService {
       analysis: enriched.analysis || base.analysis,
       wordMeta: mergedWordMeta,
       learningUnits: mergedLearningUnits,
+      grammarUnits: enriched.grammarUnits?.length ? enriched.grammarUnits : base.grammarUnits,
     };
   }
 
@@ -1391,6 +1446,9 @@ export class AiService {
 
   private composeBatchData(ctx: PreparedBatchContext, generated: SentenceAiResult): SentenceAiResult {
     const mergedWordMeta = this.mergeWordMetaOnlyEmpty(ctx.existingWordMeta, generated.wordMeta || []);
+    const mergedGrammarUnits = ctx.existingGrammarUnits.length
+      ? this.mergeGrammarUnitsOnlyEmpty(ctx.existingGrammarUnits, generated.grammarUnits || [])
+      : generated.grammarUnits;
     const mergedLearningUnits = ctx.hasLockedLearningUnits
       ? this.mergeLearningUnitsOnlyEmpty(ctx.existingLearningUnits, generated.learningUnits || [])
       : ctx.existingLearningUnits.length
@@ -1402,6 +1460,7 @@ export class AiService {
       analysis: trimString(ctx.item.analysis) || generated.analysis,
       wordMeta: mergedWordMeta.length ? mergedWordMeta : generated.wordMeta,
       learningUnits: mergedLearningUnits.length ? mergedLearningUnits : generated.learningUnits,
+      grammarUnits: mergedGrammarUnits.length ? mergedGrammarUnits : generated.grammarUnits,
       notice: generated.notice,
       pipeline: generated.pipeline || 'spacy_tokens + ai_phrases + ai_enrich',
     };
@@ -1445,6 +1504,32 @@ export class AiService {
     }
 
     return merged;
+  }
+
+  private mergeGrammarUnitsOnlyEmpty(existing: SentenceGrammarUnit[], generated: SentenceGrammarUnit[]) {
+    if (!existing.length) return generated;
+
+    const generatedById = new Map(generated.map((item) => [item.id, item]));
+    const generatedByKey = new Map(
+      generated.map((item) => [
+        `${this.normalizeLearningUnitTextKey(item.text)}:${item.order}`,
+        item,
+      ]),
+    );
+
+    return existing.map((item) => {
+      const byId = generatedById.get(item.id);
+      const byKey = generatedByKey.get(`${this.normalizeLearningUnitTextKey(item.text)}:${item.order}`);
+      const matched = byId || byKey;
+      if (!matched) return item;
+
+      return {
+        ...item,
+        role: item.role || matched.role,
+        chineseText: item.chineseText || matched.chineseText,
+        explanation: item.explanation || matched.explanation,
+      };
+    });
   }
 
   private mergeLearningUnitsOnlyEmpty(existing: SentenceLearningUnit[], generated: SentenceLearningUnit[]) {
@@ -1621,12 +1706,16 @@ export class AiService {
         chineseText,
         matched.englishText,
       );
+      const grammarUnits = this.normalizeGrammarUnits(
+        Array.isArray(row.grammarUnits) ? row.grammarUnits : (matched.skeleton.grammarUnits as unknown),
+      );
 
       result.set(key, {
         chineseText,
         analysis,
         wordMeta,
         learningUnits,
+        grammarUnits,
       });
     }
 
@@ -1685,6 +1774,7 @@ export class AiService {
       const existingLearningUnits = item.learningUnits?.length
         ? this.normalizeLearningUnits(item.learningUnits, item.chineseText || '', englishText)
         : [];
+      const existingGrammarUnits = item.grammarUnits?.length ? this.normalizeGrammarUnits(item.grammarUnits) : [];
       const hasLockedLearningUnits = existingLearningUnits.length > 0;
 
       let skeleton: SentenceAiResult;
@@ -1694,9 +1784,11 @@ export class AiService {
           analysis: trimString(item.analysis) || undefined,
           wordMeta: existingWordMeta.length ? existingWordMeta : this.buildSpacyWordMetaSkeletonFromPayload(spacyPayloads[index]),
           learningUnits: existingLearningUnits,
+          grammarUnits: existingGrammarUnits,
         };
       } else {
         skeleton = this.buildSpacyBaseResultFromPayload(englishText, spacyPayloads[index]);
+        skeleton.grammarUnits = existingGrammarUnits;
       }
 
       return {
@@ -1705,6 +1797,7 @@ export class AiService {
         englishText,
         existingWordMeta,
         existingLearningUnits,
+        existingGrammarUnits,
         hasLockedLearningUnits,
         skeleton,
       };
@@ -1912,6 +2005,7 @@ export class AiService {
           analysis: aiResult.analysis,
           wordMeta: aiResult.wordMeta as unknown as Prisma.InputJsonValue,
           learningUnits: aiResult.learningUnits as unknown as Prisma.InputJsonValue,
+          grammarUnits: aiResult.grammarUnits as unknown as Prisma.InputJsonValue,
           teachingNotes: {
             aiProvider: env.openaiModel,
             generatedAt: new Date().toISOString(),
@@ -1929,6 +2023,7 @@ export class AiService {
       analysis: aiResult.analysis,
       wordMeta: aiResult.wordMeta,
       learningUnits: aiResult.learningUnits,
+      grammarUnits: aiResult.grammarUnits,
       notice: aiResult.notice,
       pipeline: aiResult.pipeline,
     };

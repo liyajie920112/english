@@ -45,7 +45,12 @@ function getCourseChapters(course: Course) {
 }
 
 function getCourseSentences(course: Course) {
-  return course.chapters?.reduce((total, chapter) => total + (chapter.sentences?.length || 0), 0) || 0;
+  return (
+    course.chapters?.reduce(
+      (total, chapter) => total + (chapter.sentenceCount ?? chapter.sentences?.length ?? 0),
+      0,
+    ) || 0
+  );
 }
 
 function getLearnerCount(course: Course, index: number) {

@@ -1,0 +1,55 @@
+import { createRouter, createWebHistory } from 'vue-router';
+import AdminShell from '@/layouts/AdminShell.vue';
+import { useAuthStore } from '@/stores/auth';
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    {
+      path: '/login',
+      name: 'login',
+      component: () => import('@/pages/LoginPage.vue'),
+      meta: { title: '登录', requiresAuth: false },
+    },
+    {
+      path: '/',
+      component: AdminShell,
+      redirect: '/dashboard',
+      meta: { requiresAuth: true },
+      children: [
+        { path: 'dashboard', name: 'dashboard', component: () => import('@/pages/DashboardPage.vue'), meta: { title: '仪表盘' } },
+        { path: 'courses', name: 'courses', component: () => import('@/pages/CoursesPage.vue'), meta: { title: '课程管理' } },
+        { path: 'categories', name: 'categories', component: () => import('@/pages/CategoriesPage.vue'), meta: { title: '分类管理' } },
+        { path: 'users', name: 'users', component: () => import('@/pages/UsersPage.vue'), meta: { title: '用户管理' } },
+        { path: 'studio', name: 'studio', component: () => import('@/pages/studio/StudioCoursesPage.vue'), meta: { title: '课程一体化', wide: true } },
+        {
+          path: 'studio/courses/:courseId',
+          name: 'studio-course',
+          component: () => import('@/pages/studio/StudioChaptersPage.vue'),
+          meta: { title: '章节工作台', wide: true },
+        },
+        {
+          path: 'studio/courses/:courseId/chapters/:chapterId',
+          name: 'studio-chapter',
+          component: () => import('@/pages/studio/StudioChapterEditorPage.vue'),
+          meta: { title: '句子工作台', wide: true },
+        },
+      ],
+    },
+  ],
+});
+
+router.beforeEach(async (to) => {
+  const auth = useAuthStore();
+  await auth.ensureLoaded();
+
+  if (to.meta.requiresAuth === false) {
+    if (auth.isAuthenticated) return { name: 'dashboard' };
+    return true;
+  }
+
+  if (!auth.isAuthenticated) return { name: 'login', query: { redirect: to.fullPath } };
+  return true;
+});
+
+export default router;

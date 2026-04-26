@@ -1,0 +1,170 @@
+<script setup lang="ts">
+import { Icon } from '@iconify/vue';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { computed, reactive, ref } from 'vue';
+import { useMessage } from 'naive-ui';
+import { courseApi, courseCategoryApi } from '@/api/content';
+import { resolveApiError } from '@/api/http';
+import type { Course } from '@/api/types';
+
+const message = useMessage();
+const queryClient = useQueryClient();
+const editing = ref<Course | null>(null);
+const showForm = ref(false);
+const form = reactive({ title: '', description: '', coverUrl: '', categoryId: null as number | null });
+
+const courses = useQuery({ queryKey: ['courses'], queryFn: () => courseApi.list() });
+const categories = useQuery({ queryKey: ['categories'], queryFn: () => courseCategoryApi.list() });
+const courseRows = computed(() => courses.data.value || []);
+const categoryOptions = computed(() => (categories.data.value || []).map((item) => ({ label: item.name, value: item.id })));
+
+const saveMutation = useMutation({
+  mutationFn: () => {
+    const payload = { ...form, categoryId: form.categoryId || null };
+    return editing.value ? courseApi.update(editing.value.id, payload) : courseApi.create(payload);
+  },
+  onSuccess: async () => {
+    message.success(editing.value ? '课程已更新' : '课程已创建');
+    showForm.value = false;
+    await queryClient.invalidateQueries({ queryKey: ['courses'] });
+  },
+  onError: (error) => message.error(resolveApiError(error)),
+});
+
+function openCreate() {
+  editing.value = null;
+  Object.assign(form, { title: '', description: '', coverUrl: '', categoryId: null });
+  showForm.value = true;
+}
+
+function openEdit(course: Course) {
+  editing.value = course;
+  Object.assign(form, {
+    title: course.title,
+    description: course.description || '',
+    coverUrl: course.coverUrl || '',
+    categoryId: course.categoryId || null,
+  });
+  showForm.value = true;
+}
+</script>
+
+<template>
+  <section class="courses-page">
+    <header class="page-head page-card">
+      <div>
+        <p class="kicker">Courses</p>
+        <h2 class="page-title">课程管理</h2>
+        <p class="page-subtitle">维护课程基础信息；复杂内容生产请进入课程一体化。</p>
+      </div>
+      <NButton type="primary" @click="openCreate"><template #icon><Icon icon="lucide:plus" /></template>新增课程</NButton>
+    </header>
+
+    <NSpin :show="courses.isLoading.value">
+      <div class="course-grid">
+        <article v-for="course in courseRows" :key="course.id" class="course-card page-card">
+          <div class="cover" :style="{ backgroundImage: course.coverUrl ? `url(${course.coverUrl})` : undefined }">
+            <span v-if="!course.coverUrl">{{ course.title.slice(0, 2) }}</span>
+          </div>
+          <div class="course-body">
+            <NTag size="small" round>{{ course.category?.name || '未分类' }}</NTag>
+            <h3>{{ course.title }}</h3>
+            <p>{{ course.description || '暂无课程描述' }}</p>
+            <div class="card-actions">
+              <NButton size="small" secondary @click="openEdit(course)">编辑</NButton>
+              <NButton size="small" text type="primary" @click="$router.push(`/studio/courses/${course.id}`)">进入工作台</NButton>
+            </div>
+          </div>
+        </article>
+      </div>
+    </NSpin>
+
+    <NModal v-model:show="showForm" preset="card" :title="editing ? '编辑课程' : '新增课程'" class="form-modal">
+      <NForm label-placement="top">
+        <NFormItem label="课程标题"><NInput v-model:value="form.title" placeholder="请输入课程标题" /></NFormItem>
+        <NFormItem label="课程分类"><NSelect v-model:value="form.categoryId" clearable :options="categoryOptions" /></NFormItem>
+        <NFormItem label="封面 URL"><NInput v-model:value="form.coverUrl" placeholder="https://..." /></NFormItem>
+        <NFormItem label="课程描述"><NInput v-model:value="form.description" type="textarea" :rows="4" /></NFormItem>
+      </NForm>
+      <template #footer>
+        <div class="modal-actions">
+          <NButton @click="showForm = false">取消</NButton>
+          <NButton type="primary" :loading="saveMutation.isPending.value" @click="saveMutation.mutate()">保存</NButton>
+        </div>
+      </template>
+    </NModal>
+  </section>
+</template>
+
+<style scoped>
+.courses-page,
+.page-head {
+  display: grid;
+  gap: 18px;
+}
+
+.page-head {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 24px;
+}
+
+.course-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.course-card {
+  overflow: hidden;
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.course-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--admin-shadow-deep);
+}
+
+.cover {
+  display: grid;
+  aspect-ratio: 16 / 9;
+  place-items: center;
+  background: linear-gradient(135deg, #f2f9ff, #f6f5f4);
+  background-position: center;
+  background-size: cover;
+}
+
+.cover span {
+  color: var(--admin-blue);
+  font-size: 32px;
+  font-weight: 700;
+}
+
+.course-body {
+  padding: 16px;
+}
+
+.course-body h3 {
+  margin: 12px 0 0;
+  font-size: 18px;
+  letter-spacing: -0.25px;
+}
+
+.course-body p {
+  min-height: 44px;
+  margin: 8px 0 16px;
+  color: var(--admin-muted);
+  line-height: 1.6;
+}
+
+.card-actions,
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.form-modal {
+  max-width: 560px;
+}
+</style>

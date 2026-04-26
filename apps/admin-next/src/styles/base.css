@@ -1,0 +1,87 @@
+:root {
+  --admin-blue: #0075de;
+  --admin-blue-hover: #097fe8;
+  --admin-blue-active: #005bab;
+  --admin-bg: #f6f5f4;
+  --admin-surface: #ffffff;
+  --admin-surface-soft: #fbfaf9;
+  --admin-text: rgba(0, 0, 0, 0.95);
+  --admin-muted: #615d59;
+  --admin-subtle: #a39e98;
+  --admin-border: rgba(0, 0, 0, 0.1);
+  --admin-shadow-card: rgba(0, 0, 0, 0.04) 0 4px 18px, rgba(0, 0, 0, 0.027) 0 2px 8px,
+    rgba(0, 0, 0, 0.02) 0 1px 3px;
+  --admin-shadow-deep: rgba(0, 0, 0, 0.01) 0 1px 3px, rgba(0, 0, 0, 0.02) 0 3px 7px,
+    rgba(0, 0, 0, 0.04) 0 14px 28px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--admin-bg);
+  color: var(--admin-text);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-feature-settings: 'lnum', 'locl';
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+a,
+[role='button'] {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.page-card {
+  border: 1px solid var(--admin-border);
+  border-radius: 16px;
+  background: var(--admin-surface);
+  box-shadow: var(--admin-shadow-card);
+}
+
+.page-title {
+  margin: 0;
+  color: var(--admin-text);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.625px;
+  line-height: 1.23;
+}
+
+.page-subtitle {
+  margin: 8px 0 0;
+  color: var(--admin-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.kicker {
+  color: var(--admin-blue);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.soft-panel {
+  border-radius: 12px;
+  background: var(--admin-surface-soft);
+}
+
+.n-button {
+  --n-border-radius: 4px !important;
+}

@@ -12,7 +12,8 @@
     "dev:agentation": "agentation-mcp server",
     "agentation:doctor": "agentation-mcp doctor",
     "build": "pnpm -r build",
-    "lint": "pnpm -r lint"
+    "lint": "pnpm -r lint",
+    "dev:admin-next": "pnpm --filter admin-next dev"
   },
   "devDependencies": {
     "agentation-mcp": "^1.2.0"

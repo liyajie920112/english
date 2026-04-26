@@ -5,6 +5,118 @@ import { StorageService } from '../storage/storage.service';
 export class LearnedCoursesService {
   private readonly storageService = new StorageService();
 
+  async findOverviewByUser(userId: number) {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const tomorrowStart = new Date(todayStart);
+    tomorrowStart.setDate(tomorrowStart.getDate() + 1);
+
+    const courses = await prisma.course.findMany({
+      where: {
+        deletedAt: null,
+        learnedByUsers: {
+          some: { userId },
+        },
+      },
+      orderBy: { id: 'asc' },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        coverKey: true,
+        categoryId: true,
+        chapters: {
+          where: { deletedAt: null },
+          orderBy: [{ order: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            title: true,
+            order: true,
+            _count: { select: { sentences: true } },
+            userProgresses: {
+              where: { userId },
+              select: {
+                chapterId: true,
+                completionCount: true,
+                totalPracticeSeconds: true,
+                currentSentenceIndex: true,
+                lastPracticedAt: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    return Promise.all(
+      courses.map(async (course) => {
+        const chapters = course.chapters.map(({ _count, userProgresses, ...chapter }) => ({
+          ...chapter,
+          sentenceCount: _count?.sentences ?? 0,
+          userProgress: userProgresses[0] ?? null,
+        }));
+        const chapterCount = chapters.length;
+        const completedChapterCount = chapters.filter((chapter) => (chapter.userProgress?.completionCount || 0) > 0).length;
+        const progressPercent = chapterCount > 0 ? Math.max(0, Math.round((completedChapterCount / chapterCount) * 100)) : 0;
+        const totalPracticeSeconds = chapters.reduce(
+          (sum, chapter) => sum + (chapter.userProgress?.totalPracticeSeconds || 0),
+          0,
+        );
+        const todayPracticeSeconds = chapters.reduce((sum, chapter) => {
+          const lastPracticedAt = chapter.userProgress?.lastPracticedAt;
+          if (!lastPracticedAt) return sum;
+          const practicedAt = new Date(lastPracticedAt);
+          if (practicedAt >= todayStart && practicedAt < tomorrowStart) {
+            return sum + (chapter.userProgress?.totalPracticeSeconds || 0);
+          }
+          return sum;
+        }, 0);
+        const lastPracticedAt =
+          [...chapters]
+            .map((chapter) => chapter.userProgress?.lastPracticedAt)
+            .filter(Boolean)
+            .sort((a, b) => new Date(b || '').getTime() - new Date(a || '').getTime())[0] || null;
+        const continueChapter =
+          chapters.find((chapter) => (chapter.userProgress?.completionCount || 0) === 0) || chapters[0] || null;
+        const continueChapterSummary = continueChapter
+          ? {
+              id: continueChapter.id,
+              title: continueChapter.title,
+              sentenceCount: continueChapter.sentenceCount,
+              practicedSentenceCount: Math.min(
+                continueChapter.sentenceCount,
+                continueChapter.userProgress?.currentSentenceIndex || 0,
+              ),
+            }
+          : null;
+        const normalizedCourse = {
+          id: course.id,
+          title: course.title,
+          description: course.description,
+          categoryId: course.categoryId,
+          chapterCount,
+          completedChapterCount,
+          progressPercent,
+          totalPracticeSeconds,
+          todayPracticeSeconds,
+          practicedToday: todayPracticeSeconds > 0,
+          lastPracticedAt,
+          continueChapter: continueChapterSummary,
+        };
+        if (!course.coverKey) {
+          return {
+            ...normalizedCourse,
+            coverUrl: null,
+          };
+        }
+        return {
+          ...normalizedCourse,
+          coverUrl: this.storageService.getPublicObjectUrl(course.coverKey),
+        };
+      }),
+    );
+  }
+
   async findByUser(userId: number) {
     const courses = await prisma.course.findMany({
       where: {
@@ -27,6 +139,7 @@ export class LearnedCoursesService {
                 chapterId: true,
                 completionCount: true,
                 totalPracticeSeconds: true,
+                currentSentenceIndex: true,
                 lastPracticedAt: true,
               },
             },
@@ -39,8 +152,9 @@ export class LearnedCoursesService {
       courses.map(async (course) => {
         const normalizedCourse = {
           ...course,
-          chapters: course.chapters.map((chapter) => ({
+          chapters: course.chapters.map(({ _count, ...chapter }) => ({
             ...chapter,
+            sentenceCount: _count?.sentences ?? 0,
             userProgress: chapter.userProgresses[0] ?? null,
           })),
         };

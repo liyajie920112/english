@@ -1,4 +1,4 @@
-import type { LearningUnitStage } from '@english/schemas';
+import { GRAMMAR_UNIT_ROLE_NAME_MAP, type GrammarUnitRole, type LearningUnitStage } from '@english/schemas';
 
 export interface SentenceWordMetaItem {
   word: string;
@@ -34,6 +34,7 @@ interface SentenceLike {
   analysis?: string | null;
   wordMeta?: unknown;
   learningUnits?: unknown;
+  grammarUnits?: unknown;
   teachingNotes?: unknown;
   order?: number;
   chapterId?: number;
@@ -49,6 +50,15 @@ interface SentenceLearningUnit {
   order: number;
   source?: string;
   role?: string;
+}
+
+interface SentenceGrammarUnit {
+  id: string;
+  role: GrammarUnitRole;
+  text: string;
+  chineseText?: string;
+  explanation?: string;
+  order: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -111,6 +121,30 @@ function normalizeLearningUnits(value: unknown): SentenceLearningUnit[] {
     .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 }
 
+function normalizeGrammarUnits(value: unknown): SentenceGrammarUnit[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item, index) => {
+      if (!isRecord(item)) return null;
+      const id = normalizeString(item.id) || `g${index + 1}`;
+      const role = normalizeString(item.role) as GrammarUnitRole | undefined;
+      const text = normalizeString(item.text);
+      const order = Number(item.order ?? index + 1);
+      if (!role || !(role in GRAMMAR_UNIT_ROLE_NAME_MAP) || !text || !Number.isInteger(order) || order < 0) return null;
+      return {
+        id,
+        role,
+        text,
+        ...(normalizeString(item.chineseText) ? { chineseText: normalizeString(item.chineseText) } : {}),
+        ...(normalizeString(item.explanation) ? { explanation: normalizeString(item.explanation) } : {}),
+        order,
+      } satisfies SentenceGrammarUnit;
+    })
+    .filter((item): item is SentenceGrammarUnit => !!item)
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+    .map((item, index) => ({ ...item, id: item.id || `g${index + 1}`, order: index + 1 }));
+}
+
 export function toLearningSentence(sentence: SentenceLike) {
   return {
     ...('id' in sentence ? { id: sentence.id } : {}),
@@ -120,6 +154,7 @@ export function toLearningSentence(sentence: SentenceLike) {
     analysis: normalizeString(sentence.analysis) ?? null,
     wordMeta: normalizeWordMeta(sentence.wordMeta),
     learningUnits: normalizeLearningUnits(sentence.learningUnits),
+    grammarUnits: normalizeGrammarUnits(sentence.grammarUnits),
     ...('order' in sentence ? { order: sentence.order ?? 0 } : {}),
     ...('chapterId' in sentence ? { chapterId: sentence.chapterId } : {}),
   };

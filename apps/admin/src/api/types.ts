@@ -96,6 +96,31 @@ export interface SentenceWordMeta {
   meaning?: string | null;
 }
 
+export type GrammarUnitRole =
+  | 'subject'
+  | 'predicate'
+  | 'object'
+  | 'predicative'
+  | 'complement'
+  | 'attributive'
+  | 'adverbial'
+  | 'appositive'
+  | 'conjunction'
+  | 'interjection'
+  | 'omittedSubject'
+  | 'fixedExpression'
+  | 'clause'
+  | 'other';
+
+export interface GrammarUnit {
+  id: string;
+  role: GrammarUnitRole;
+  text: string;
+  chineseText?: string | null;
+  explanation?: string | null;
+  order: number;
+}
+
 export interface Sentence {
   id: number;
   englishText: string;
@@ -103,6 +128,7 @@ export interface Sentence {
   audioUrl?: string | null;
   wordMeta?: SentenceWordMeta[] | null;
   learningUnits?: LearningUnit[] | null;
+  grammarUnits?: GrammarUnit[] | null;
   practiceUnits?: PracticeUnit[] | null;
   order: number;
   chapterId: number;

@@ -2,7 +2,6 @@ import { HttpError } from '../../lib/http';
 import { type CreateCourseInput, type UpdateCourseInput } from '@english/schemas';
 import { prisma } from '../../lib/prisma';
 import { StorageService } from '../storage/storage.service';
-import { toSentenceApiShape } from '../sentences/sentence-structure';
 
 export class CoursesService {
   private readonly storageService = new StorageService();
@@ -36,7 +35,7 @@ export class CoursesService {
         },
       },
     });
-    return Promise.all(courses.map((course) => this.attachCoverUrl(course)));
+    return Promise.all(courses.map((course) => this.attachCoverUrl(this.normalizeCourseChapters(course))));
   }
 
   async findOne(id: number) {
@@ -48,23 +47,15 @@ export class CoursesService {
           where: { deletedAt: null },
           orderBy: [{ order: 'asc' }, { id: 'asc' }],
           include: {
-            sentences: {
-              where: { deletedAt: null },
-              orderBy: [{ order: 'asc' }, { id: 'asc' }],
+            _count: {
+              select: { sentences: true },
             },
           },
         },
       },
     });
     if (!course) return null;
-    const normalized = {
-      ...course,
-      chapters: course.chapters.map((chapter) => ({
-        ...chapter,
-        sentences: chapter.sentences.map((sentence) => toSentenceApiShape(sentence)),
-      })),
-    };
-    return this.attachCoverUrl(normalized);
+    return this.attachCoverUrl(this.normalizeCourseChapters(course));
   }
 
   async update(id: number, dto: UpdateCourseInput) {
@@ -117,6 +108,20 @@ export class CoursesService {
     return {
       ...course,
       coverUrl: this.storageService.getPublicObjectUrl(course.coverKey),
+    };
+  }
+
+  private normalizeCourseChapters<T extends { chapters?: unknown[] }>(course: T) {
+    return {
+      ...course,
+      chapters: (course.chapters || []).map((chapter) => {
+        const chapterWithCount = chapter as Record<string, unknown> & { _count?: { sentences?: number } };
+        const { _count, ...rest } = chapterWithCount;
+        return {
+          ...rest,
+          sentenceCount: _count?.sentences ?? 0,
+        };
+      }),
     };
   }
 }

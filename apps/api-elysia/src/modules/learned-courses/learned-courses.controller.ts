@@ -32,6 +32,10 @@ export function learnedCoursesController(service: LearnedCoursesService) {
       const user = await authService.requireUser(headers.authorization);
       return service.findByUser(user.id);
     })
+    .get('/me/learned-courses/overview', async ({ headers }) => {
+      const user = await authService.requireUser(headers.authorization);
+      return service.findOverviewByUser(user.id);
+    })
     .post('/me/learned-courses', async ({ headers, body }) => {
       const user = await authService.requireUser(headers.authorization);
       const { courseId } = parseOrThrow<CreateLearnedCourseInput>(createLearnedCourseSchema, body);

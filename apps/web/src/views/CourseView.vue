@@ -35,11 +35,11 @@ const orderedChapters = computed(() =>
     })),
 );
 const totalSentenceCount = computed(() =>
-  orderedChapters.value.reduce((sum, chapter) => sum + (chapter.sentences?.length || 0), 0),
+  orderedChapters.value.reduce((sum, chapter) => sum + (chapter.sentenceCount ?? chapter.sentences?.length ?? 0), 0),
 );
 const completedSentenceCount = computed(() =>
   orderedChapters.value.reduce((sum, chapter) => {
-    const total = chapter.sentences?.length || 0;
+    const total = chapter.sentenceCount ?? chapter.sentences?.length ?? 0;
     return sum + Math.min(total, chapter.userProgress?.currentSentenceIndex || 0);
   }, 0),
 );

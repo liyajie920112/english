@@ -34,6 +34,9 @@ const FIELD_LABELS: Record<string, string> = {
   meaning: '词义',
   analysis: '学习解析',
   learningUnits: '学习单元',
+  grammarUnits: '语法结构单元',
+  role: '语法角色',
+  explanation: '说明',
   teachingNotes: '教研备注',
   ignoreCase: '忽略大小写',
   ignorePersonNames: '忽略人名',
@@ -262,6 +265,31 @@ export const learningUnitStageSchema = z.enum(['word', 'phrase', 'sentence'], {
   error: '学习单元阶段取值不合法',
 });
 
+export const GRAMMAR_UNIT_ROLE_NAME_MAP = {
+  subject: '主语',
+  predicate: '谓语',
+  object: '宾语',
+  predicative: '表语',
+  complement: '补语',
+  attributive: '定语',
+  adverbial: '状语',
+  appositive: '同位语',
+  conjunction: '连接成分',
+  interjection: '感叹/呼语',
+  omittedSubject: '省略主语',
+  fixedExpression: '固定表达',
+  clause: '从句',
+  other: '其他结构',
+} as const;
+
+export const grammarUnitRoleSchema = z.enum(
+  Object.keys(GRAMMAR_UNIT_ROLE_NAME_MAP) as [
+    keyof typeof GRAMMAR_UNIT_ROLE_NAME_MAP,
+    ...(keyof typeof GRAMMAR_UNIT_ROLE_NAME_MAP)[],
+  ],
+  { error: '语法角色取值不合法' },
+);
+
 export const SPACY_POS_NAME_MAP = {
   ADJ: '形容词',
   ADP: '介词',
@@ -367,6 +395,17 @@ export const learningUnitSchema = z
     order: nonNegativeInt('排序'),
     source: optionalTrimmedString('来源', 80),
     role: optionalTrimmedString('角色', 120),
+  })
+  .strict();
+
+export const grammarUnitSchema = z
+  .object({
+    id: requiredString('ID', 120),
+    role: grammarUnitRoleSchema,
+    text: requiredString('文本', 500),
+    chineseText: optionalTrimmedString('中文释义', 500),
+    explanation: optionalTrimmedString('说明', 1000),
+    order: nonNegativeInt('排序'),
   })
   .strict();
 
@@ -584,6 +623,7 @@ export const createSentenceSchema = z.object({
     )
     .optional(),
   learningUnits: z.array(learningUnitSchema).optional(),
+  grammarUnits: z.array(grammarUnitSchema).optional(),
   teachingNotes: z.record(z.string(), z.unknown()).optional(),
   order: nonNegativeInt('排序').optional(),
   chapterId: positiveInt('所属章节'),
@@ -657,6 +697,8 @@ export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type PracticeMode = z.infer<typeof practiceModeSchema>;
 export type LearningUnitStage = z.infer<typeof learningUnitStageSchema>;
 export type LearningUnit = z.infer<typeof learningUnitSchema>;
+export type GrammarUnitRole = z.infer<typeof grammarUnitRoleSchema>;
+export type GrammarUnit = z.infer<typeof grammarUnitSchema>;
 export type CreateCourseInput = z.infer<typeof createCourseSchema>;
 export type UpdateCourseInput = z.infer<typeof updateCourseSchema>;
 export type CreateCourseCategoryInput = z.infer<typeof createCourseCategorySchema>;

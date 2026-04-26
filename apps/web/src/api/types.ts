@@ -40,6 +40,31 @@ export interface LearningUnit {
   role?: string | null;
 }
 
+export type GrammarUnitRole =
+  | 'subject'
+  | 'predicate'
+  | 'object'
+  | 'predicative'
+  | 'complement'
+  | 'attributive'
+  | 'adverbial'
+  | 'appositive'
+  | 'conjunction'
+  | 'interjection'
+  | 'omittedSubject'
+  | 'fixedExpression'
+  | 'clause'
+  | 'other';
+
+export interface GrammarUnit {
+  id: string;
+  role: GrammarUnitRole;
+  text: string;
+  chineseText?: string | null;
+  explanation?: string | null;
+  order: number;
+}
+
 export interface Sentence {
   id: number;
   englishText: string;
@@ -48,6 +73,7 @@ export interface Sentence {
   analysis?: string | null;
   wordMeta?: SentenceWordMeta[] | null;
   learningUnits?: LearningUnit[] | null;
+  grammarUnits?: GrammarUnit[] | null;
   order: number;
   chapterId: number;
 }
@@ -58,6 +84,7 @@ export interface Chapter {
   description?: string | null;
   order: number;
   courseId: number;
+  sentenceCount?: number;
   sentences?: Sentence[];
   userProgress?: ChapterProgress | null;
 }
@@ -70,6 +97,29 @@ export interface Course {
   coverUrl?: string | null;
   categoryId?: number | null;
   chapters?: Chapter[];
+}
+
+export interface LearnedCourseOverviewContinueChapter {
+  id: number;
+  title: string;
+  sentenceCount: number;
+  practicedSentenceCount: number;
+}
+
+export interface LearnedCourseOverview {
+  id: number;
+  title: string;
+  description?: string | null;
+  coverUrl?: string | null;
+  categoryId?: number | null;
+  chapterCount: number;
+  completedChapterCount: number;
+  progressPercent: number;
+  totalPracticeSeconds: number;
+  todayPracticeSeconds: number;
+  practicedToday: boolean;
+  lastPracticedAt?: string | null;
+  continueChapter?: LearnedCourseOverviewContinueChapter | null;
 }
 
 export interface ChapterProgress {

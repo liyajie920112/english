@@ -1,5 +1,13 @@
 import { http } from './http';
-import type { Chapter, ChapterProgress, Course, CourseCategoryTreeNode, ReviewBookItem, Sentence } from './types';
+import type {
+  Chapter,
+  ChapterProgress,
+  Course,
+  CourseCategoryTreeNode,
+  LearnedCourseOverview,
+  ReviewBookItem,
+  Sentence,
+} from './types';
 
 export async function getCourses() {
   const { data } = await http.get<Course[]>('/courses');
@@ -28,6 +36,11 @@ export async function getCourseCategoryTree() {
 
 export async function getLearnedCourses() {
   const { data } = await http.get<Course[]>('/me/learned-courses');
+  return data;
+}
+
+export async function getLearnedCoursesOverview() {
+  const { data } = await http.get<LearnedCourseOverview[]>('/me/learned-courses/overview');
   return data;
 }
 

@@ -2,14 +2,14 @@
 import { Icon } from '@iconify/vue';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { getCourseCategoryTree, getLearnedCourses, removeLearnedCourse } from '../api/content';
-import type { Chapter, Course, CourseCategoryTreeNode } from '../api/types';
+import { getCourseCategoryTree, getLearnedCoursesOverview, removeLearnedCourse } from '../api/content';
+import type { CourseCategoryTreeNode, LearnedCourseOverview } from '../api/types';
 import WebShell from '../components/WebShell.vue';
 
 defineOptions({ name: 'MineView' });
 
 const router = useRouter();
-const courses = ref<Course[]>([]);
+const courses = ref<LearnedCourseOverview[]>([]);
 const categoryTree = ref<CourseCategoryTreeNode[]>([]);
 const loading = ref(true);
 const keyword = ref('');
@@ -17,7 +17,7 @@ const activeCategoryId = ref<number | null>(null);
 const activeLevel = ref('all');
 const activeSort = ref<'joined' | 'recent' | 'progress'>('joined');
 const removeConfirmVisible = ref(false);
-const removeTargetCourse = ref<Course | null>(null);
+const removeTargetCourse = ref<LearnedCourseOverview | null>(null);
 const removing = ref(false);
 
 const levelOptions = [
@@ -45,7 +45,10 @@ onMounted(loadLearnedCourses);
 async function loadLearnedCourses() {
   loading.value = true;
   try {
-    const [courseData, categoryData] = await Promise.all([getLearnedCourses(), getCourseCategoryTree().catch(() => [])]);
+    const [courseData, categoryData] = await Promise.all([
+      getLearnedCoursesOverview(),
+      getCourseCategoryTree().catch(() => []),
+    ]);
     courses.value = courseData;
     categoryTree.value = categoryData;
   } finally {
@@ -53,7 +56,7 @@ async function loadLearnedCourses() {
   }
 }
 
-function openRemoveConfirm(course: Course) {
+function openRemoveConfirm(course: LearnedCourseOverview) {
   removeTargetCourse.value = course;
   removeConfirmVisible.value = true;
 }
@@ -88,28 +91,11 @@ function getTheme(index: number) {
   return coverThemes[index % coverThemes.length];
 }
 
-function getChapters(course: Course) {
-  return course.chapters || [];
+function getLastPracticedAt(course: LearnedCourseOverview) {
+  return course.lastPracticedAt || null;
 }
 
-function getCompletedChapterCount(course: Course) {
-  return getChapters(course).filter((chapter) => (chapter.userProgress?.completionCount || 0) > 0).length;
-}
-
-function getCourseProgressPercent(course: Course) {
-  const total = getChapters(course).length;
-  if (!total) return 0;
-  return Math.max(0, Math.round((getCompletedChapterCount(course) / total) * 100));
-}
-
-function getLastPracticedAt(course: Course) {
-  return getChapters(course)
-    .map((chapter) => chapter.userProgress?.lastPracticedAt)
-    .filter(Boolean)
-    .sort((a, b) => new Date(b || '').getTime() - new Date(a || '').getTime())[0];
-}
-
-function formatRelativeTime(value?: string | null) {
+function formatRelativeTime(value?: string | Date | null) {
   if (!value) return '还未开始';
   const diff = Date.now() - new Date(value).getTime();
   const minutes = Math.max(0, Math.floor(diff / 60000));
@@ -135,36 +121,17 @@ function formatDuration(seconds: number) {
 function collectCategoryIds(node: CourseCategoryTreeNode): number[] {
   return [node.id, ...node.children.flatMap((child) => collectCategoryIds(child))];
 }
-
-function getContinueChapter(course: Course): Chapter | undefined {
-  const chapters = getChapters(course);
-  return chapters.find((chapter) => (chapter.userProgress?.completionCount || 0) === 0) || chapters[0];
-}
-
-function getChapterSentenceProgress(chapter?: Chapter) {
-  if (!chapter) return { practiced: 0, total: 0 };
-  const total = chapter.sentences?.length || 0;
-  const practiced = Math.min(total, chapter.userProgress?.currentSentenceIndex || 0);
-  return { practiced, total };
-}
-
-const totalChapterCount = computed(() => courses.value.reduce((sum, course) => sum + getChapters(course).length, 0));
-const completedChapterTotal = computed(() => courses.value.reduce((sum, course) => sum + getCompletedChapterCount(course), 0));
-const learningCourseCount = computed(() => courses.value.filter((course) => getCourseProgressPercent(course) > 0 && getCourseProgressPercent(course) < 100).length);
-const todayPracticeCourseCount = computed(() => {
-  const today = new Date().toDateString();
-  return courses.value.filter((course) => getChapters(course).some((chapter) => chapter.userProgress?.lastPracticedAt && new Date(chapter.userProgress.lastPracticedAt).toDateString() === today)).length;
-});
-const todayPracticeSeconds = computed(() => {
-  const today = new Date().toDateString();
-  return courses.value.reduce((sum, course) => {
-    return sum + getChapters(course).reduce((chapterSum, chapter) => {
-      const progress = chapter.userProgress;
-      if (!progress?.lastPracticedAt || new Date(progress.lastPracticedAt).toDateString() !== today) return chapterSum;
-      return chapterSum + (progress.totalPracticeSeconds || 0);
-    }, 0);
-  }, 0);
-});
+const totalChapterCount = computed(() => courses.value.reduce((sum, course) => sum + (course.chapterCount || 0), 0));
+const completedChapterTotal = computed(() =>
+  courses.value.reduce((sum, course) => sum + (course.completedChapterCount || 0), 0),
+);
+const learningCourseCount = computed(() =>
+  courses.value.filter((course) => (course.progressPercent || 0) > 0 && (course.progressPercent || 0) < 100).length,
+);
+const todayPracticeCourseCount = computed(() => courses.value.filter((course) => course.practicedToday).length);
+const todayPracticeSeconds = computed(() =>
+  courses.value.reduce((sum, course) => sum + (course.todayPracticeSeconds || 0), 0),
+);
 
 const stats = computed(() => [
   { label: '加入课程', value: courses.value.length, tone: 'ink' },
@@ -195,7 +162,7 @@ const filteredCourses = computed(() => {
   });
 
   return [...list].sort((a, b) => {
-    if (activeSort.value === 'progress') return getCourseProgressPercent(b) - getCourseProgressPercent(a);
+    if (activeSort.value === 'progress') return (b.progressPercent || 0) - (a.progressPercent || 0);
     if (activeSort.value === 'recent') {
       return new Date(getLastPracticedAt(b) || 0).getTime() - new Date(getLastPracticedAt(a) || 0).getTime();
     }
@@ -208,8 +175,7 @@ const continueCourse = computed(() => {
     .sort((a, b) => new Date(getLastPracticedAt(b) || 0).getTime() - new Date(getLastPracticedAt(a) || 0).getTime())[0];
 });
 
-const continueChapter = computed(() => (continueCourse.value ? getContinueChapter(continueCourse.value) : undefined));
-const continueProgress = computed(() => getChapterSentenceProgress(continueChapter.value));
+const continueChapter = computed(() => continueCourse.value?.continueChapter || null);
 </script>
 
 <template>
@@ -323,17 +289,17 @@ const continueProgress = computed(() => getChapterSentenceProgress(continueChapt
                 <h3>{{ continueCourse.title }}</h3>
                 <div class="continue-meta">
                   <span class="lesson-pill">{{ continueChapter?.title || '暂无章节' }}</span>
-                  <span v-if="continueProgress.total" class="practice-pill">
+                  <span v-if="(continueChapter?.sentenceCount || 0) > 0" class="practice-pill">
                     <Icon icon="solar:check-circle-linear" />
-                    本节已练 {{ continueProgress.practiced }}/{{ continueProgress.total }} 句
+                    本节已练 {{ continueChapter?.practicedSentenceCount || 0 }}/{{ continueChapter?.sentenceCount || 0 }} 句
                   </span>
                 </div>
                 <div class="continue-progress-line">
                   <span>课程总进度</span>
-                  <strong>{{ getCourseProgressPercent(continueCourse) }}%</strong>
+                  <strong>{{ continueCourse.progressPercent }}%</strong>
                 </div>
                 <div class="progress-track">
-                  <div :style="{ width: `${getCourseProgressPercent(continueCourse)}%` }"></div>
+                  <div :style="{ width: `${continueCourse.progressPercent}%` }"></div>
                 </div>
               </div>
               <button type="button" class="continue-btn" @click.stop="openCourse(continueCourse.id)">
@@ -368,9 +334,9 @@ const continueProgress = computed(() => getChapterSentenceProgress(continueChapt
               <div class="course-body">
                 <div class="course-card-meta">
                   <div class="course-study-line">
-                    <span>已学 {{ getCourseProgressPercent(course) }}%</span>
+                    <span>已学 {{ course.progressPercent }}%</span>
                     <i></i>
-                    <span>{{ getCompletedChapterCount(course) }}/{{ course.chapters?.length || 0 }} 课节</span>
+                    <span>{{ course.completedChapterCount }}/{{ course.chapterCount }} 课节</span>
                   </div>
                   <span>{{ formatRelativeTime(getLastPracticedAt(course)) }}</span>
                 </div>
@@ -594,20 +560,19 @@ const continueProgress = computed(() => getChapterSentenceProgress(continueChapt
 }
 
 .segmented-control button {
-  min-width: 70px;
   height: 30px;
+  min-width: 0;
+  width: fit-content;
   border: 0;
   border-radius: 7px;
   background: transparent;
+  padding: 0 14px;
+  white-space: nowrap;
   color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
   transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
-}
-
-.segmented-control.compact button {
-  min-width: 58px;
 }
 
 .segmented-control button:hover {

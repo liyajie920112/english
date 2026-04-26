@@ -1,0 +1,471 @@
+<script setup lang="ts">
+import { Icon } from '@iconify/vue';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { computed, reactive, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import { useMessage } from 'naive-ui';
+import { aiApi, chapterApi, courseApi, sentenceApi } from '@/api/content';
+import { resolveApiError } from '@/api/http';
+import type { GrammarUnit, LearningUnit, Sentence, SentenceWordMeta } from '@/api/types';
+import GrammarUnitsVisualEditor from '@/components/studio/GrammarUnitsVisualEditor.vue';
+import LearningUnitsVisualEditor from '@/components/studio/LearningUnitsVisualEditor.vue';
+import WordMetaVisualEditor from '@/components/studio/WordMetaVisualEditor.vue';
+
+interface EditorState {
+  id?: number;
+  englishText: string;
+  chineseText: string;
+  analysis: string;
+  audioUrl: string;
+  order: number;
+  wordMeta: SentenceWordMeta[];
+  learningUnits: LearningUnit[];
+  grammarUnits: GrammarUnit[];
+}
+
+const route = useRoute();
+const message = useMessage();
+const queryClient = useQueryClient();
+const courseId = computed(() => Number(route.params.courseId));
+const chapterId = computed(() => Number(route.params.chapterId));
+const activeSentenceId = ref<number | 'new'>('new');
+const batchVisible = ref(false);
+const batchInput = ref('');
+const batchSplitTexts = ref<string[]>([]);
+const batchSplitting = ref(false);
+
+const editor = reactive<EditorState>({
+  englishText: '',
+  chineseText: '',
+  analysis: '',
+  audioUrl: '',
+  order: 1,
+  wordMeta: [],
+  learningUnits: [],
+  grammarUnits: [],
+});
+
+const courses = useQuery({ queryKey: ['courses'], queryFn: () => courseApi.list() });
+const chapters = useQuery({ queryKey: ['chapters', courseId], queryFn: () => chapterApi.list(courseId.value), enabled: computed(() => Boolean(courseId.value)) });
+const sentences = useQuery({ queryKey: ['sentences', chapterId], queryFn: () => sentenceApi.list(chapterId.value), enabled: computed(() => Boolean(chapterId.value)) });
+const course = computed(() => (courses.data.value || []).find((item) => item.id === courseId.value));
+const chapter = computed(() => (chapters.data.value || []).find((item) => item.id === chapterId.value));
+const sortedSentences = computed(() => [...(sentences.data.value || [])].sort((a, b) => a.order - b.order));
+const activeSentence = computed(() => sortedSentences.value.find((item) => item.id === activeSentenceId.value) || null);
+const batchLines = computed(() => batchInput.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
+const batchPreviewRows = computed(() =>
+  batchLines.value.map((line, index) => ({
+    text: line,
+    splitText: batchSplitTexts.value[index] || '',
+    parts: parsePipeSplitText(batchSplitTexts.value[index] || ''),
+  })),
+);
+
+function cloneWordMeta(value?: SentenceWordMeta[] | null) {
+  return (value || []).map((item) => ({ ...item }));
+}
+
+function cloneLearningUnits(value?: LearningUnit[] | null) {
+  return (value || []).map((item) => ({ ...item }));
+}
+
+function cloneGrammarUnits(value?: GrammarUnit[] | null) {
+  return (value || []).map((item) => ({ ...item }));
+}
+
+function trimOptional(value?: string | null) {
+  const trimmed = String(value || '').trim();
+  return trimmed || undefined;
+}
+
+function cleanWordMeta(value: SentenceWordMeta[]) {
+  return value
+    .map((item) => ({
+      word: item.word.trim(),
+      meaning: trimOptional(item.meaning),
+      usPhonetic: trimOptional(item.usPhonetic),
+      ukPhonetic: trimOptional(item.ukPhonetic),
+      pos: trimOptional(item.pos),
+      tag: trimOptional(item.tag),
+      entType: trimOptional(item.entType),
+    }))
+    .filter((item) => item.word);
+}
+
+function cleanLearningUnits(value: LearningUnit[]) {
+  return value
+    .map((item, index) => ({
+      id: item.id || `u${index + 1}`,
+      stage: item.stage,
+      text: item.text.trim(),
+      chineseText: trimOptional(item.chineseText),
+      usPhonetic: trimOptional(item.usPhonetic),
+      ukPhonetic: trimOptional(item.ukPhonetic),
+      order: index + 1,
+      source: trimOptional(item.source),
+      role: trimOptional(item.role),
+    }))
+    .filter((item) => item.text);
+}
+
+function cleanGrammarUnits(value: GrammarUnit[]) {
+  return value
+    .map((item, index) => ({
+      id: item.id || `g${index + 1}`,
+      role: item.role,
+      text: item.text.trim(),
+      chineseText: trimOptional(item.chineseText),
+      explanation: trimOptional(item.explanation),
+      order: index + 1,
+    }))
+    .filter((item) => item.text);
+}
+
+function resetEditor(nextOrder = sortedSentences.value.length + 1) {
+  Object.assign(editor, {
+    id: undefined,
+    englishText: '',
+    chineseText: '',
+    analysis: '',
+    audioUrl: '',
+    order: nextOrder,
+    wordMeta: [],
+    learningUnits: [],
+    grammarUnits: [],
+  });
+}
+
+function loadSentence(sentence: Sentence | null) {
+  if (!sentence) {
+    resetEditor();
+    return;
+  }
+  Object.assign(editor, {
+    id: sentence.id,
+    englishText: sentence.englishText,
+    chineseText: sentence.chineseText || '',
+    analysis: sentence.analysis || '',
+    audioUrl: sentence.audioUrl || '',
+    order: sentence.order,
+    wordMeta: cloneWordMeta(sentence.wordMeta),
+    learningUnits: cloneLearningUnits(sentence.learningUnits),
+    grammarUnits: cloneGrammarUnits(sentence.grammarUnits),
+  });
+}
+
+function normalizeText(value: string) {
+  return value.trim().replace(/[’‘]/g, "'").replace(/[.,!?]/g, '').replace(/\s+/g, ' ').toLowerCase();
+}
+
+function parsePipeSplitText(value: string) {
+  return value.split('|').map((part) => part.trim()).filter(Boolean);
+}
+
+function isWordUnit(value: string) {
+  return /^[A-Za-z]+(?:['’][A-Za-z]+)?$/.test(value.trim());
+}
+
+function pipeTextToLearningUnits(englishText: string, splitText: string): LearningUnit[] {
+  const sentenceKey = normalizeText(englishText);
+  const seen = new Set<string>();
+  const rows: LearningUnit[] = [];
+
+  for (const text of parsePipeSplitText(splitText)) {
+    const key = normalizeText(text);
+    if (!text || !key || seen.has(key) || key === sentenceKey) continue;
+    seen.add(key);
+    const isWord = isWordUnit(text);
+    rows.push({
+      id: `u${rows.length + 1}`,
+      stage: isWord ? 'word' : 'phrase',
+      text,
+      chineseText: '',
+      order: rows.length + 1,
+      source: '手动拆分',
+      role: isWord ? 'WORD' : 'PHRASE',
+    });
+  }
+
+  rows.push({
+    id: `u${rows.length + 1}`,
+    stage: 'sentence',
+    text: englishText,
+    chineseText: '',
+    order: rows.length + 1,
+    source: '完整句',
+    role: 'SENTENCE',
+  });
+
+  return rows;
+}
+
+const saveMutation = useMutation({
+  mutationFn: () => {
+    const payload: Partial<Sentence> = {
+      englishText: editor.englishText.trim(),
+      chineseText: editor.chineseText.trim(),
+      analysis: editor.analysis.trim(),
+      audioUrl: editor.audioUrl.trim(),
+      order: Number(editor.order || 1),
+      chapterId: chapterId.value,
+      wordMeta: cleanWordMeta(editor.wordMeta),
+      learningUnits: cleanLearningUnits(editor.learningUnits),
+      grammarUnits: cleanGrammarUnits(editor.grammarUnits),
+    };
+    return editor.id ? sentenceApi.update(editor.id, payload) : sentenceApi.create(payload);
+  },
+  onSuccess: async (saved) => {
+    message.success('句子已保存');
+    activeSentenceId.value = saved.id;
+    await queryClient.invalidateQueries({ queryKey: ['sentences', chapterId] });
+  },
+  onError: (error) => message.error(resolveApiError(error)),
+});
+
+const aiCurrentMutation = useMutation({
+  mutationFn: async () => {
+    const result = await aiApi.generateWordMetaBatch([
+      {
+        key: 'current',
+        englishText: editor.englishText.trim(),
+        chineseText: editor.chineseText.trim(),
+        analysis: editor.analysis.trim(),
+        wordMeta: cleanWordMeta(editor.wordMeta),
+        learningUnits: cleanLearningUnits(editor.learningUnits),
+        grammarUnits: cleanGrammarUnits(editor.grammarUnits),
+      },
+    ]);
+    const item = result.items[0];
+    if (!item?.success || !item.data) {
+      throw new Error(item?.error || 'AI补全当前句子失败');
+    }
+    return item.data;
+  },
+  onSuccess: (result) => {
+    editor.chineseText = result.chineseText || editor.chineseText;
+    editor.analysis = result.analysis || editor.analysis;
+    editor.wordMeta = cloneWordMeta(result.wordMeta);
+    editor.learningUnits = cloneLearningUnits(result.learningUnits);
+    editor.grammarUnits = cloneGrammarUnits(result.grammarUnits);
+    message.success(result.notice || 'AI已补全当前句子');
+  },
+  onError: (error) => message.error(resolveApiError(error)),
+});
+
+const aiBatchMutation = useMutation({
+  mutationFn: async () => {
+    const items = sortedSentences.value.map((item) => ({
+      key: String(item.id),
+      englishText: item.englishText,
+      chineseText: item.chineseText || '',
+      analysis: item.analysis || '',
+      wordMeta: item.wordMeta || [],
+      learningUnits: item.learningUnits || [],
+      grammarUnits: item.grammarUnits || [],
+    }));
+    const result = await aiApi.generateWordMetaBatch(items);
+    const successItems = result.items.filter((item) => item.success && item.data);
+    await Promise.all(
+      successItems.map((item) =>
+        sentenceApi.update(Number(item.key), {
+          chineseText: item.data?.chineseText,
+          analysis: item.data?.analysis,
+          wordMeta: item.data?.wordMeta,
+          learningUnits: item.data?.learningUnits,
+          grammarUnits: item.data?.grammarUnits,
+        }),
+      ),
+    );
+    return result.summary;
+  },
+  onSuccess: async (summary) => {
+    message.success(`批量补全完成：成功 ${summary.success} 条，失败 ${summary.failed} 条`);
+    await queryClient.invalidateQueries({ queryKey: ['sentences', chapterId] });
+  },
+  onError: (error) => message.error(resolveApiError(error)),
+});
+
+async function runBatchSplit() {
+  if (!batchLines.value.length) {
+    message.warning('请先输入英文句子');
+    return;
+  }
+  batchSplitting.value = true;
+  try {
+    const result = await aiApi.batchSplitLearningUnits(batchLines.value);
+    batchSplitTexts.value = batchLines.value.map((line, index) => {
+      const item = result.items[index];
+      const parts = item?.splitUnits?.map((unit) => unit.en.trim()).filter(Boolean);
+      const fallback = item?.learningUnits?.map((unit) => unit.text.trim()).filter(Boolean);
+      return parts?.length ? parts.join(' | ') : fallback?.length ? fallback.join(' | ') : line;
+    });
+    message.success(result.notice || 'AI拆分完成');
+  } catch (error) {
+    message.error(resolveApiError(error));
+  } finally {
+    batchSplitting.value = false;
+  }
+}
+
+async function saveBatch() {
+  const startOrder = sortedSentences.value.length + 1;
+  await Promise.all(
+    batchLines.value.map((line, index) =>
+      sentenceApi.create({
+        englishText: line,
+        chineseText: '',
+        order: startOrder + index,
+        chapterId: chapterId.value,
+        learningUnits: pipeTextToLearningUnits(line, batchSplitTexts.value[index] || ''),
+      }),
+    ),
+  );
+  message.success(`已录入 ${batchLines.value.length} 条句子`);
+  batchVisible.value = false;
+  batchInput.value = '';
+  batchSplitTexts.value = [];
+  await queryClient.invalidateQueries({ queryKey: ['sentences', chapterId] });
+}
+
+watch(activeSentenceId, () => loadSentence(activeSentence.value));
+watch(sortedSentences, (items) => {
+  if (activeSentenceId.value === 'new' || !items.some((item) => item.id === activeSentenceId.value)) resetEditor(items.length + 1);
+}, { immediate: true });
+watch(batchInput, () => {
+  batchSplitTexts.value = batchLines.value.map((_, index) => batchSplitTexts.value[index] || '');
+});
+</script>
+
+<template>
+  <section class="editor-page">
+    <header class="editor-hero page-card">
+      <NButton text @click="$router.push(`/studio/courses/${courseId}`)"><template #icon><Icon icon="lucide:chevron-left" /></template>返回章节</NButton>
+      <div>
+        <p class="kicker">Sentence Studio</p>
+        <h2>{{ course?.title || '课程' }} / {{ chapter?.title || '章节' }}</h2>
+      </div>
+      <div class="hero-actions">
+        <NButton secondary @click="batchVisible = true"><template #icon><Icon icon="lucide:list-plus" /></template>批量录入</NButton>
+        <NButton type="primary" :loading="aiBatchMutation.isPending.value" @click="aiBatchMutation.mutate()"><template #icon><Icon icon="lucide:sparkles" /></template>批量 AI 补全</NButton>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sentence-list page-card">
+        <button class="sentence-item" :class="{ active: activeSentenceId === 'new' }" type="button" @click="activeSentenceId = 'new'">
+          <Icon icon="lucide:plus" width="16" /> 新增句子
+        </button>
+        <button v-for="item in sortedSentences" :key="item.id" class="sentence-item" :class="{ active: activeSentenceId === item.id }" type="button" @click="activeSentenceId = item.id">
+          <span>{{ item.order }}</span>
+          <b>{{ item.englishText }}</b>
+          <small>{{ item.chineseText || '待补全中文' }}</small>
+        </button>
+      </aside>
+
+      <main class="editor-panel page-card">
+        <NTabs type="segment" animated>
+          <NTabPane name="basic" tab="基本信息">
+            <div class="tab-grid">
+              <NForm label-placement="top">
+                <NFormItem label="英文句子"><NInput v-model:value="editor.englishText" type="textarea" :rows="3" /></NFormItem>
+                <NFormItem label="中文释义"><NInput v-model:value="editor.chineseText" /></NFormItem>
+                <NFormItem label="学习解析"><NInput v-model:value="editor.analysis" type="textarea" :rows="5" /></NFormItem>
+                <div class="two-cols">
+                  <NFormItem label="排序"><NInputNumber v-model:value="editor.order" :min="0" /></NFormItem>
+                  <NFormItem label="音频链接"><NInput v-model:value="editor.audioUrl" /></NFormItem>
+                </div>
+              </NForm>
+              <section class="ai-panel soft-panel">
+                <p class="kicker">AI Assist</p>
+                <h3>当前句子辅助</h3>
+                <p>先写英文，再让 AI 补全中文、逐词信息和练习单元。补全后仍可人工微调。</p>
+                <NButton type="primary" block :disabled="!editor.englishText.trim()" :loading="aiCurrentMutation.isPending.value" @click="aiCurrentMutation.mutate()">
+                  <template #icon><Icon icon="lucide:wand-sparkles" /></template>AI生成当前句子
+                </NButton>
+              </section>
+            </div>
+          </NTabPane>
+          <NTabPane name="wordMeta" tab="逐词信息">
+            <WordMetaVisualEditor v-model="editor.wordMeta" />
+          </NTabPane>
+          <NTabPane name="units" tab="练习单元">
+            <LearningUnitsVisualEditor v-model="editor.learningUnits" />
+          </NTabPane>
+          <NTabPane name="grammar" tab="语法结构">
+            <GrammarUnitsVisualEditor v-model="editor.grammarUnits" />
+          </NTabPane>
+        </NTabs>
+        <footer class="editor-footer">
+          <NButton @click="resetEditor()">清空为新句子</NButton>
+          <NButton type="primary" :disabled="!editor.englishText.trim()" :loading="saveMutation.isPending.value" @click="saveMutation.mutate()">保存当前句子</NButton>
+        </footer>
+      </main>
+    </div>
+
+    <NModal v-model:show="batchVisible" preset="card" title="批量录入句子" class="batch-modal">
+      <div class="batch-layout">
+        <section>
+          <h3>英文句子</h3>
+          <NInput v-model:value="batchInput" type="textarea" :rows="16" placeholder="每行一条英文句子" />
+        </section>
+        <div class="batch-center"><NButton type="primary" :loading="batchSplitting" @click="runBatchSplit">AI拆分</NButton></div>
+        <section>
+          <h3>拆分结果</h3>
+          <div class="split-preview">
+            <article v-for="(row, index) in batchPreviewRows" :key="`${row.text}-${index}`">
+              <strong>第 {{ index + 1 }} 句</strong>
+              <p>{{ row.text }}</p>
+              <NInput
+                v-model:value="batchSplitTexts[index]"
+                type="textarea"
+                :autosize="{ minRows: 2, maxRows: 4 }"
+                placeholder="用 | 分割，例如：Good morning | Come in"
+              />
+              <div v-if="row.parts.length" class="pipe-preview">
+                <span v-for="(part, partIndex) in row.parts" :key="`${part}-${partIndex}`" class="pipe-chip">
+                  {{ part }}
+                </span>
+              </div>
+              <small v-else class="pipe-empty">等待 AI 拆分，或手动输入后用 | 分割</small>
+            </article>
+          </div>
+        </section>
+      </div>
+      <template #footer><div class="modal-actions"><NButton @click="batchVisible = false">取消</NButton><NButton type="primary" :disabled="!batchLines.length" @click="saveBatch">确认录入</NButton></div></template>
+    </NModal>
+  </section>
+</template>
+
+<style scoped>
+.editor-page { display: grid; gap: 14px; }
+.editor-hero { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 18px 20px; }
+.editor-hero h2 { margin: 4px 0 0; font-size: 22px; letter-spacing: -0.25px; }
+.hero-actions { display: flex; gap: 10px; }
+.workspace { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 14px; min-height: calc(100vh - 188px); }
+.sentence-list { display: flex; min-height: 0; flex-direction: column; gap: 6px; overflow: auto; padding: 10px; }
+.sentence-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: start; border: 0; border-radius: 10px; background: transparent; color: var(--admin-text); padding: 11px; text-align: left; }
+.sentence-item:hover, .sentence-item.active { background: #f2f9ff; }
+.sentence-item span { grid-row: span 2; display: grid; width: 26px; height: 26px; place-items: center; border-radius: 7px; background: #fff; color: var(--admin-blue); font-size: 12px; font-weight: 700; }
+.sentence-item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sentence-item small { overflow: hidden; color: var(--admin-muted); text-overflow: ellipsis; white-space: nowrap; }
+.editor-panel { display: flex; min-width: 0; flex-direction: column; padding: 18px; }
+.tab-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 18px; }
+.two-cols { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 12px; }
+.ai-panel { align-self: start; padding: 18px; }
+.ai-panel h3 { margin: 8px 0; font-size: 18px; }
+.ai-panel p:not(.kicker) { color: var(--admin-muted); line-height: 1.7; }
+.editor-footer { display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--admin-border); margin-top: auto; padding-top: 14px; }
+.batch-modal { width: min(1080px, 94vw); }
+.batch-layout { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 14px; }
+.batch-layout h3 { margin: 0 0 10px; font-size: 14px; }
+.batch-center { display: flex; align-items: center; }
+.split-preview { height: 404px; overflow: auto; border-radius: 10px; background: var(--admin-surface-soft); padding: 10px; }
+.split-preview article { border-radius: 10px; background: #fff; padding: 10px; }
+.split-preview article + article { margin-top: 8px; }
+.split-preview p { margin: 4px 0 8px; color: var(--admin-muted); }
+.pipe-preview { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pipe-chip { border-radius: 999px; background: #f2f9ff; color: var(--admin-blue); font-size: 12px; padding: 4px 8px; }
+.pipe-empty { display: block; color: var(--admin-muted); margin-top: 8px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+@media (max-width: 1180px) { .workspace, .tab-grid, .batch-layout { grid-template-columns: 1fr; } .batch-center { justify-content: center; } }
+</style>

@@ -25,6 +25,9 @@ export class SentencesService {
       ...(dto.learningUnits !== undefined
         ? { learningUnits: dto.learningUnits as unknown as Prisma.InputJsonValue }
         : {}),
+      ...(dto.grammarUnits !== undefined
+        ? { grammarUnits: dto.grammarUnits as unknown as Prisma.InputJsonValue }
+        : {}),
       ...(dto.teachingNotes !== undefined
         ? { teachingNotes: dto.teachingNotes as unknown as Prisma.InputJsonValue }
         : {}),
@@ -61,7 +64,7 @@ export class SentencesService {
       if (!chapter) throw new HttpError(404, '所属章节不存在');
     }
 
-    const { wordMeta, learningUnits, teachingNotes, ...rest } = dto;
+    const { wordMeta, learningUnits, grammarUnits, teachingNotes, ...rest } = dto;
     const data: Prisma.SentenceUncheckedUpdateInput = {
       ...rest,
       ...(wordMeta !== undefined
@@ -69,6 +72,9 @@ export class SentencesService {
         : {}),
       ...(learningUnits !== undefined
         ? { learningUnits: learningUnits as unknown as Prisma.InputJsonValue }
+        : {}),
+      ...(grammarUnits !== undefined
+        ? { grammarUnits: grammarUnits as unknown as Prisma.InputJsonValue }
         : {}),
       ...(teachingNotes !== undefined
         ? { teachingNotes: teachingNotes as unknown as Prisma.InputJsonValue }

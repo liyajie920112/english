@@ -20,7 +20,7 @@ const router = createRouter({
         { path: 'dashboard', name: 'dashboard', component: () => import('@/pages/DashboardPage.vue'), meta: { title: '仪表盘' } },
         { path: 'courses', name: 'courses', component: () => import('@/pages/CoursesPage.vue'), meta: { title: '课程管理' } },
         { path: 'categories', name: 'categories', component: () => import('@/pages/CategoriesPage.vue'), meta: { title: '分类管理' } },
-        { path: 'users', name: 'users', component: () => import('@/pages/UsersPage.vue'), meta: { title: '用户管理' } },
+        { path: 'users', name: 'users', component: () => import('@/pages/UsersPage.vue'), meta: { title: '用户管理', wide: true } },
         { path: 'studio', name: 'studio', component: () => import('@/pages/studio/StudioCoursesPage.vue'), meta: { title: '课程一体化', wide: true } },
         {
           path: 'studio/courses/:courseId',

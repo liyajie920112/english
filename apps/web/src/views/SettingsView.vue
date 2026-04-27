@@ -260,7 +260,6 @@ async function submitAnswerSettings() {
                 <div>
                   <p class="text-xs uppercase tracking-[0.28em] text-base-content/40">Appearance</p>
                   <h2 class="mt-2 text-3xl font-black tracking-tight">外观</h2>
-                  <p class="mt-2 text-base-content/65">主题选择只保存在当前浏览器，不写入账号资料。</p>
                 </div>
                 <span class="badge badge-primary rounded-full border-none px-4 py-4 text-sm text-primary-content">
                   {{ themeMode === 'system' ? '跟随系统' : themeMode === 'dark' ? '暗黑' : '明亮' }}
@@ -299,7 +298,7 @@ async function submitAnswerSettings() {
                     <h4 class="text-base font-bold text-base-content">字体</h4>
                     <p class="mt-1 text-sm leading-6 text-base-content/58">默认使用系统字体，你也可以切换到 AnonymousPro。</p>
                   </div>
-                <span class="badge badge-outline rounded-full px-3 py-3 text-sm font-semibold">
+                <span class="badge badge-outline shrink-0 whitespace-nowrap rounded-full px-3 py-3 text-sm font-semibold">
                     {{ fontFamily === 'anonymouspro' ? 'AnonymousPro' : '系统字体' }}
                   </span>
                 </div>

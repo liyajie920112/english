@@ -1,6 +1,24 @@
 import { z } from 'zod';
 export { z } from 'zod';
 
+export type ApiSuccess<T> = {
+  code: 0;
+  message: 'ok';
+  data: T;
+  requestId: string;
+};
+
+export type ApiFailure = {
+  code: number;
+  message: string;
+  data: null;
+  details?: unknown;
+  requestId: string;
+};
+
+export type ApiResponse<T> = ApiSuccess<T> | ApiFailure;
+export type ApiErrorPayload = ApiFailure;
+
 const FIELD_LABELS: Record<string, string> = {
   id: 'ID',
   name: '名称',

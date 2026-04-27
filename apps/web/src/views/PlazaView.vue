@@ -153,7 +153,7 @@ function openCourse(courseId: number) {
     <div class="plaza-page mx-auto flex w-full max-w-[1440px] flex-col gap-5">
       <section class="plaza-header-grid">
         <div class="plaza-title-wrap">
-          <h1 class="plaza-title">课程市场</h1>
+          <h1 class="plaza-title">课程商店</h1>
           <p class="plaza-subtitle">按年级、场景与目标快速选课，今天就开始一段高质量英语练习。</p>
         </div>
         <div class="plaza-search-wrap">

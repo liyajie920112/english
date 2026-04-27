@@ -58,21 +58,32 @@ const userHandle = computed(() => {
 });
 const desktopSidebarWidthClass = computed(() => (sidebarCollapsed.value ? 'w-[76px]' : 'w-[186px]'));
 
+type MenuItem = {
+  key: string;
+  label: string;
+  icon: string;
+  route?: string;
+  badge?: string;
+};
+
+type MenuSection = {
+  title: string;
+  items: MenuItem[];
+};
+
 function onLogoError(event: Event) {
   const img = event.target as HTMLImageElement | null;
   if (!img || img.src.endsWith('/logo/xiaoniao-logo.svg')) return;
   img.src = '/logo/xiaoniao-logo.svg';
 }
 
-const menuSections = computed(() => [
+const menuSections = computed<MenuSection[]>(() => [
   {
     title: '',
     items: [
       { key: 'home', label: '主页', route: '/home', icon: 'solar:home-2-linear' },
       { key: 'mine', label: '我的课程包', route: '/mine', icon: 'solar:folder-with-files-linear' },
-      { key: 'analysis', label: '成长分析', icon: 'solar:chart-square-linear', badge: 'NEW' },
-      { key: 'market', label: '课程广场', route: '/plaza', icon: 'solar:shop-2-linear' },
-      { key: 'ranking', label: '排行榜', icon: 'solar:ranking-linear' },
+      { key: 'market', label: '课程商店', route: '/plaza', icon: 'solar:shop-2-linear' },
     ],
   },
   {
@@ -85,7 +96,7 @@ const menuSections = computed(() => [
   },
 ]);
 
-function onMenuClick(item: { route?: string; key?: string }) {
+function onMenuClick(item: MenuItem) {
   if (item.key === 'settings') {
     profileMenuOpen.value = false;
     settingsModalOpen.value = true;

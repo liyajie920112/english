@@ -1,3 +1,4 @@
+import type { ApiFailure, ApiResponse, ApiSuccess } from '@english/schemas';
 import { z } from '@english/schemas';
 
 export class HttpError extends Error {
@@ -35,4 +36,39 @@ export function mapError(error: unknown) {
 
   const message = error instanceof Error ? error.message : 'Internal Server Error';
   return { status: 500, body: { message } };
+}
+
+export function isApiResponse(value: unknown): value is ApiResponse<unknown> {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.code === 'number' &&
+    typeof record.message === 'string' &&
+    'data' in record &&
+    typeof record.requestId === 'string'
+  );
+}
+
+export function createApiSuccess<T>(data: T, requestId: string): ApiSuccess<T> {
+  return {
+    code: 0,
+    message: 'ok',
+    data,
+    requestId,
+  };
+}
+
+export function createApiFailure(
+  code: number,
+  message: string,
+  requestId: string,
+  details?: unknown,
+): ApiFailure {
+  return {
+    code,
+    message,
+    data: null,
+    ...(details === undefined ? {} : { details }),
+    requestId,
+  };
 }

@@ -1,4 +1,4 @@
-const AUTH_TOKEN_KEY = 'english_auth_token';
+import { http } from '../api/http';
 
 type TtsAudioOptions = {
   accent?: 'us' | 'uk';
@@ -34,16 +34,8 @@ function buildCacheKey(text: string, options?: TtsAudioOptions) {
   return `${normalizedText}|${voice}|${accent}`;
 }
 
-async function requestTtsAudioUrl(apiBase: string, text: string, cache: RequestCache, options?: TtsAudioOptions) {
+async function requestTtsAudioUrl(apiBase: string, text: string, noStore: boolean, options?: TtsAudioOptions) {
   const params = new URLSearchParams({ text });
-  const headers = new Headers();
-
-  if (typeof window !== 'undefined') {
-    const token = window.localStorage.getItem(AUTH_TOKEN_KEY);
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
-    }
-  }
 
   if (options?.voice) {
     params.set('voice', options.voice);
@@ -52,16 +44,11 @@ async function requestTtsAudioUrl(apiBase: string, text: string, cache: RequestC
     params.set('accent', options.accent);
   }
 
-  const response = await fetch(`${apiBase}/tts?${params.toString()}`, {
-    headers,
-    cache,
+  const response = await http.get<TtsAudioResponse>('/tts', {
+    params: Object.fromEntries(params.entries()),
+    headers: noStore ? { 'Cache-Control': 'no-cache' } : undefined,
   });
-
-  if (!response.ok) {
-    throw new Error(`tts request failed: ${response.status}`);
-  }
-
-  const payload = (await response.json()) as TtsAudioResponse;
+  const payload = response.data;
   if (!payload?.url) {
     throw new Error('tts response missing url');
   }
@@ -85,7 +72,7 @@ export async function getTtsAudioUrl(apiBase: string, text: string, options?: Tt
     return await inflight;
   }
 
-  const request = requestTtsAudioUrl(apiBase, text, 'default', options)
+  const request = requestTtsAudioUrl(apiBase, text, false, options)
     .then((url) => {
       resolvedUrlCache.set(key, url);
       return url;
@@ -99,7 +86,7 @@ export async function getTtsAudioUrl(apiBase: string, text: string, options?: Tt
 }
 
 export async function getTtsAudioUrlNoCache(apiBase: string, text: string, options?: TtsAudioOptions) {
-  return await requestTtsAudioUrl(apiBase, text, 'no-store', options);
+  return await requestTtsAudioUrl(apiBase, text, true, options);
 }
 
 export function disposeTtsAudioUrls() {

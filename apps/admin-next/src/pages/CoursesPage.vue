@@ -3,7 +3,7 @@ import { Icon } from '@iconify/vue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, reactive, ref } from 'vue';
 import { useMessage } from 'naive-ui';
-import { courseApi, courseCategoryApi } from '@/api/content';
+import { courseApi, courseCategoryApi, storageApi } from '@/api/content';
 import { resolveApiError } from '@/api/http';
 import type { Course } from '@/api/types';
 
@@ -11,16 +11,30 @@ const message = useMessage();
 const queryClient = useQueryClient();
 const editing = ref<Course | null>(null);
 const showForm = ref(false);
-const form = reactive({ title: '', description: '', coverUrl: '', categoryId: null as number | null });
+const coverInputRef = ref<HTMLInputElement | null>(null);
+const uploadingCover = ref(false);
+const form = reactive({
+  title: '',
+  description: '',
+  coverKey: '',
+  coverUrl: '',
+  categoryId: null as number | null,
+});
 
 const courses = useQuery({ queryKey: ['courses'], queryFn: () => courseApi.list() });
 const categories = useQuery({ queryKey: ['categories'], queryFn: () => courseCategoryApi.list() });
 const courseRows = computed(() => courses.data.value || []);
 const categoryOptions = computed(() => (categories.data.value || []).map((item) => ({ label: item.name, value: item.id })));
+const canUploadCover = computed(() => Boolean(editing.value?.publicId));
 
 const saveMutation = useMutation({
   mutationFn: () => {
-    const payload = { ...form, categoryId: form.categoryId || null };
+    const payload = {
+      title: form.title,
+      description: form.description,
+      categoryId: form.categoryId || null,
+      coverKey: form.coverKey || undefined,
+    };
     return editing.value ? courseApi.update(editing.value.id, payload) : courseApi.create(payload);
   },
   onSuccess: async () => {
@@ -33,7 +47,7 @@ const saveMutation = useMutation({
 
 function openCreate() {
   editing.value = null;
-  Object.assign(form, { title: '', description: '', coverUrl: '', categoryId: null });
+  Object.assign(form, { title: '', description: '', coverKey: '', coverUrl: '', categoryId: null });
   showForm.value = true;
 }
 
@@ -42,10 +56,52 @@ function openEdit(course: Course) {
   Object.assign(form, {
     title: course.title,
     description: course.description || '',
+    coverKey: course.coverKey || '',
     coverUrl: course.coverUrl || '',
     categoryId: course.categoryId || null,
   });
   showForm.value = true;
+}
+
+function openCoverPicker() {
+  coverInputRef.value?.click();
+}
+
+async function handleCoverChange(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+
+  const coursePublicId = editing.value?.publicId;
+  if (!coursePublicId) {
+    message.warning('请先保存课程，再上传课程封面');
+    input.value = '';
+    return;
+  }
+
+  if (!file.type.startsWith('image/')) {
+    message.error('请选择图片文件');
+    input.value = '';
+    return;
+  }
+
+  uploadingCover.value = true;
+  try {
+    const uploaded = await storageApi.upload(file, 'course-covers', { coursePublicId });
+    form.coverKey = uploaded.key;
+    form.coverUrl = uploaded.url;
+    message.success('封面上传成功');
+  } catch (error) {
+    message.error(resolveApiError(error));
+  } finally {
+    uploadingCover.value = false;
+    input.value = '';
+  }
+}
+
+function clearCover() {
+  form.coverKey = '';
+  form.coverUrl = '';
 }
 </script>
 
@@ -72,7 +128,7 @@ function openEdit(course: Course) {
             <p>{{ course.description || '暂无课程描述' }}</p>
             <div class="card-actions">
               <NButton size="small" secondary @click="openEdit(course)">编辑</NButton>
-              <NButton size="small" text type="primary" @click="$router.push(`/studio/courses/${course.id}`)">进入工作台</NButton>
+              <NButton size="small" text type="primary" :disabled="!course.publicId" @click="$router.push(`/studio/courses/${course.publicId}`)">进入工作台</NButton>
             </div>
           </div>
         </article>
@@ -83,7 +139,28 @@ function openEdit(course: Course) {
       <NForm label-placement="top">
         <NFormItem label="课程标题"><NInput v-model:value="form.title" placeholder="请输入课程标题" /></NFormItem>
         <NFormItem label="课程分类"><NSelect v-model:value="form.categoryId" clearable :options="categoryOptions" /></NFormItem>
-        <NFormItem label="封面 URL"><NInput v-model:value="form.coverUrl" placeholder="https://..." /></NFormItem>
+        <NFormItem label="课程封面">
+          <div class="cover-upload">
+            <div class="cover-upload__preview">
+              <img v-if="form.coverUrl" :src="form.coverUrl" alt="课程封面预览" />
+              <div v-else class="cover-upload__placeholder">
+                <Icon icon="lucide:image-plus" />
+                <span>16:9 课程封面</span>
+              </div>
+            </div>
+            <div class="cover-upload__actions">
+              <input ref="coverInputRef" type="file" accept="image/*" class="hidden" @change="handleCoverChange" />
+              <NButton secondary :disabled="!canUploadCover" :loading="uploadingCover" @click="openCoverPicker">
+                <template #icon><Icon icon="lucide:upload" /></template>
+                {{ form.coverUrl ? '更换封面' : '上传封面' }}
+              </NButton>
+              <NButton v-if="form.coverUrl" quaternary type="error" @click="clearCover">移除</NButton>
+              <span class="cover-upload__hint">
+                {{ canUploadCover ? '建议上传 16:9 图片，系统会按 16:9 预览。' : '新增课程保存后即可上传封面。' }}
+              </span>
+            </div>
+          </div>
+        </NFormItem>
         <NFormItem label="课程描述"><NInput v-model:value="form.description" type="textarea" :rows="4" /></NFormItem>
       </NForm>
       <template #footer>
@@ -166,5 +243,55 @@ function openEdit(course: Course) {
 
 .form-modal {
   max-width: 560px;
+}
+
+.cover-upload {
+  display: grid;
+  width: 100%;
+  gap: 12px;
+}
+
+.cover-upload__preview {
+  display: grid;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  overflow: hidden;
+  place-items: center;
+  border: 1px dashed rgba(0, 0, 0, 0.14);
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f2f9ff, #f6f5f4);
+}
+
+.cover-upload__preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cover-upload__placeholder {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--admin-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cover-upload__placeholder svg {
+  width: 20px;
+  height: 20px;
+  color: var(--admin-blue);
+}
+
+.cover-upload__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.cover-upload__hint {
+  color: var(--admin-muted);
+  font-size: 12px;
 }
 </style>

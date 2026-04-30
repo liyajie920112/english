@@ -1,6 +1,7 @@
 import { HttpError } from '../../lib/http';
 import { type CreateCourseInput, type UpdateCourseInput } from '@english/schemas';
 import { prisma } from '../../lib/prisma';
+import { createUniqueCoursePublicId } from '../../lib/public-id';
 import { StorageService } from '../storage/storage.service';
 
 export class CoursesService {
@@ -14,11 +15,11 @@ export class CoursesService {
       });
       if (!category) throw new HttpError(404, '课程分类不存在');
     }
-    const course = await prisma.course.create({ data: dto });
+    const course = await prisma.course.create({ data: { ...dto, publicId: await createUniqueCoursePublicId() } });
     return this.attachCoverUrl(course);
   }
 
-  async findAll() {
+  async findAllAdmin() {
     const courses = await prisma.course.findMany({
       where: { deletedAt: null },
       orderBy: { id: 'asc' },
@@ -38,7 +39,28 @@ export class CoursesService {
     return Promise.all(courses.map((course) => this.attachCoverUrl(this.normalizeCourseChapters(course))));
   }
 
-  async findOne(id: number) {
+  async findAllPublic() {
+    const courses = await prisma.course.findMany({
+      where: { deletedAt: null, publicId: { not: null } },
+      orderBy: { id: 'asc' },
+      include: {
+        category: true,
+        chapters: {
+          where: { deletedAt: null, publicId: { not: null } },
+          orderBy: [{ order: 'asc' }, { id: 'asc' }],
+          include: {
+            _count: {
+              select: { sentences: true },
+            },
+          },
+        },
+      },
+    });
+    const withCoverUrl = await Promise.all(courses.map((course) => this.attachCoverUrl(this.normalizeCourseChapters(course))));
+    return withCoverUrl.map((course) => this.toPublicCourse(course));
+  }
+
+  async findOneAdmin(id: number) {
     const course = await prisma.course.findFirst({
       where: { id, deletedAt: null },
       include: {
@@ -56,6 +78,27 @@ export class CoursesService {
     });
     if (!course) return null;
     return this.attachCoverUrl(this.normalizeCourseChapters(course));
+  }
+
+  async findOnePublic(publicId: string) {
+    const course = await prisma.course.findFirst({
+      where: { publicId, deletedAt: null },
+      include: {
+        category: true,
+        chapters: {
+          where: { deletedAt: null, publicId: { not: null } },
+          orderBy: [{ order: 'asc' }, { id: 'asc' }],
+          include: {
+            _count: {
+              select: { sentences: true },
+            },
+          },
+        },
+      },
+    });
+    if (!course) return null;
+    const withCoverUrl = await this.attachCoverUrl(this.normalizeCourseChapters(course));
+    return this.toPublicCourse(withCoverUrl);
   }
 
   async update(id: number, dto: UpdateCourseInput) {
@@ -122,6 +165,28 @@ export class CoursesService {
           sentenceCount: _count?.sentences ?? 0,
         };
       }),
+    };
+  }
+
+  private toPublicCourse(course: Record<string, unknown> & { chapters?: unknown[]; category?: unknown; coverUrl?: string | null }) {
+    return {
+      publicId: course.publicId,
+      title: course.title,
+      description: course.description,
+      coverUrl: course.coverUrl ?? null,
+      categoryId: course.categoryId,
+      category: course.category,
+      chapters: (course.chapters || []).map((chapter) => this.toPublicChapter(chapter as Record<string, unknown>)),
+    };
+  }
+
+  private toPublicChapter(chapter: Record<string, unknown>) {
+    return {
+      publicId: chapter.publicId,
+      title: chapter.title,
+      description: chapter.description,
+      order: chapter.order,
+      sentenceCount: chapter.sentenceCount ?? 0,
     };
   }
 }

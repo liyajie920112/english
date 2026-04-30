@@ -78,7 +78,7 @@ function formatRecent(value: string) {
       <section v-else class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <article
           v-for="item in items"
-          :key="item.sentenceId"
+          :key="item.sentencePublicId"
           class="app-panel overflow-hidden p-5 transition hover:border-primary/35 hover:bg-primary/5"
         >
           <div class="flex items-start justify-between gap-3">

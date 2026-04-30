@@ -70,17 +70,17 @@ async function confirmRemoveCourse() {
   if (!removeTargetCourse.value || removing.value) return;
   removing.value = true;
   try {
-    const courseId = removeTargetCourse.value.id;
-    await removeLearnedCourse(courseId);
-    courses.value = courses.value.filter((course) => course.id !== courseId);
+    const coursePublicId = removeTargetCourse.value.publicId;
+    await removeLearnedCourse(coursePublicId);
+    courses.value = courses.value.filter((course) => course.publicId !== coursePublicId);
     closeRemoveConfirm();
   } finally {
     removing.value = false;
   }
 }
 
-function openCourse(courseId: number) {
-  router.push({ name: 'course-mine', params: { courseId } });
+function openCourse(coursePublicId: string) {
+  router.push({ name: 'course-mine', params: { coursePublicId } });
 }
 
 function goPlaza() {
@@ -166,7 +166,7 @@ const filteredCourses = computed(() => {
     if (activeSort.value === 'recent') {
       return new Date(getLastPracticedAt(b) || 0).getTime() - new Date(getLastPracticedAt(a) || 0).getTime();
     }
-    return b.id - a.id;
+    return b.publicId.localeCompare(a.publicId);
   });
 });
 
@@ -273,14 +273,14 @@ const continueChapter = computed(() => continueCourse.value?.continueChapter || 
               </div>
               <div class="continue-actions">
                 <span>{{ formatRelativeTime(getLastPracticedAt(continueCourse)) }}</span>
-                <button type="button" @click="openCourse(continueCourse.id)">
+                <button type="button" @click="openCourse(continueCourse.publicId)">
                   <Icon icon="solar:alt-arrow-right-linear" />
                   查看课程
                 </button>
               </div>
             </div>
 
-            <article class="continue-card" @click="openCourse(continueCourse.id)">
+            <article class="continue-card" @click="openCourse(continueCourse.publicId)">
               <figure class="continue-cover bg-gradient-to-br" :class="getTheme(0)">
                 <img v-if="continueCourse.coverUrl" :src="continueCourse.coverUrl" :alt="continueCourse.title" />
                 <Icon v-else icon="solar:book-2-bold-duotone" />
@@ -302,7 +302,7 @@ const continueChapter = computed(() => continueCourse.value?.continueChapter || 
                   <div :style="{ width: `${continueCourse.progressPercent}%` }"></div>
                 </div>
               </div>
-              <button type="button" class="continue-btn" @click.stop="openCourse(continueCourse.id)">
+              <button type="button" class="continue-btn" @click.stop="openCourse(continueCourse.publicId)">
                 <Icon icon="solar:play-bold" />
                 继续
               </button>
@@ -312,9 +312,9 @@ const continueChapter = computed(() => continueCourse.value?.continueChapter || 
           <section v-if="filteredCourses.length" class="course-grid-section">
             <article
               v-for="(course, idx) in filteredCourses"
-              :key="course.id"
+              :key="course.publicId"
               class="mine-course-card group"
-              @click="openCourse(course.id)"
+              @click="openCourse(course.publicId)"
             >
               <button
                 type="button"

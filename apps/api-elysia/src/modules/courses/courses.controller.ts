@@ -8,25 +8,37 @@ import {
 } from '@english/schemas';
 import { Elysia } from 'elysia';
 import { adminGuard } from '../../lib/admin-auth';
-import { parseOrThrow } from '../../lib/http';
+import { HttpError, parseOrThrow } from '../../lib/http';
+import { isPublicId } from '../../lib/public-id';
 import type { CoursesService } from './courses.service';
 
 export function coursesController(service: CoursesService) {
-  return new Elysia({ name: 'courses.controller' }).use(adminGuard('courses.guard')).group('/courses', (app) =>
-    app
-      .post('/', ({ body }) => service.create(parseOrThrow<CreateCourseInput>(createCourseSchema, body)))
-      .get('/', () => service.findAll())
-      .get('/:id', ({ params }) => {
-        const { id } = parseOrThrow<IdParam>(idParamSchema, params);
-        return service.findOne(id);
-      })
-      .patch('/:id', ({ params, body }) => {
-        const { id } = parseOrThrow<IdParam>(idParamSchema, params);
-        return service.update(id, parseOrThrow<UpdateCourseInput>(updateCourseSchema, body));
-      })
-      .delete('/:id', ({ params }) => {
-        const { id } = parseOrThrow<IdParam>(idParamSchema, params);
-        return service.remove(id);
-      }),
-  );
+  return new Elysia({ name: 'courses.controller' })
+    .group('/courses', (app) =>
+      app
+        .get('/', () => service.findAllPublic())
+        .get('/:coursePublicId', ({ params }) => {
+          const coursePublicId = String(params.coursePublicId || '');
+          if (!isPublicId('course', coursePublicId)) throw new HttpError(404, '课程不存在');
+          return service.findOnePublic(coursePublicId);
+        }),
+    )
+    .use(adminGuard('admin-courses.guard'))
+    .group('/admin/courses', (app) =>
+      app
+        .post('/', ({ body }) => service.create(parseOrThrow<CreateCourseInput>(createCourseSchema, body)))
+        .get('/', () => service.findAllAdmin())
+        .get('/:id', ({ params }) => {
+          const { id } = parseOrThrow<IdParam>(idParamSchema, params);
+          return service.findOneAdmin(id);
+        })
+        .patch('/:id', ({ params, body }) => {
+          const { id } = parseOrThrow<IdParam>(idParamSchema, params);
+          return service.update(id, parseOrThrow<UpdateCourseInput>(updateCourseSchema, body));
+        })
+        .delete('/:id', ({ params }) => {
+          const { id } = parseOrThrow<IdParam>(idParamSchema, params);
+          return service.remove(id);
+        }),
+    );
 }

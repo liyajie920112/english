@@ -85,3 +85,43 @@ a {
 .n-button {
   --n-border-radius: 4px !important;
 }
+
+.n-modal.form-modal {
+  width: min(560px, calc(100vw - 40px)) !important;
+  max-width: calc(100vw - 40px) !important;
+}
+
+.n-modal.batch-modal {
+  width: min(1080px, calc(100vw - 40px)) !important;
+  max-width: calc(100vw - 40px) !important;
+}
+
+.n-modal.form-modal,
+.n-modal.batch-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+}
+
+.n-modal.form-modal .n-card-header,
+.n-modal.form-modal .n-card__footer,
+.n-modal.batch-modal .n-card-header,
+.n-modal.batch-modal .n-card__footer {
+  flex: 0 0 auto;
+}
+
+.n-modal.form-modal .n-card-content,
+.n-modal.batch-modal .n-card-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+@media (max-width: 640px) {
+  .n-modal.form-modal,
+  .n-modal.batch-modal {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+  }
+}

@@ -1,6 +1,10 @@
 import {
+  createLearnedCourseByPublicIdSchema,
   createLearnedCourseSchema,
   courseIdParamSchema,
+  coursePublicIdParamSchema,
+  type CoursePublicIdParam,
+  type CreateLearnedCourseByPublicIdInput,
   type CreateLearnedCourseInput,
   type CourseIdParam,
   type IdParam,
@@ -38,12 +42,12 @@ export function learnedCoursesController(service: LearnedCoursesService) {
     })
     .post('/me/learned-courses', async ({ headers, body }) => {
       const user = await authService.requireUser(headers.authorization);
-      const { courseId } = parseOrThrow<CreateLearnedCourseInput>(createLearnedCourseSchema, body);
-      return service.add(user.id, courseId);
+      const { coursePublicId } = parseOrThrow<CreateLearnedCourseByPublicIdInput>(createLearnedCourseByPublicIdSchema, body);
+      return service.addByPublicId(user.id, coursePublicId);
     })
-    .delete('/me/learned-courses/:courseId', async ({ headers, params }) => {
+    .delete('/me/learned-courses/:coursePublicId', async ({ headers, params }) => {
       const user = await authService.requireUser(headers.authorization);
-      const { courseId } = parseOrThrow<CourseIdParam>(courseIdParamSchema, params);
-      return service.remove(user.id, courseId);
+      const { coursePublicId } = parseOrThrow<CoursePublicIdParam>(coursePublicIdParamSchema, params);
+      return service.removeByPublicId(user.id, coursePublicId);
     });
 }

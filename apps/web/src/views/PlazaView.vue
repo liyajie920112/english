@@ -143,8 +143,8 @@ const filteredCourses = computed(() => {
   });
 });
 
-function openCourse(courseId: number) {
-  router.push({ name: 'course-plaza', params: { courseId } });
+function openCourse(coursePublicId: string) {
+  router.push({ name: 'course-plaza', params: { coursePublicId } });
 }
 </script>
 
@@ -250,9 +250,9 @@ function openCourse(courseId: number) {
           <div v-else-if="filteredCourses.length" key="list" class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <article
               v-for="(course, idx) in filteredCourses"
-              :key="course.id"
+              :key="course.publicId"
               class="group plaza-course-card"
-              @click="openCourse(course.id)"
+              @click="openCourse(course.publicId)"
             >
               <figure
                 class="relative aspect-[16/9] overflow-hidden rounded-t-[14px]"

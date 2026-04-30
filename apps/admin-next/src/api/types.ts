@@ -33,6 +33,7 @@ export interface CourseCategory {
 
 export interface Course {
   id: number;
+  publicId?: string | null;
   title: string;
   description?: string | null;
   coverKey?: string | null;
@@ -43,6 +44,7 @@ export interface Course {
 
 export interface Chapter {
   id: number;
+  publicId?: string | null;
   title: string;
   description?: string | null;
   order: number;
@@ -98,6 +100,7 @@ export interface GrammarUnit {
 
 export interface Sentence {
   id: number;
+  publicId?: string | null;
   englishText: string;
   chineseText?: string | null;
   analysis?: string | null;

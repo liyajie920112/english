@@ -1,4 +1,4 @@
-import { recordReviewSentenceSchema, type RecordReviewSentenceInput } from '@english/schemas';
+import { recordReviewSentenceByPublicIdSchema, type RecordReviewSentenceByPublicIdInput } from '@english/schemas';
 import { Elysia } from 'elysia';
 import { parseOrThrow } from '../../lib/http';
 import { AuthService } from '../auth/auth.service';
@@ -14,7 +14,7 @@ export function reviewBookController(service: ReviewBookService) {
     })
     .post('/me/review-book/record', async ({ headers, body }) => {
       const user = await authService.requireUser(headers.authorization);
-      const parsed = parseOrThrow<RecordReviewSentenceInput>(recordReviewSentenceSchema, body);
-      return service.record(user.id, parsed);
+      const parsed = parseOrThrow<RecordReviewSentenceByPublicIdInput>(recordReviewSentenceByPublicIdSchema, body);
+      return service.recordByPublicId(user.id, parsed);
     });
 }

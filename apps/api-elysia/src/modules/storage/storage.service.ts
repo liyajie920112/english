@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import COS from 'cos-nodejs-sdk-v5';
 import { env } from '../../lib/env';
 import { HttpError } from '../../lib/http';
+import { isPublicId } from '../../lib/public-id';
 
 export class StorageService {
   private readonly client: COS | null;
@@ -62,6 +63,49 @@ export class StorageService {
       url: this.getPublicObjectUrl(key),
       contentType,
       size: file.size,
+    };
+  }
+
+  async uploadCourseCover(file: File, coursePublicId: string) {
+    this.assertConfigured();
+
+    if (!file.size) {
+      throw new HttpError(400, '请选择要上传的文件');
+    }
+
+    if (!isPublicId('course', coursePublicId)) {
+      throw new HttpError(400, '课程标识格式不正确');
+    }
+
+    const contentType = file.type || 'application/octet-stream';
+    const key = await this.buildUniqueCourseCoverObjectKey(coursePublicId, file.name);
+    const body = Buffer.from(await file.arrayBuffer());
+
+    await this.putObject(key, body, contentType);
+
+    return {
+      key,
+      url: this.getPublicObjectUrl(key),
+      contentType,
+      size: file.size,
+    };
+  }
+
+  async putCourseCover(coursePublicId: string, body: Buffer, fileName: string, contentType = 'application/octet-stream') {
+    this.assertConfigured();
+
+    if (!isPublicId('course', coursePublicId)) {
+      throw new HttpError(400, '课程标识格式不正确');
+    }
+
+    const key = await this.buildUniqueCourseCoverObjectKey(coursePublicId, fileName);
+    await this.putObject(key, body, contentType);
+
+    return {
+      key,
+      url: this.getPublicObjectUrl(key),
+      contentType,
+      size: body.length,
     };
   }
 
@@ -226,6 +270,21 @@ export class StorageService {
     const safeExtension = this.normalizeExtension(fileName);
     const datePrefix = new Date().toISOString().slice(0, 10).replace(/-/g, '/');
     return `${safeFolder}/${datePrefix}/${randomUUID()}${safeExtension}`;
+  }
+
+  private async buildUniqueCourseCoverObjectKey(coursePublicId: string, fileName: string) {
+    const safeExtension = this.normalizeExtension(fileName);
+
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const key = `course-covers/${coursePublicId}/${this.createShortId()}${safeExtension}`;
+      if (!(await this.headObject(key))) return key;
+    }
+
+    throw new HttpError(500, '生成课程封面路径失败，请重试');
+  }
+
+  private createShortId() {
+    return randomBytes(6).toString('base64url');
   }
 
   private normalizeFolder(folder: string) {

@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
-import { courseIdParamSchema } from '@english/schemas';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { addLearnedCourse, getCourse, getCourseCategoryTree, getLearnedCourses, getMyChapterProgress, resetChapterProgress } from '../api/content';
+import {
+  addLearnedCourse,
+  getCourse,
+  getCourseCategoryTree,
+  getLearnedCourses,
+  getMyChapterProgress,
+  removeLearnedCourse,
+  resetChapterProgress,
+} from '../api/content';
 import type { Chapter, ChapterProgress, Course, CourseCategoryTreeNode, PracticeMode } from '../api/types';
 import PracticeModeModal from '../components/PracticeModeModal.vue';
 import WebShell from '../components/WebShell.vue';
@@ -14,12 +21,14 @@ const route = useRoute();
 
 const course = ref<Course | null>(null);
 const chapterProgress = ref<ChapterProgress[]>([]);
-const learnedCourseIds = ref<Set<number>>(new Set());
+const learnedCourseIds = ref<Set<string>>(new Set());
 const categoryTree = ref<CourseCategoryTreeNode[]>([]);
 const joiningCourse = ref(false);
+const removingCourse = ref(false);
+const removeConfirmVisible = ref(false);
 const shareCopied = ref(false);
 const startPromptVisible = ref(false);
-const pendingChapterId = ref<number | null>(null);
+const pendingChapterPublicId = ref<string | null>(null);
 const pendingPracticeMode = ref<'translate' | 'dictation' | 'listening'>('translate');
 
 const chapterCount = computed(() => course.value?.chapters?.length || 0);
@@ -29,23 +38,20 @@ const headerBreadcrumb = computed(() => ({
   currentLabel: course.value?.title || '课程详情',
 }));
 const orderedChapters = computed(() =>
-  [...(course.value?.chapters || [])].sort((a, b) => a.order - b.order || a.id - b.id),
+  [...(course.value?.chapters || [])].sort((a, b) => a.order - b.order || a.publicId.localeCompare(b.publicId)),
 );
 const firstChapter = computed(() => orderedChapters.value[0] || null);
 const pendingChapter = computed(() => {
-  if (!pendingChapterId.value) return null;
-  return orderedChapters.value.find((chapter) => chapter.id === pendingChapterId.value) || null;
+  if (!pendingChapterPublicId.value) return null;
+  return orderedChapters.value.find((chapter) => chapter.publicId === pendingChapterPublicId.value) || null;
 });
 const pendingChapterProgress = computed(() => {
-  if (!pendingChapterId.value) return null;
-  return chapterProgress.value.find((item) => item.chapterId === pendingChapterId.value) || null;
+  if (!pendingChapterPublicId.value) return null;
+  return chapterProgress.value.find((item) => item.chapterPublicId === pendingChapterPublicId.value) || null;
 });
 
-const courseId = computed(() => {
-  const parsed = courseIdParamSchema.safeParse({ courseId: route.params.courseId });
-  return parsed.success ? parsed.data.courseId : 0;
-});
-const isLearnedCourse = computed(() => (course.value ? learnedCourseIds.value.has(course.value.id) : false));
+const coursePublicId = computed(() => String(route.params.coursePublicId || ''));
+const isLearnedCourse = computed(() => (course.value ? learnedCourseIds.value.has(course.value.publicId) : false));
 const totalSentenceCount = computed(() =>
   orderedChapters.value.reduce(
     (total, chapter) => total + (chapter.sentenceCount ?? chapter.sentences?.length ?? 0),
@@ -65,61 +71,61 @@ const breadcrumbItems = computed(() => {
 });
 
 onMounted(async () => {
-  if (!courseId.value) return;
+  if (!coursePublicId.value) return;
   const [courseData, learnedCourses, progressData, categoryData] = await Promise.all([
-    getCourse(courseId.value),
+    getCourse(coursePublicId.value),
     getLearnedCourses().catch(() => [] as Course[]),
-    getMyChapterProgress(courseId.value).catch(() => [] as ChapterProgress[]),
+    getMyChapterProgress(coursePublicId.value).catch(() => [] as ChapterProgress[]),
     getCourseCategoryTree().catch(() => [] as CourseCategoryTreeNode[]),
   ]);
   course.value = courseData;
-  learnedCourseIds.value = new Set(learnedCourses.map((item) => item.id));
+  learnedCourseIds.value = new Set(learnedCourses.map((item) => item.publicId));
   chapterProgress.value = progressData;
   categoryTree.value = categoryData;
 });
 
-function goPractice(chapterId: number, mode: 'restart' | 'resume') {
+function goPractice(chapterPublicId: string, mode: 'restart' | 'resume') {
   closeStartPrompt();
-  writePracticeLaunch(chapterId, {
-    courseId: courseId.value,
+  writePracticeLaunch(chapterPublicId, {
+    coursePublicId: coursePublicId.value,
     source: 'plaza',
     start: mode,
     mode: pendingPracticeMode.value,
   });
   router.push({
     name: 'practice',
-    params: { chapterId },
+    params: { chapterPublicId },
   });
 }
 
-async function resetAndRestart(chapterId: number) {
-  await resetChapterProgress(chapterId, pendingPracticeMode.value);
+async function resetAndRestart(chapterPublicId: string) {
+  await resetChapterProgress(chapterPublicId, pendingPracticeMode.value);
   if (pendingChapterProgress.value) {
     if (pendingPracticeMode.value === 'translate') pendingChapterProgress.value.translatePracticeItemIndex = 0;
     else if (pendingPracticeMode.value === 'dictation') pendingChapterProgress.value.dictationPracticeItemIndex = 0;
     else pendingChapterProgress.value.listeningPracticeItemIndex = 0;
   }
-  goPractice(chapterId, 'restart');
+  goPractice(chapterPublicId, 'restart');
 }
 
-function openStartPrompt(chapterId: number) {
-  pendingChapterId.value = chapterId;
+function openStartPrompt(chapterPublicId: string) {
+  pendingChapterPublicId.value = chapterPublicId;
   pendingPracticeMode.value = 'translate';
   startPromptVisible.value = true;
 }
 
 function closeStartPrompt() {
   startPromptVisible.value = false;
-  pendingChapterId.value = null;
+  pendingChapterPublicId.value = null;
 }
 
-function startPractice(chapterId: number) {
-  openStartPrompt(chapterId);
+function startPractice(chapterPublicId: string) {
+  openStartPrompt(chapterPublicId);
 }
 
 function startFirstChapter() {
   if (!firstChapter.value) return;
-  startPractice(firstChapter.value.id);
+  startPractice(firstChapter.value.publicId);
 }
 
 async function handlePracticeModeSubmit(payload: {
@@ -129,10 +135,10 @@ async function handlePracticeModeSubmit(payload: {
   if (!pendingChapter.value) return;
   pendingPracticeMode.value = payload.mode;
   if (payload.action === 'restart') {
-    await resetAndRestart(pendingChapter.value.id);
+    await resetAndRestart(pendingChapter.value.publicId);
     return;
   }
-  goPractice(pendingChapter.value.id, 'resume');
+  goPractice(pendingChapter.value.publicId, 'resume');
 }
 
 function backToPlaza() {
@@ -165,11 +171,34 @@ async function joinCurrentCourse() {
   if (!course.value || isLearnedCourse.value || joiningCourse.value) return;
   joiningCourse.value = true;
   try {
-    await addLearnedCourse(course.value.id);
-    learnedCourseIds.value = new Set([...learnedCourseIds.value, course.value.id]);
+    await addLearnedCourse(course.value.publicId);
+    learnedCourseIds.value = new Set([...learnedCourseIds.value, course.value.publicId]);
   } finally {
     joiningCourse.value = false;
   }
+}
+
+async function removeCurrentCourse() {
+  if (!course.value || !isLearnedCourse.value || removingCourse.value) return;
+  removingCourse.value = true;
+  try {
+    await removeLearnedCourse(course.value.publicId);
+    const nextIds = new Set(learnedCourseIds.value);
+    nextIds.delete(course.value.publicId);
+    learnedCourseIds.value = nextIds;
+    removeConfirmVisible.value = false;
+  } finally {
+    removingCourse.value = false;
+  }
+}
+
+function openRemoveConfirm() {
+  removeConfirmVisible.value = true;
+}
+
+function closeRemoveConfirm() {
+  if (removingCourse.value) return;
+  removeConfirmVisible.value = false;
 }
 
 async function shareCurrentCourse() {
@@ -277,6 +306,16 @@ function onPrimaryAction() {
                 <span>{{ isLearnedCourse ? '开始学习' : '加入我的课程库' }}</span>
               </button>
               <button
+                v-if="isLearnedCourse"
+                type="button"
+                class="plaza-remove-btn"
+                :disabled="removingCourse"
+                @click="openRemoveConfirm"
+              >
+                <Icon icon="solar:trash-bin-minimalistic-linear" class="text-lg" />
+                <span>移除</span>
+              </button>
+              <button
                 type="button"
                 class="btn h-11 min-h-0 rounded-xl border border-base-300 bg-base-100 px-5 text-[15px] font-semibold normal-case text-base-content/78 shadow-none hover:bg-base-200"
                 @click="shareCurrentCourse"
@@ -300,9 +339,8 @@ function onPrimaryAction() {
           <div class="plaza-chapter-list">
             <article
               v-for="(chapter, idx) in orderedChapters"
-              :key="chapter.id"
+              :key="chapter.publicId"
               class="plaza-chapter-item"
-              @click="startPractice(chapter.id)"
             >
               <div class="plaza-chapter-index">{{ String(idx + 1).padStart(2, '0') }}</div>
               <div class="plaza-chapter-content">
@@ -313,11 +351,26 @@ function onPrimaryAction() {
               </div>
               <div class="plaza-chapter-right">
                 <span>{{ chapterSentenceCount(chapter) }} 句</span>
-                <Icon icon="solar:alt-arrow-down-linear" />
               </div>
             </article>
           </div>
         </section>
+      </div>
+
+      <div v-if="removeConfirmVisible" class="modal modal-open">
+        <div class="modal-box max-w-md rounded-xl border border-base-300 bg-base-100 p-5 shadow-xl">
+          <h3 class="text-lg font-bold text-base-content">课程删除</h3>
+          <p class="mt-3 text-sm leading-6 text-base-content/72">
+            确定要从我的课程库中移除课程【{{ course?.title || '' }}】吗？移除后不会删除课程内容。
+          </p>
+          <div class="mt-5 flex justify-end gap-2">
+            <button type="button" class="btn btn-ghost btn-sm" :disabled="removingCourse" @click="closeRemoveConfirm">取消</button>
+            <button type="button" class="btn btn-error btn-sm text-white" :disabled="removingCourse" @click="removeCurrentCourse">
+              {{ removingCourse ? '移除中...' : '确认移除' }}
+            </button>
+          </div>
+        </div>
+        <button type="button" class="modal-backdrop" :disabled="removingCourse" @click="closeRemoveConfirm">关闭</button>
       </div>
     </div>
   </WebShell>
@@ -480,6 +533,43 @@ function onPrimaryAction() {
   gap: 12px;
 }
 
+.plaza-remove-btn {
+  display: inline-flex;
+  min-height: 0;
+  height: 38px;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid rgba(220, 62, 62, 0.18);
+  border-radius: 10px;
+  background: rgba(255, 237, 237, 0.92);
+  color: #c94b4b;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.plaza-remove-btn:hover:not(:disabled) {
+  border-color: rgba(210, 52, 52, 0.26);
+  background: #ffe3e3;
+  color: #b93636;
+}
+
+.plaza-remove-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.plaza-remove-btn :deep(svg) {
+  font-size: 16px;
+}
+
 .plaza-chapter-panel {
   border-radius: 18px;
   border: 0;
@@ -541,13 +631,7 @@ function onPrimaryAction() {
   border-radius: 12px;
   background: #f7f9fe;
   padding: 14px 16px;
-  cursor: pointer;
-  transition: background 0.2s ease, transform 0.2s ease;
-}
-
-.plaza-chapter-item:hover {
-  background: #f0f5ff;
-  transform: translateY(-1px);
+  cursor: default;
 }
 
 .plaza-chapter-index {
@@ -586,10 +670,6 @@ function onPrimaryAction() {
   color: #5c6f8f;
   font-size: 15px;
   white-space: nowrap;
-}
-
-.plaza-chapter-right :deep(svg) {
-  font-size: 18px;
 }
 
 .chapter-desc-two-lines {
@@ -667,6 +747,18 @@ function onPrimaryAction() {
 
 :global(:root[data-theme='dark'] .plaza-course-actions .btn:not(.btn-primary):hover) {
   background: var(--color-base-300);
+}
+
+:global(:root[data-theme='dark'] .plaza-remove-btn) {
+  border-color: color-mix(in srgb, #ff8f8f 26%, transparent);
+  background: color-mix(in srgb, #ff6f6f 14%, var(--color-base-200));
+  color: #ffb0b0;
+}
+
+:global(:root[data-theme='dark'] .plaza-remove-btn:hover:not(:disabled)) {
+  border-color: color-mix(in srgb, #ff9b9b 36%, transparent);
+  background: color-mix(in srgb, #ff6f6f 20%, var(--color-base-300));
+  color: #ffc2c2;
 }
 
 :global(:root[data-theme='dark'] .plaza-chapter-panel) {

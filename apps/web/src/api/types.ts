@@ -66,7 +66,7 @@ export interface GrammarUnit {
 }
 
 export interface Sentence {
-  id: number;
+  publicId: string;
   englishText: string;
   chineseText?: string | null;
   audioUrl?: string | null;
@@ -75,22 +75,22 @@ export interface Sentence {
   learningUnits?: LearningUnit[] | null;
   grammarUnits?: GrammarUnit[] | null;
   order: number;
-  chapterId: number;
+  chapterPublicId: string;
 }
 
 export interface Chapter {
-  id: number;
+  publicId: string;
   title: string;
   description?: string | null;
   order: number;
-  courseId: number;
+  coursePublicId?: string;
   sentenceCount?: number;
   sentences?: Sentence[];
   userProgress?: ChapterProgress | null;
 }
 
 export interface Course {
-  id: number;
+  publicId: string;
   title: string;
   description?: string | null;
   coverKey?: string | null;
@@ -100,14 +100,14 @@ export interface Course {
 }
 
 export interface LearnedCourseOverviewContinueChapter {
-  id: number;
+  publicId: string;
   title: string;
   sentenceCount: number;
   practicedSentenceCount: number;
 }
 
 export interface LearnedCourseOverview {
-  id: number;
+  publicId: string;
   title: string;
   description?: string | null;
   coverUrl?: string | null;
@@ -123,7 +123,7 @@ export interface LearnedCourseOverview {
 }
 
 export interface ChapterProgress {
-  chapterId: number;
+  chapterPublicId: string;
   completionCount: number;
   totalPracticeSeconds: number;
   currentSentenceIndex: number;
@@ -164,17 +164,17 @@ export interface AuthPayload {
 }
 
 export interface ReviewBookItem {
-  sentenceId: number;
+  sentencePublicId: string;
   wrongCount: number;
   updatedAt: string;
   sentence: {
     englishText: string;
     chineseText?: string | null;
     chapter: {
-      id: number;
+      publicId: string;
       title: string;
       course: {
-        id: number;
+        publicId: string;
         title: string;
       };
     };

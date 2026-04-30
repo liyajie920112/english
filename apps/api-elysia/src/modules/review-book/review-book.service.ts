@@ -1,4 +1,4 @@
-import { type RecordReviewSentenceInput } from '@english/schemas';
+import { type RecordReviewSentenceByPublicIdInput, type RecordReviewSentenceInput } from '@english/schemas';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 
@@ -19,20 +19,20 @@ export class ReviewBookService {
       },
       orderBy: [{ updatedAt: 'desc' }, { sentenceId: 'desc' }],
       select: {
-        sentenceId: true,
         wrongCount: true,
         updatedAt: true,
         sentence: {
           select: {
+            publicId: true,
             englishText: true,
             chineseText: true,
             chapter: {
               select: {
-                id: true,
+                publicId: true,
                 title: true,
                 course: {
                   select: {
-                    id: true,
+                    publicId: true,
                     title: true,
                   },
                 },
@@ -41,7 +41,14 @@ export class ReviewBookService {
           },
         },
       },
-    });
+    }).then((items) =>
+      items.map((item) => ({
+        sentencePublicId: item.sentence.publicId,
+        wrongCount: item.wrongCount,
+        updatedAt: item.updatedAt,
+        sentence: item.sentence,
+      })),
+    );
   }
 
   async record(userId: number, dto: RecordReviewSentenceInput) {
@@ -79,5 +86,24 @@ export class ReviewBookService {
     });
 
     return { success: true };
+  }
+
+  async recordByPublicId(userId: number, dto: RecordReviewSentenceByPublicIdInput) {
+    const sentence = await prisma.sentence.findFirst({
+      where: {
+        publicId: dto.sentencePublicId,
+        deletedAt: null,
+        chapter: {
+          deletedAt: null,
+          course: {
+            deletedAt: null,
+          },
+        },
+      },
+      select: { id: true },
+    });
+
+    if (!sentence) throw new HttpError(404, '句子不存在');
+    return this.record(userId, { sentenceId: sentence.id, wrongCount: dto.wrongCount });
   }
 }

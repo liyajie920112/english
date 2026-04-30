@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
-import { courseIdParamSchema } from '@english/schemas';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getCourse, getMyChapterProgress, removeLearnedCourse } from '../api/content';
@@ -28,10 +27,10 @@ const progressPercent = computed(() => {
 });
 const orderedChapters = computed(() =>
   [...(course.value?.chapters || [])]
-    .sort((a, b) => a.order - b.order || a.id - b.id)
+    .sort((a, b) => a.order - b.order || a.publicId.localeCompare(b.publicId))
     .map((chapter) => ({
       ...chapter,
-      userProgress: chapterProgress.value.find((item) => item.chapterId === chapter.id) || null,
+      userProgress: chapterProgress.value.find((item) => item.chapterPublicId === chapter.publicId) || null,
     })),
 );
 const totalSentenceCount = computed(() =>
@@ -46,45 +45,42 @@ const completedSentenceCount = computed(() =>
 const practiceCount = computed(() =>
   chapterProgress.value.reduce((sum, item) => sum + (item.completionCount || 0), 0),
 );
-const recentPracticeChapterId = computed(() => {
+const recentPracticeChapterPublicId = computed(() => {
   const latest = [...chapterProgress.value].sort((a, b) => {
     const timeDiff = new Date(b.lastPracticedAt).getTime() - new Date(a.lastPracticedAt).getTime();
     if (timeDiff !== 0) return timeDiff;
-    return b.chapterId - a.chapterId;
+    return b.chapterPublicId.localeCompare(a.chapterPublicId);
   })[0];
-  return latest?.chapterId ?? null;
+  return latest?.chapterPublicId ?? null;
 });
 const recentPracticeAt = computed(() => {
   const latest = [...chapterProgress.value].sort((a, b) => {
     const timeDiff = new Date(b.lastPracticedAt).getTime() - new Date(a.lastPracticedAt).getTime();
     if (timeDiff !== 0) return timeDiff;
-    return b.chapterId - a.chapterId;
+    return b.chapterPublicId.localeCompare(a.chapterPublicId);
   })[0];
   return latest?.lastPracticedAt || null;
 });
 const recentPracticeChapter = computed(() => {
-  if (!recentPracticeChapterId.value) return null;
-  return orderedChapters.value.find((chapter) => chapter.id === recentPracticeChapterId.value) || null;
+  if (!recentPracticeChapterPublicId.value) return null;
+  return orderedChapters.value.find((chapter) => chapter.publicId === recentPracticeChapterPublicId.value) || null;
 });
 const firstAvailableChapter = computed(() => recentPracticeChapter.value || orderedChapters.value[0] || null);
 
-const courseId = computed(() => {
-  const parsed = courseIdParamSchema.safeParse({ courseId: route.params.courseId });
-  return parsed.success ? parsed.data.courseId : 0;
-});
+const coursePublicId = computed(() => String(route.params.coursePublicId || ''));
 
 onMounted(async () => {
-  if (!courseId.value) return;
+  if (!coursePublicId.value) return;
   const [courseData, progressData] = await Promise.all([
-    getCourse(courseId.value),
-    getMyChapterProgress(courseId.value).catch(() => []),
+    getCourse(coursePublicId.value),
+    getMyChapterProgress(coursePublicId.value).catch(() => []),
   ]);
   course.value = courseData;
   chapterProgress.value = progressData;
 });
 
-function getProgressByChapter(chapterId: number) {
-  const progress = chapterProgress.value.find((item) => item.chapterId === chapterId);
+function getProgressByChapter(chapterPublicId: string) {
+  const progress = chapterProgress.value.find((item) => item.chapterPublicId === chapterPublicId);
   return progress || null;
 }
 
@@ -97,45 +93,45 @@ function modeCheckpoint(progress: ChapterProgress | null | undefined, mode: Prac
   return Math.max(progress.translatePracticeItemIndex || 0, progress.translateSegmentedPracticeItemIndex || 0);
 }
 
-function readLastPracticeMode(chapterId: number): PracticeMode | null {
+function readLastPracticeMode(chapterPublicId: string): PracticeMode | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem(lastPracticeModeStorageKey);
     const map = raw ? JSON.parse(raw) : {};
-    const value = map[String(chapterId)];
+    const value = map[chapterPublicId];
     return value === 'translate' || value === 'listening' || value === 'dictation' ? value : null;
   } catch {
     return null;
   }
 }
 
-function resolveDefaultPracticeMode(chapterId: number): PracticeMode {
-  const stored = readLastPracticeMode(chapterId);
+function resolveDefaultPracticeMode(chapterPublicId: string): PracticeMode {
+  const stored = readLastPracticeMode(chapterPublicId);
   if (stored) return stored === 'dictation' ? 'translate' : stored;
 
-  const progress = getProgressByChapter(chapterId);
+  const progress = getProgressByChapter(chapterPublicId);
   const translateCheckpoint = modeCheckpoint(progress, 'translate');
   const listeningCheckpoint = modeCheckpoint(progress, 'listening');
   if (listeningCheckpoint > translateCheckpoint) return 'listening';
   return 'translate';
 }
 
-function goPractice(chapterId: number, start: 'restart' | 'resume', mode: PracticeMode) {
-  writePracticeLaunch(chapterId, {
-    courseId: courseId.value,
+function goPractice(chapterPublicId: string, start: 'restart' | 'resume', mode: PracticeMode) {
+  writePracticeLaunch(chapterPublicId, {
+    coursePublicId: coursePublicId.value,
     source: 'mine',
     start,
     mode,
   });
   router.push({
     name: 'practice',
-    params: { chapterId },
+    params: { chapterPublicId },
   });
 }
 
-function startPractice(chapterId: number) {
-  const mode = resolveDefaultPracticeMode(chapterId);
-  goPractice(chapterId, 'resume', mode);
+function startPractice(chapterPublicId: string) {
+  const mode = resolveDefaultPracticeMode(chapterPublicId);
+  goPractice(chapterPublicId, 'resume', mode);
 }
 
 function backToSource() {
@@ -154,7 +150,7 @@ async function confirmRemoveCourse() {
   if (!course.value || removing.value) return;
   removing.value = true;
   try {
-    await removeLearnedCourse(course.value.id);
+    await removeLearnedCourse(course.value.publicId);
     router.push({ name: 'mine' });
   } finally {
     removing.value = false;
@@ -162,12 +158,12 @@ async function confirmRemoveCourse() {
 }
 
 function isRecentlyLearned(index: number) {
-  return orderedChapters.value[index]?.id === recentPracticeChapterId.value;
+  return orderedChapters.value[index]?.publicId === recentPracticeChapterPublicId.value;
 }
 
 function continueLearning() {
   if (!firstAvailableChapter.value) return;
-  startPractice(firstAvailableChapter.value.id);
+  startPractice(firstAvailableChapter.value.publicId);
 }
 
 function formatPracticeTime(totalSeconds: number) {
@@ -301,7 +297,7 @@ function formatRecentPracticeTime(value: string | null) {
           <span class="section-count">{{ recentPracticeChapter ? 1 : 0 }} 条记录</span>
         </div>
 
-        <article v-if="recentPracticeChapter" class="recent-card" @click="startPractice(recentPracticeChapter.id)">
+        <article v-if="recentPracticeChapter" class="recent-card" @click="startPractice(recentPracticeChapter.publicId)">
           <span class="recent-icon"><Icon icon="solar:headphones-round-linear" /></span>
           <div class="recent-main">
             <div class="recent-line-one">
@@ -336,10 +332,10 @@ function formatRecentPracticeTime(value: string | null) {
         <div class="chapter-list">
           <article
             v-for="(chapter, idx) in orderedChapters"
-            :key="chapter.id"
+            :key="chapter.publicId"
             class="chapter-row"
             :class="{ active: isRecentlyLearned(idx) }"
-            @click="startPractice(chapter.id)"
+            @click="startPractice(chapter.publicId)"
           >
             <span class="chapter-index">{{ String(idx + 1).padStart(2, '0') }}</span>
             <div class="chapter-content">
@@ -365,7 +361,7 @@ function formatRecentPracticeTime(value: string | null) {
                   {{ formatRecentPracticeTime(chapter.userProgress?.lastPracticedAt || null) }}
                 </span>
               </div>
-              <button type="button" class="chapter-action" @click.stop="startPractice(chapter.id)">
+              <button type="button" class="chapter-action" @click.stop="startPractice(chapter.publicId)">
                 <Icon icon="solar:play-bold" />
                 学习
               </button>

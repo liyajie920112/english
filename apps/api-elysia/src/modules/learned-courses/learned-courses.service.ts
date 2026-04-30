@@ -21,6 +21,7 @@ export class LearnedCoursesService {
       orderBy: { id: 'asc' },
       select: {
         id: true,
+        publicId: true,
         title: true,
         description: true,
         coverKey: true,
@@ -30,6 +31,7 @@ export class LearnedCoursesService {
           orderBy: [{ order: 'asc' }, { id: 'asc' }],
           select: {
             id: true,
+            publicId: true,
             title: true,
             order: true,
             _count: { select: { sentences: true } },
@@ -80,7 +82,7 @@ export class LearnedCoursesService {
           chapters.find((chapter) => (chapter.userProgress?.completionCount || 0) === 0) || chapters[0] || null;
         const continueChapterSummary = continueChapter
           ? {
-              id: continueChapter.id,
+              publicId: continueChapter.publicId,
               title: continueChapter.title,
               sentenceCount: continueChapter.sentenceCount,
               practicedSentenceCount: Math.min(
@@ -90,7 +92,7 @@ export class LearnedCoursesService {
             }
           : null;
         const normalizedCourse = {
-          id: course.id,
+          publicId: course.publicId,
           title: course.title,
           description: course.description,
           categoryId: course.categoryId,
@@ -128,7 +130,7 @@ export class LearnedCoursesService {
       orderBy: { id: 'asc' },
       include: {
         category: true,
-        chapters: {
+          chapters: {
           where: { deletedAt: null },
           orderBy: [{ order: 'asc' }, { id: 'asc' }],
           include: {
@@ -151,11 +153,28 @@ export class LearnedCoursesService {
     return Promise.all(
       courses.map(async (course) => {
         const normalizedCourse = {
-          ...course,
+          publicId: course.publicId,
+          title: course.title,
+          description: course.description,
+          coverKey: course.coverKey,
+          coverUrl: null,
+          categoryId: course.categoryId,
+          category: course.category,
           chapters: course.chapters.map(({ _count, ...chapter }) => ({
-            ...chapter,
+            publicId: chapter.publicId,
+            title: chapter.title,
+            description: chapter.description,
+            order: chapter.order,
             sentenceCount: _count?.sentences ?? 0,
-            userProgress: chapter.userProgresses[0] ?? null,
+            userProgress: chapter.userProgresses[0]
+              ? {
+                  chapterPublicId: chapter.publicId,
+                  completionCount: chapter.userProgresses[0].completionCount,
+                  totalPracticeSeconds: chapter.userProgresses[0].totalPracticeSeconds,
+                  currentSentenceIndex: chapter.userProgresses[0].currentSentenceIndex,
+                  lastPracticedAt: chapter.userProgresses[0].lastPracticedAt,
+                }
+              : null,
           })),
         };
         if (!normalizedCourse.coverKey) {
@@ -190,6 +209,15 @@ export class LearnedCoursesService {
     return { success: true };
   }
 
+  async addByPublicId(userId: number, coursePublicId: string) {
+    const course = await prisma.course.findFirst({
+      where: { publicId: coursePublicId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!course) throw new HttpError(404, '课程不存在');
+    return this.add(userId, course.id);
+  }
+
   async remove(userId: number, courseId: number) {
     const existing = await prisma.userLearnedCourse.findUnique({
       where: { userId_courseId: { userId, courseId } },
@@ -203,5 +231,14 @@ export class LearnedCoursesService {
     });
 
     return { success: true };
+  }
+
+  async removeByPublicId(userId: number, coursePublicId: string) {
+    const course = await prisma.course.findFirst({
+      where: { publicId: coursePublicId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!course) throw new HttpError(404, '课程不存在');
+    return this.remove(userId, course.id);
   }
 }

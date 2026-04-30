@@ -14,18 +14,18 @@ export async function getCourses() {
   return data;
 }
 
-export async function getCourse(id: number) {
-  const { data } = await http.get<Course>(`/courses/${id}`);
+export async function getCourse(coursePublicId: string) {
+  const { data } = await http.get<Course>(`/courses/${coursePublicId}`);
   return data;
 }
 
-export async function getChapterSentences(chapterId: number) {
-  const { data } = await http.get<Sentence[]>('/sentences', { params: { chapterId } });
+export async function getChapterSentences(chapterPublicId: string) {
+  const { data } = await http.get<Sentence[]>('/sentences', { params: { chapterPublicId } });
   return data;
 }
 
-export async function getChapters(courseId: number) {
-  const { data } = await http.get<Chapter[]>('/chapters', { params: { courseId } });
+export async function getChapters(coursePublicId: string) {
+  const { data } = await http.get<Chapter[]>('/chapters', { params: { coursePublicId } });
   return data;
 }
 
@@ -44,25 +44,25 @@ export async function getLearnedCoursesOverview() {
   return data;
 }
 
-export async function addLearnedCourse(courseId: number) {
-  const { data } = await http.post('/me/learned-courses', { courseId });
+export async function addLearnedCourse(coursePublicId: string) {
+  const { data } = await http.post('/me/learned-courses', { coursePublicId });
   return data;
 }
 
-export async function removeLearnedCourse(courseId: number) {
-  const { data } = await http.delete(`/me/learned-courses/${courseId}`);
+export async function removeLearnedCourse(coursePublicId: string) {
+  const { data } = await http.delete(`/me/learned-courses/${coursePublicId}`);
   return data;
 }
 
-export async function getMyChapterProgress(courseId?: number) {
+export async function getMyChapterProgress(coursePublicId?: string) {
   const { data } = await http.get<ChapterProgress[]>('/me/chapter-progress', {
-    params: courseId ? { courseId } : undefined,
+    params: coursePublicId ? { coursePublicId } : undefined,
   });
   return data;
 }
 
 export async function reportChapterCompletion(
-  chapterId: number,
+  chapterPublicId: string,
   practiceMode: import('./types').PracticeMode,
   durationSeconds: number,
   currentSentenceIndex?: number,
@@ -70,7 +70,7 @@ export async function reportChapterCompletion(
   segmented?: boolean,
 ) {
   const { data } = await http.post('/me/chapter-progress/complete', {
-    chapterId,
+    chapterPublicId,
     practiceMode,
     segmented,
     durationSeconds,
@@ -81,7 +81,7 @@ export async function reportChapterCompletion(
 }
 
 export async function touchChapterProgress(
-  chapterId: number,
+  chapterPublicId: string,
   practiceMode: import('./types').PracticeMode,
   durationSeconds: number,
   currentSentenceIndex?: number,
@@ -89,7 +89,7 @@ export async function touchChapterProgress(
   segmented?: boolean,
 ) {
   const { data } = await http.post('/me/chapter-progress/touch', {
-    chapterId,
+    chapterPublicId,
     practiceMode,
     segmented,
     durationSeconds,
@@ -100,16 +100,16 @@ export async function touchChapterProgress(
 }
 
 export async function resetChapterProgress(
-  chapterId: number,
+  chapterPublicId: string,
   practiceMode: import('./types').PracticeMode,
   segmented?: boolean,
 ) {
-  const { data } = await http.post('/me/chapter-progress/reset', { chapterId, practiceMode, segmented });
+  const { data } = await http.post('/me/chapter-progress/reset', { chapterPublicId, practiceMode, segmented });
   return data;
 }
 
-export async function recordReviewSentence(sentenceId: number, wrongCount: number) {
-  const { data } = await http.post('/me/review-book/record', { sentenceId, wrongCount });
+export async function recordReviewSentence(sentencePublicId: string, wrongCount: number) {
+  const { data } = await http.post('/me/review-book/record', { sentencePublicId, wrongCount });
   return data;
 }
 

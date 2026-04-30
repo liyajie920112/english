@@ -9,6 +9,7 @@ export function storageController(service: StorageService) {
       const formData = await request.formData();
       const file = formData.get('file');
       const folder = formData.get('folder');
+      const coursePublicId = formData.get('coursePublicId');
 
       if (!(file instanceof File)) {
         throw new HttpError(400, '请选择要上传的文件');
@@ -16,6 +17,18 @@ export function storageController(service: StorageService) {
 
       if (folder !== null && typeof folder !== 'string') {
         throw new HttpError(400, '上传目录格式不正确');
+      }
+
+      if (coursePublicId !== null && typeof coursePublicId !== 'string') {
+        throw new HttpError(400, '课程标识格式不正确');
+      }
+
+      if (folder === 'course-covers') {
+        if (!coursePublicId) {
+          throw new HttpError(400, '上传课程封面需要先保存课程');
+        }
+
+        return service.uploadCourseCover(file, coursePublicId);
       }
 
       return service.uploadFile(file, typeof folder === 'string' ? folder : 'misc');

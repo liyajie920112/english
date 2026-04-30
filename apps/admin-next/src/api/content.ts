@@ -9,10 +9,31 @@ export const userApi = {
 };
 
 export const courseApi = {
-  list: async () => (await http.get<Course[]>('/courses')).data,
-  create: async (payload: Partial<Course>) => (await http.post<Course>('/courses', payload)).data,
-  update: async (id: number, payload: Partial<Course>) => (await http.patch<Course>(`/courses/${id}`, payload)).data,
-  remove: async (id: number) => (await http.delete(`/courses/${id}`)).data,
+  list: async () => (await http.get<Course[]>('/admin/courses')).data,
+  create: async (payload: Partial<Course>) => (await http.post<Course>('/admin/courses', payload)).data,
+  update: async (id: number, payload: Partial<Course>) => (await http.patch<Course>(`/admin/courses/${id}`, payload)).data,
+  remove: async (id: number) => (await http.delete(`/admin/courses/${id}`)).data,
+};
+
+export const storageApi = {
+  upload: async (file: File, folder = 'misc', options?: { coursePublicId?: string | null }) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('folder', folder);
+    if (options?.coursePublicId) {
+      formData.append('coursePublicId', options.coursePublicId);
+    }
+    return (
+      await http.post<{
+        key: string;
+        url: string;
+        contentType: string;
+        size: number;
+      }>('/storage/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+    ).data;
+  },
 };
 
 export const courseCategoryApi = {
@@ -25,17 +46,17 @@ export const courseCategoryApi = {
 };
 
 export const chapterApi = {
-  list: async (courseId?: number) => (await http.get<Chapter[]>('/chapters', { params: { courseId } })).data,
-  create: async (payload: Partial<Chapter>) => (await http.post<Chapter>('/chapters', payload)).data,
-  update: async (id: number, payload: Partial<Chapter>) => (await http.patch<Chapter>(`/chapters/${id}`, payload)).data,
-  remove: async (id: number) => (await http.delete(`/chapters/${id}`)).data,
+  list: async (courseId?: number) => (await http.get<Chapter[]>('/admin/chapters', { params: { courseId } })).data,
+  create: async (payload: Partial<Chapter>) => (await http.post<Chapter>('/admin/chapters', payload)).data,
+  update: async (id: number, payload: Partial<Chapter>) => (await http.patch<Chapter>(`/admin/chapters/${id}`, payload)).data,
+  remove: async (id: number) => (await http.delete(`/admin/chapters/${id}`)).data,
 };
 
 export const sentenceApi = {
-  list: async (chapterId?: number) => (await http.get<Sentence[]>('/sentences', { params: { chapterId } })).data,
-  create: async (payload: Partial<Sentence>) => (await http.post<Sentence>('/sentences', payload)).data,
-  update: async (id: number, payload: Partial<Sentence>) => (await http.patch<Sentence>(`/sentences/${id}`, payload)).data,
-  remove: async (id: number) => (await http.delete(`/sentences/${id}`)).data,
+  list: async (chapterId?: number) => (await http.get<Sentence[]>('/admin/sentences', { params: { chapterId } })).data,
+  create: async (payload: Partial<Sentence>) => (await http.post<Sentence>('/admin/sentences', payload)).data,
+  update: async (id: number, payload: Partial<Sentence>) => (await http.patch<Sentence>(`/admin/sentences/${id}`, payload)).data,
+  remove: async (id: number) => (await http.delete(`/admin/sentences/${id}`)).data,
 };
 
 export const aiApi = {

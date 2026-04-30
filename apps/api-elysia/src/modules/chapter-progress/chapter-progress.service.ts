@@ -1,8 +1,11 @@
 import {
   type ChapterProgressQuery,
+  type CompleteChapterPracticeByPublicIdInput,
   type CompleteChapterPracticeInput,
   type PracticeMode,
+  type ResetChapterPracticeByPublicIdInput,
   type ResetChapterPracticeInput,
+  type TouchChapterPracticeByPublicIdInput,
   type TouchChapterPracticeInput,
 } from '@english/schemas';
 import { HttpError } from '../../lib/http';
@@ -57,6 +60,59 @@ export class ChapterProgressService {
         lastPracticedAt: true,
       },
     });
+  }
+
+  async findByUserPublic(userId: number, query: { coursePublicId?: string }) {
+    const rows = await prisma.userChapterProgress.findMany({
+      where: {
+        userId,
+        ...(query.coursePublicId
+          ? {
+              chapter: {
+                course: {
+                  publicId: query.coursePublicId,
+                  deletedAt: null,
+                },
+                deletedAt: null,
+              },
+            }
+          : {
+              chapter: {
+                deletedAt: null,
+                course: {
+                  deletedAt: null,
+                },
+              },
+            }),
+      },
+      orderBy: [{ lastPracticedAt: 'desc' }, { chapterId: 'asc' }],
+      select: {
+        completionCount: true,
+        totalPracticeSeconds: true,
+        currentSentenceIndex: true,
+        currentPracticeItemIndex: true,
+        translatePracticeItemIndex: true,
+        translateSegmentedPracticeItemIndex: true,
+        dictationPracticeItemIndex: true,
+        dictationSegmentedPracticeItemIndex: true,
+        listeningPracticeItemIndex: true,
+        lastPracticedAt: true,
+        chapter: {
+          select: { publicId: true },
+        },
+      },
+    });
+
+    return rows.map(({ chapter, ...row }) => ({
+      chapterPublicId: chapter.publicId,
+      ...row,
+    }));
+  }
+
+  async completeByPublicId(userId: number, dto: CompleteChapterPracticeByPublicIdInput) {
+    const chapterId = await this.resolveChapterId(dto.chapterPublicId);
+    const { chapterPublicId: _chapterPublicId, ...rest } = dto;
+    return this.complete(userId, { ...rest, chapterId });
   }
 
   async complete(userId: number, dto: CompleteChapterPracticeInput) {
@@ -160,6 +216,12 @@ export class ChapterProgressService {
     return { success: true };
   }
 
+  async touchByPublicId(userId: number, dto: TouchChapterPracticeByPublicIdInput) {
+    const chapterId = await this.resolveChapterId(dto.chapterPublicId);
+    const { chapterPublicId: _chapterPublicId, ...rest } = dto;
+    return this.touch(userId, { ...rest, chapterId });
+  }
+
   async reset(userId: number, dto: ResetChapterPracticeInput) {
     const chapter = await prisma.chapter.findFirst({
       where: {
@@ -196,5 +258,24 @@ export class ChapterProgressService {
     });
 
     return { success: true };
+  }
+
+  async resetByPublicId(userId: number, dto: ResetChapterPracticeByPublicIdInput) {
+    const chapterId = await this.resolveChapterId(dto.chapterPublicId);
+    const { chapterPublicId: _chapterPublicId, ...rest } = dto;
+    return this.reset(userId, { ...rest, chapterId });
+  }
+
+  private async resolveChapterId(chapterPublicId: string) {
+    const chapter = await prisma.chapter.findFirst({
+      where: {
+        publicId: chapterPublicId,
+        deletedAt: null,
+        course: { deletedAt: null },
+      },
+      select: { id: true },
+    });
+    if (!chapter) throw new HttpError(404, '章节不存在');
+    return chapter.id;
   }
 }

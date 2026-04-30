@@ -26,8 +26,8 @@ interface EditorState {
 const route = useRoute();
 const message = useMessage();
 const queryClient = useQueryClient();
-const courseId = computed(() => Number(route.params.courseId));
-const chapterId = computed(() => Number(route.params.chapterId));
+const coursePublicId = computed(() => String(route.params.coursePublicId || ''));
+const chapterPublicId = computed(() => String(route.params.chapterPublicId || ''));
 const activeSentenceId = ref<number | 'new'>('new');
 const batchVisible = ref(false);
 const batchInput = ref('');
@@ -46,13 +46,18 @@ const editor = reactive<EditorState>({
 });
 
 const courses = useQuery({ queryKey: ['courses'], queryFn: () => courseApi.list() });
-const chapters = useQuery({ queryKey: ['chapters', courseId], queryFn: () => chapterApi.list(courseId.value), enabled: computed(() => Boolean(courseId.value)) });
-const sentences = useQuery({ queryKey: ['sentences', chapterId], queryFn: () => sentenceApi.list(chapterId.value), enabled: computed(() => Boolean(chapterId.value)) });
-const course = computed(() => (courses.data.value || []).find((item) => item.id === courseId.value));
-const chapter = computed(() => (chapters.data.value || []).find((item) => item.id === chapterId.value));
+const course = computed(() => (courses.data.value || []).find((item) => item.publicId === coursePublicId.value));
+const courseId = computed(() => course.value?.id || 0);
+const chaptersQueryKey = computed(() => ['chapters', courseId.value] as const);
+const chapters = useQuery({ queryKey: chaptersQueryKey, queryFn: () => chapterApi.list(courseId.value), enabled: computed(() => Boolean(courseId.value)) });
+const chapter = computed(() => (chapters.data.value || []).find((item) => item.publicId === chapterPublicId.value));
+const chapterId = computed(() => chapter.value?.id || 0);
+const sentencesQueryKey = computed(() => ['sentences', chapterId.value] as const);
+const sentences = useQuery({ queryKey: sentencesQueryKey, queryFn: () => sentenceApi.list(chapterId.value), enabled: computed(() => Boolean(chapterId.value)) });
 const sortedSentences = computed(() => [...(sentences.data.value || [])].sort((a, b) => a.order - b.order));
 const activeSentence = computed(() => sortedSentences.value.find((item) => item.id === activeSentenceId.value) || null);
 const batchLines = computed(() => batchInput.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
+const canEditChapterSentences = computed(() => Boolean(chapterId.value));
 const batchPreviewRows = computed(() =>
   batchLines.value.map((line, index) => ({
     text: line,
@@ -199,15 +204,24 @@ function pipeTextToLearningUnits(englishText: string, splitText: string): Learni
   return rows;
 }
 
+function requireChapterId() {
+  const id = chapterId.value;
+  if (!id) {
+    throw new Error('章节信息还未加载完成，请稍后再试');
+  }
+  return id;
+}
+
 const saveMutation = useMutation({
   mutationFn: () => {
+    const currentChapterId = requireChapterId();
     const payload: Partial<Sentence> = {
       englishText: editor.englishText.trim(),
       chineseText: editor.chineseText.trim(),
       analysis: editor.analysis.trim(),
       audioUrl: editor.audioUrl.trim(),
       order: Number(editor.order || 1),
-      chapterId: chapterId.value,
+      chapterId: currentChapterId,
       wordMeta: cleanWordMeta(editor.wordMeta),
       learningUnits: cleanLearningUnits(editor.learningUnits),
       grammarUnits: cleanGrammarUnits(editor.grammarUnits),
@@ -217,7 +231,7 @@ const saveMutation = useMutation({
   onSuccess: async (saved) => {
     message.success('句子已保存');
     activeSentenceId.value = saved.id;
-    await queryClient.invalidateQueries({ queryKey: ['sentences', chapterId] });
+    await queryClient.invalidateQueries({ queryKey: sentencesQueryKey.value });
   },
   onError: (error) => message.error(resolveApiError(error)),
 });
@@ -280,7 +294,7 @@ const aiBatchMutation = useMutation({
   },
   onSuccess: async (summary) => {
     message.success(`批量补全完成：成功 ${summary.success} 条，失败 ${summary.failed} 条`);
-    await queryClient.invalidateQueries({ queryKey: ['sentences', chapterId] });
+    await queryClient.invalidateQueries({ queryKey: sentencesQueryKey.value });
   },
   onError: (error) => message.error(resolveApiError(error)),
 });
@@ -308,23 +322,35 @@ async function runBatchSplit() {
 }
 
 async function saveBatch() {
+  let currentChapterId: number;
+  try {
+    currentChapterId = requireChapterId();
+  } catch (error) {
+    message.error(resolveApiError(error));
+    return;
+  }
+
   const startOrder = sortedSentences.value.length + 1;
-  await Promise.all(
-    batchLines.value.map((line, index) =>
-      sentenceApi.create({
-        englishText: line,
-        chineseText: '',
-        order: startOrder + index,
-        chapterId: chapterId.value,
-        learningUnits: pipeTextToLearningUnits(line, batchSplitTexts.value[index] || ''),
-      }),
-    ),
-  );
-  message.success(`已录入 ${batchLines.value.length} 条句子`);
-  batchVisible.value = false;
-  batchInput.value = '';
-  batchSplitTexts.value = [];
-  await queryClient.invalidateQueries({ queryKey: ['sentences', chapterId] });
+  try {
+    await Promise.all(
+      batchLines.value.map((line, index) =>
+        sentenceApi.create({
+          englishText: line,
+          chineseText: '',
+          order: startOrder + index,
+          chapterId: currentChapterId,
+          learningUnits: pipeTextToLearningUnits(line, batchSplitTexts.value[index] || ''),
+        }),
+      ),
+    );
+    message.success(`已录入 ${batchLines.value.length} 条句子`);
+    batchVisible.value = false;
+    batchInput.value = '';
+    batchSplitTexts.value = [];
+    await queryClient.invalidateQueries({ queryKey: sentencesQueryKey.value });
+  } catch (error) {
+    message.error(resolveApiError(error));
+  }
 }
 
 watch(activeSentenceId, () => loadSentence(activeSentence.value));
@@ -339,14 +365,14 @@ watch(batchInput, () => {
 <template>
   <section class="editor-page">
     <header class="editor-hero page-card">
-      <NButton text @click="$router.push(`/studio/courses/${courseId}`)"><template #icon><Icon icon="lucide:chevron-left" /></template>返回章节</NButton>
+      <NButton text @click="$router.push(`/studio/courses/${coursePublicId}`)"><template #icon><Icon icon="lucide:chevron-left" /></template>返回章节</NButton>
       <div>
         <p class="kicker">Sentence Studio</p>
         <h2>{{ course?.title || '课程' }} / {{ chapter?.title || '章节' }}</h2>
       </div>
       <div class="hero-actions">
-        <NButton secondary @click="batchVisible = true"><template #icon><Icon icon="lucide:list-plus" /></template>批量录入</NButton>
-        <NButton type="primary" :loading="aiBatchMutation.isPending.value" @click="aiBatchMutation.mutate()"><template #icon><Icon icon="lucide:sparkles" /></template>批量 AI 补全</NButton>
+        <NButton secondary :disabled="!canEditChapterSentences" @click="batchVisible = true"><template #icon><Icon icon="lucide:list-plus" /></template>批量录入</NButton>
+        <NButton type="primary" :disabled="!canEditChapterSentences" :loading="aiBatchMutation.isPending.value" @click="aiBatchMutation.mutate()"><template #icon><Icon icon="lucide:sparkles" /></template>批量 AI 补全</NButton>
       </div>
     </header>
 
@@ -397,7 +423,7 @@ watch(batchInput, () => {
         </NTabs>
         <footer class="editor-footer">
           <NButton @click="resetEditor()">清空为新句子</NButton>
-          <NButton type="primary" :disabled="!editor.englishText.trim()" :loading="saveMutation.isPending.value" @click="saveMutation.mutate()">保存当前句子</NButton>
+          <NButton type="primary" :disabled="!canEditChapterSentences || !editor.englishText.trim()" :loading="saveMutation.isPending.value" @click="saveMutation.mutate()">保存当前句子</NButton>
         </footer>
       </main>
     </div>
@@ -431,7 +457,7 @@ watch(batchInput, () => {
           </div>
         </section>
       </div>
-      <template #footer><div class="modal-actions"><NButton @click="batchVisible = false">取消</NButton><NButton type="primary" :disabled="!batchLines.length" @click="saveBatch">确认录入</NButton></div></template>
+      <template #footer><div class="modal-actions"><NButton @click="batchVisible = false">取消</NButton><NButton type="primary" :disabled="!canEditChapterSentences || !batchLines.length" @click="saveBatch">确认录入</NButton></div></template>
     </NModal>
   </section>
 </template>

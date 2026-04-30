@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
-import { chapterIdParamSchema } from '@english/schemas';
 import confetti from 'canvas-confetti';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -41,10 +40,7 @@ const route = useRoute();
 const router = useRouter();
 const { currentUser } = useAuth();
 const { pronunciation } = usePronunciationPreference();
-const chapterId = computed(() => {
-  const parsed = chapterIdParamSchema.safeParse({ chapterId: route.params.chapterId });
-  return parsed.success ? parsed.data.chapterId : 0;
-});
+const chapterPublicId = computed(() => String(route.params.chapterPublicId || ''));
 const practiceLaunch = ref<PracticeLaunchOptions>({});
 const source = computed(() => (practiceLaunch.value.source === 'mine' ? 'mine' : 'market'));
 const startMode = computed<'restart' | 'resume'>(() => (practiceLaunch.value.start === 'resume' ? 'resume' : 'restart'));
@@ -81,17 +77,17 @@ const practiceDataReady = ref(false);
 const totalChecks = ref(0);
 const manualReplayCount = ref(0);
 const firstHitSentenceIndexes = ref<Set<number>>(new Set());
-const sentenceTryMap = ref<Record<number, number>>({});
+const sentenceTryMap = ref<Record<string, number>>({});
 const skippedCount = ref(0);
 const currentStreak = ref(0);
 const maxStreak = ref(0);
 const audioUnlocked = ref(false);
 const lessonChapters = ref<Chapter[]>([]);
-const navCourseId = ref(0);
+const navCoursePublicId = ref('');
 const chapterCompletionReported = ref(false);
 const answerCardRef = ref<InstanceType<typeof PracticeAnswerCard> | null>(null);
 const chapterProgress = ref<ChapterProgress | null>(null);
-const reviewRecordedSentenceIds = ref<Set<number>>(new Set());
+const reviewRecordedSentenceIds = ref<Set<string>>(new Set());
 let audioPlayer: HTMLAudioElement | null = null;
 let currentTtsObjectUrl: string | null = null;
 let timer: number | undefined;
@@ -118,31 +114,31 @@ const ttsPlaybackOptions = computed(() => ({
 }));
 const lastPracticeModeStorageKey = 'english.practice.lastMode.v1';
 function syncPracticeLaunchFromStorage() {
-  const stored = readPracticeLaunch(chapterId.value);
+  const stored = readPracticeLaunch(chapterPublicId.value);
   const legacy = readPracticeLaunchFromQuery(route.query);
   const nextLaunch = stored || legacy;
   practiceLaunch.value = {
-    courseId: nextLaunch.courseId,
+    coursePublicId: nextLaunch.coursePublicId,
     source: nextLaunch.source,
     start: nextLaunch.start,
     mode: nextLaunch.mode,
     segmented: nextLaunch.segmented,
   };
   if (!stored && Object.values(nextLaunch).some((value) => value !== undefined && value !== false)) {
-    writePracticeLaunch(chapterId.value, practiceLaunch.value);
+    writePracticeLaunch(chapterPublicId.value, practiceLaunch.value);
   }
 }
 
-function updatePracticeLaunchForChapter(chapter: number, overrides: PracticeLaunchOptions) {
+function updatePracticeLaunchForChapter(chapter: string, overrides: PracticeLaunchOptions) {
   const nextLaunch: PracticeLaunchOptions = {
-    courseId: overrides.courseId ?? (navCourseId.value || practiceLaunch.value.courseId),
+    coursePublicId: overrides.coursePublicId ?? (navCoursePublicId.value || practiceLaunch.value.coursePublicId),
     source: overrides.source ?? practiceLaunch.value.source ?? (source.value === 'mine' ? 'mine' : 'plaza'),
     start: overrides.start,
     mode: overrides.mode ?? practiceMode.value,
     segmented: overrides.segmented ?? segmentedPracticeEnabled.value,
   };
   writePracticeLaunch(chapter, nextLaunch);
-  if (chapter === chapterId.value) {
+  if (chapter === chapterPublicId.value) {
     practiceLaunch.value = nextLaunch;
   }
 }
@@ -194,8 +190,8 @@ type PracticeItemType = 'sentence' | 'chunk' | 'phrase_word';
 
 interface PracticeItem {
   key: string;
-  sentenceId: number;
-  chapterId: number;
+  sentencePublicId: string;
+  chapterPublicId: string;
   type: PracticeItemType;
   stage: 'word' | 'phrase' | 'sentence';
   promptText: string;
@@ -233,7 +229,7 @@ const practiceItems = computed<PracticeItem[]>(() => {
       .filter((unit): unit is LearningUnit => !!unit && !!unit.stage && !!unit.text)
       .sort((a, b) => a.order - b.order);
     const fallbackUnit: LearningUnit = {
-      id: `sentence-${sentence.id}-0`,
+      id: `sentence-${sentence.publicId}-0`,
       stage: 'sentence',
       text: sentence.englishText,
       order: 0,
@@ -255,9 +251,9 @@ const practiceItems = computed<PracticeItem[]>(() => {
         lowercaseWords.includes(item.word.trim().toLowerCase()),
       );
       items.push({
-        key: `${sentence.id}-${unit.stage}-${unit.order}`,
-        sentenceId: sentence.id,
-        chapterId: sentence.chapterId,
+        key: `${sentence.publicId}-${unit.stage}-${unit.order}`,
+        sentencePublicId: sentence.publicId,
+        chapterPublicId: sentence.chapterPublicId,
         type: toPracticeUnitType(unit),
         stage: unit.stage,
         promptText: answerText,
@@ -495,16 +491,16 @@ const words = computed(() =>
         .filter(Boolean)
     : [],
 );
-const currentChapterPos = computed(() => lessonChapters.value.findIndex((chapter) => chapter.id === chapterId.value));
-const prevChapterId = computed(() => {
+const currentChapterPos = computed(() => lessonChapters.value.findIndex((chapter) => chapter.publicId === chapterPublicId.value));
+const prevChapterPublicId = computed(() => {
   const pos = currentChapterPos.value;
   if (pos <= 0) return null;
-  return lessonChapters.value[pos - 1]?.id ?? null;
+  return lessonChapters.value[pos - 1]?.publicId ?? null;
 });
-const nextChapterId = computed(() => {
+const nextChapterPublicId = computed(() => {
   const pos = currentChapterPos.value;
   if (pos < 0 || pos >= lessonChapters.value.length - 1) return null;
-  return lessonChapters.value[pos + 1]?.id ?? null;
+  return lessonChapters.value[pos + 1]?.publicId ?? null;
 });
 const showCorrectionRow = computed(() => forcedRevealMistakes.value && wrongWordIndexes.value.length > 0);
 function modeCheckpointIndexFor(
@@ -538,11 +534,11 @@ const canResumeFromCheckpoint = computed(() => {
   const checkpointIndex = modeCheckpointIndex(chapterProgress.value, practiceMode.value);
   return checkpointIndex > 0 && checkpointIndex < practiceItems.value.length;
 });
-const currentChapter = computed(() => lessonChapters.value.find((chapter) => chapter.id === chapterId.value) || null);
+const currentChapter = computed(() => lessonChapters.value.find((chapter) => chapter.publicId === chapterPublicId.value) || null);
 const currentSourceSentenceIndex = computed(() => {
-  const sentenceId = currentSentence.value?.id;
-  if (!sentenceId) return 0;
-  const index = sentences.value.findIndex((sentence) => sentence.id === sentenceId);
+  const sentencePublicId = currentSentence.value?.publicId;
+  if (!sentencePublicId) return 0;
+  const index = sentences.value.findIndex((sentence) => sentence.publicId === sentencePublicId);
   return index >= 0 ? index : 0;
 });
 const visibleReadyPromptItems = computed(() => practiceItems.value);
@@ -599,19 +595,19 @@ function markCurrentItemCompleted() {
 }
 
 function getCheckpointSnapshot() {
-  if (!chapterId.value) return null;
+  if (!chapterPublicId.value) return null;
   const currentIndex = practiceItemIndex.value;
   const nextPracticeItemIndex =
     showAnswer.value && currentIndex < practiceItems.value.length - 1 ? currentIndex + 1 : currentIndex;
   const nextPracticeItem = practiceItems.value[nextPracticeItemIndex] || null;
   const nextSentenceIndex = nextPracticeItem
     ? Math.max(
-        sentences.value.findIndex((sentence) => sentence.id === nextPracticeItem.sentenceId),
+        sentences.value.findIndex((sentence) => sentence.publicId === nextPracticeItem.sentencePublicId),
         0,
       )
     : currentSourceSentenceIndex.value;
   const checkpointKey = [
-    chapterId.value,
+    chapterPublicId.value,
     practiceMode.value,
     segmentedPracticeEnabled.value ? 'segmented' : 'normal',
     nextSentenceIndex,
@@ -657,7 +653,7 @@ async function persistPracticeProgress(options?: { force?: boolean }) {
   if (!audioUnlocked.value) return;
   if (summaryVisible.value) return;
   if (chapterCompletionReported.value) return;
-  if (!chapterId.value) return;
+  if (!chapterPublicId.value) return;
 
   const snapshot = getCheckpointSnapshot();
   if (!snapshot) return;
@@ -673,7 +669,7 @@ async function persistPracticeProgress(options?: { force?: boolean }) {
   isPersistingProgress = true;
   try {
     await touchChapterProgress(
-      chapterId.value,
+      chapterPublicId.value,
       practiceMode.value,
       durationDelta,
       snapshot.nextSentenceIndex,
@@ -844,7 +840,7 @@ async function maybeReportChapterCompletionForListening() {
   chapterCompletionReported.value = true;
   const durationDelta = Math.max(elapsedSeconds.value - lastPersistedElapsedSeconds, 0);
   await reportChapterCompletion(
-    chapterId.value,
+    chapterPublicId.value,
     practiceMode.value,
     durationDelta,
     currentSourceSentenceIndex.value,
@@ -912,11 +908,11 @@ function syncInitialSentenceIndex() {
 }
 
 function rememberLastPracticeMode() {
-  if (typeof window === 'undefined' || !chapterId.value) return;
+  if (typeof window === 'undefined' || !chapterPublicId.value) return;
   try {
     const raw = window.localStorage.getItem(lastPracticeModeStorageKey);
     const map = raw ? JSON.parse(raw) : {};
-    map[String(chapterId.value)] = practiceMode.value;
+    map[chapterPublicId.value] = practiceMode.value;
     window.localStorage.setItem(lastPracticeModeStorageKey, JSON.stringify(map));
   } catch {
     // Ignore local preference persistence failures.
@@ -942,55 +938,55 @@ function resetAudioState(options?: { keepUnlocked?: boolean }) {
 }
 
 async function resolveLessonNavigation() {
-  const launchCourseId = Number(practiceLaunch.value.courseId || 0);
-  if (Number.isFinite(launchCourseId) && launchCourseId > 0) {
-    navCourseId.value = launchCourseId;
-    await addLearnedCourse(launchCourseId).catch(() => undefined);
-    const course = await getCourse(launchCourseId);
-    lessonChapters.value = [...(course.chapters || [])].sort((a, b) => a.order - b.order || a.id - b.id);
+  const launchCoursePublicId = practiceLaunch.value.coursePublicId;
+  if (launchCoursePublicId) {
+    navCoursePublicId.value = launchCoursePublicId;
+    await addLearnedCourse(launchCoursePublicId).catch(() => undefined);
+    const course = await getCourse(launchCoursePublicId);
+    lessonChapters.value = [...(course.chapters || [])].sort((a, b) => a.order - b.order || a.publicId.localeCompare(b.publicId));
     return;
   }
 
   const courses = await getCourses();
-  const matchedCourse = courses.find((course) => (course.chapters || []).some((chapter) => chapter.id === chapterId.value));
+  const matchedCourse = courses.find((course) => (course.chapters || []).some((chapter) => chapter.publicId === chapterPublicId.value));
   if (!matchedCourse) {
     lessonChapters.value = [];
-    navCourseId.value = 0;
+    navCoursePublicId.value = '';
     return;
   }
 
-  navCourseId.value = matchedCourse.id;
-  lessonChapters.value = [...(matchedCourse.chapters || [])].sort((a, b) => a.order - b.order || a.id - b.id);
+  navCoursePublicId.value = matchedCourse.publicId;
+  lessonChapters.value = [...(matchedCourse.chapters || [])].sort((a, b) => a.order - b.order || a.publicId.localeCompare(b.publicId));
 }
 
 async function loadCurrentChapterProgress() {
-  const progressList = await getMyChapterProgress(navCourseId.value || undefined).catch(() => []);
-  chapterProgress.value = progressList.find((item) => item.chapterId === chapterId.value) || null;
+  const progressList = await getMyChapterProgress(navCoursePublicId.value || undefined).catch(() => []);
+  chapterProgress.value = progressList.find((item) => item.chapterPublicId === chapterPublicId.value) || null;
 }
 
 function goPrevLesson() {
-  if (!prevChapterId.value) return;
-  updatePracticeLaunchForChapter(prevChapterId.value, { start: undefined });
+  if (!prevChapterPublicId.value) return;
+  updatePracticeLaunchForChapter(prevChapterPublicId.value, { start: undefined });
   router.push({
     name: 'practice',
-    params: { chapterId: prevChapterId.value },
+    params: { chapterPublicId: prevChapterPublicId.value },
   });
 }
 
 function goNextLesson() {
-  if (!nextChapterId.value) return;
-  updatePracticeLaunchForChapter(nextChapterId.value, { start: undefined });
+  if (!nextChapterPublicId.value) return;
+  updatePracticeLaunchForChapter(nextChapterPublicId.value, { start: undefined });
   router.push({
     name: 'practice',
-    params: { chapterId: nextChapterId.value },
+    params: { chapterPublicId: nextChapterPublicId.value },
   });
 }
 
-async function loadPracticeChapterData(id: number) {
-  if (!id) return;
+async function loadPracticeChapterData(publicId: string) {
+  if (!publicId) return;
   practiceDataReady.value = false;
   resetAudioState();
-  sentences.value = await getChapterSentences(id);
+  sentences.value = await getChapterSentences(publicId);
   await resolveLessonNavigation();
   await loadCurrentChapterProgress();
   resetPractice();
@@ -1068,10 +1064,10 @@ async function leaveToChapterList() {
   await persistExitPracticeProgress();
   exitPromptVisible.value = false;
   pausePromptVisible.value = false;
-  if (navCourseId.value) {
+  if (navCoursePublicId.value) {
     router.push({
       name: source.value === 'mine' ? 'course-mine' : 'course-plaza',
-      params: { courseId: navCourseId.value },
+      params: { coursePublicId: navCoursePublicId.value },
     });
     return;
   }
@@ -1146,7 +1142,7 @@ async function confirmPracticeModeSwitch() {
 
   await persistPracticeProgress({ force: true });
   const nextSegmented = nextMode === 'listening' ? false : segmentedPracticeEnabled.value;
-  await resetChapterProgress(chapterId.value, nextMode, nextSegmented).catch(() => undefined);
+  await resetChapterProgress(chapterPublicId.value, nextMode, nextSegmented).catch(() => undefined);
   if (chapterProgress.value) {
     if (nextMode === 'translate') {
       if (nextSegmented) chapterProgress.value.translateSegmentedPracticeItemIndex = 0;
@@ -1161,14 +1157,14 @@ async function confirmPracticeModeSwitch() {
   modeSwitchPromptVisible.value = false;
   pendingSwitchMode.value = null;
   learningContentVisible.value = false;
-  updatePracticeLaunchForChapter(chapterId.value, {
+  updatePracticeLaunchForChapter(chapterPublicId.value, {
     start: 'restart',
     mode: nextMode,
     segmented: nextSegmented,
   });
   await router.replace({
     name: 'practice',
-    params: { chapterId: chapterId.value },
+    params: { chapterPublicId: chapterPublicId.value },
   });
 }
 
@@ -1177,13 +1173,13 @@ async function toggleSegmentedPractice(nextValue: boolean) {
   await persistPracticeProgress({ force: true });
   learningContentVisible.value = false;
   const nextCheckpointIndex = modeCheckpointIndexFor(chapterProgress.value, practiceMode.value, nextValue);
-  updatePracticeLaunchForChapter(chapterId.value, {
+  updatePracticeLaunchForChapter(chapterPublicId.value, {
     start: nextCheckpointIndex > 0 ? 'resume' : 'restart',
     segmented: nextValue,
   });
   await router.replace({
     name: 'practice',
-    params: { chapterId: chapterId.value },
+    params: { chapterPublicId: chapterPublicId.value },
   });
 }
 
@@ -1202,7 +1198,7 @@ function closeResetPrompt() {
 }
 
 async function confirmResetProgress() {
-  await resetChapterProgress(chapterId.value, practiceMode.value, segmentedPracticeEnabled.value).catch(() => undefined);
+  await resetChapterProgress(chapterPublicId.value, practiceMode.value, segmentedPracticeEnabled.value).catch(() => undefined);
   if (chapterProgress.value) {
     if (practiceMode.value === 'translate') {
       if (segmentedPracticeEnabled.value) chapterProgress.value.translateSegmentedPracticeItemIndex = 0;
@@ -1216,10 +1212,10 @@ async function confirmResetProgress() {
 
   resetPromptVisible.value = false;
   learningContentVisible.value = false;
-  updatePracticeLaunchForChapter(chapterId.value, { start: 'restart' });
+  updatePracticeLaunchForChapter(chapterPublicId.value, { start: 'restart' });
   await router.replace({
     name: 'practice',
-    params: { chapterId: chapterId.value },
+    params: { chapterPublicId: chapterPublicId.value },
   });
 }
 
@@ -1285,20 +1281,20 @@ function playErrorFx() {
 }
 
 async function maybeRecordReviewSentence(wrongCount: number) {
-  const sentenceId = currentPracticeItem.value?.sentenceId;
+  const sentencePublicId = currentPracticeItem.value?.sentencePublicId;
   const threshold = autoAddReviewAfter.value;
-  if (!sentenceId || !threshold || wrongCount < threshold) return;
-  if (reviewRecordedSentenceIds.value.has(sentenceId)) return;
+  if (!sentencePublicId || !threshold || wrongCount < threshold) return;
+  if (reviewRecordedSentenceIds.value.has(sentencePublicId)) return;
 
   const next = new Set(reviewRecordedSentenceIds.value);
-  next.add(sentenceId);
+  next.add(sentencePublicId);
   reviewRecordedSentenceIds.value = next;
 
   try {
-    await recordReviewSentence(sentenceId, wrongCount);
+    await recordReviewSentence(sentencePublicId, wrongCount);
   } catch {
     const rollback = new Set(reviewRecordedSentenceIds.value);
-    rollback.delete(sentenceId);
+    rollback.delete(sentencePublicId);
     reviewRecordedSentenceIds.value = rollback;
   }
 }
@@ -1316,7 +1312,7 @@ function checkWord(index: number) {
   if (practiceItemIndex.value === practiceItems.value.length - 1 && !chapterCompletionReported.value) {
     chapterCompletionReported.value = true;
     void reportChapterCompletion(
-      chapterId.value,
+      chapterPublicId.value,
       practiceMode.value,
       Math.max(elapsedSeconds.value - lastPersistedElapsedSeconds, 0),
       currentSourceSentenceIndex.value,
@@ -1593,7 +1589,7 @@ watch(audioUnlocked, (ready) => {
 });
 
 onMounted(async () => {
-  if (!chapterId.value) return;
+  if (!chapterPublicId.value) return;
   completedSentenceIndexes.value = new Set();
   firstHitSentenceIndexes.value = new Set();
   sentenceTryMap.value = {};
@@ -1623,9 +1619,9 @@ onMounted(async () => {
   reducedMotionMediaQuery.addEventListener('change', handleReducedMotionChange);
   syncPracticeLaunchFromStorage();
   if (Object.keys(route.query).length) {
-    void router.replace({ name: 'practice', params: { chapterId: chapterId.value } });
+    void router.replace({ name: 'practice', params: { chapterPublicId: chapterPublicId.value } });
   }
-  await loadPracticeChapterData(chapterId.value);
+  await loadPracticeChapterData(chapterPublicId.value);
   nextTick(() => rowRef.value?.focusWord(activeWordIndex.value));
   setTimeout(() => rowRef.value?.focusWord(activeWordIndex.value), 0);
   setTimeout(() => rowRef.value?.focusWord(activeWordIndex.value), 120);
@@ -1643,14 +1639,14 @@ onMounted(async () => {
 });
 
 watch(
-  () => [chapterId.value, practiceMode.value, startMode.value, segmentedPracticeEnabled.value] as const,
-  async ([nextChapterId, nextMode, nextStart, nextSegmented], [prevChapterId, prevMode, prevStart, prevSegmented]) => {
-    if (!nextChapterId) return;
-    if (nextChapterId !== prevChapterId) {
+  () => [chapterPublicId.value, practiceMode.value, startMode.value, segmentedPracticeEnabled.value] as const,
+  async ([nextChapterPublicId, nextMode, nextStart, nextSegmented], [prevChapterPublicId, prevMode, prevStart, prevSegmented]) => {
+    if (!nextChapterPublicId) return;
+    if (nextChapterPublicId !== prevChapterPublicId) {
       syncPracticeLaunchFromStorage();
     }
     if (
-      nextChapterId === prevChapterId &&
+      nextChapterPublicId === prevChapterPublicId &&
       nextMode === prevMode &&
       nextStart === prevStart &&
       nextSegmented === prevSegmented
@@ -1658,12 +1654,12 @@ watch(
       return;
     }
     chapterCompletionReported.value = false;
-    await loadPracticeChapterData(nextChapterId);
+    await loadPracticeChapterData(nextChapterPublicId);
   },
 );
 
 watch(
-  () => [chapterId.value, practiceMode.value] as const,
+  () => [chapterPublicId.value, practiceMode.value] as const,
   () => rememberLastPracticeMode(),
   { immediate: true },
 );
@@ -1693,7 +1689,7 @@ onBeforeUnmount(() => {
           <Icon icon="solar:alt-arrow-left-linear" class="text-lg" />
         </button>
         <div class="flex min-w-0 flex-wrap items-center gap-2.5">
-          <strong class="truncate text-base font-black md:text-lg">{{ currentChapter?.title || `Chapter ${chapterId}` }}</strong>
+          <strong class="truncate text-base font-black md:text-lg">{{ currentChapter?.title || 'Chapter' }}</strong>
           <span class="shrink-0 text-sm text-base-content/55">({{ practiceItemIndex + 1 }} / {{ practiceItems.length || 0 }})</span>
         </div>
       </div>
@@ -2240,7 +2236,7 @@ onBeforeUnmount(() => {
         </section>
 
         <footer class="summary-actions flex flex-wrap justify-end gap-2 border-t border-base-300 px-4 py-3 lg:px-5">
-          <button type="button" class="btn btn-outline btn-sm gap-1.5 rounded-full" :disabled="!prevChapterId" @click="goPrevLesson">
+          <button type="button" class="btn btn-outline btn-sm gap-1.5 rounded-full" :disabled="!prevChapterPublicId" @click="goPrevLesson">
             <Icon icon="solar:alt-arrow-left-linear" class="text-base" />
             <span>上一课</span>
           </button>
@@ -2248,7 +2244,7 @@ onBeforeUnmount(() => {
             <Icon icon="solar:restart-linear" class="text-base" />
             <span>再来一次</span>
           </button>
-          <button type="button" class="btn btn-primary btn-sm gap-1.5 rounded-full" :disabled="!nextChapterId" @click="goNextLesson">
+          <button type="button" class="btn btn-primary btn-sm gap-1.5 rounded-full" :disabled="!nextChapterPublicId" @click="goNextLesson">
             <span>下一课</span>
             <Icon icon="solar:alt-arrow-right-linear" class="text-base" />
           </button>

@@ -34,6 +34,7 @@ model User {
 
 model Course {
   id             Int                 @id @default(autoincrement())
+  publicId       String?             @unique
   title          String
   description    String?
   coverKey       String?
@@ -89,6 +90,7 @@ model CourseCategory {
 
 model Chapter {
   id             Int                   @id @default(autoincrement())
+  publicId       String?               @unique
   title          String
   description    String?
   order          Int                   @default(0)
@@ -136,6 +138,7 @@ model UserChapterProgress {
 
 model Sentence {
   id            Int      @id @default(autoincrement())
+  publicId      String?  @unique
   englishText   String
   chineseText   String?
   audioUrl      String?

@@ -23,13 +23,13 @@ const router = createRouter({
         { path: 'users', name: 'users', component: () => import('@/pages/UsersPage.vue'), meta: { title: '用户管理', wide: true } },
         { path: 'studio', name: 'studio', component: () => import('@/pages/studio/StudioCoursesPage.vue'), meta: { title: '课程一体化', wide: true } },
         {
-          path: 'studio/courses/:courseId',
+          path: 'studio/courses/:coursePublicId',
           name: 'studio-course',
           component: () => import('@/pages/studio/StudioChaptersPage.vue'),
           meta: { title: '章节工作台', wide: true },
         },
         {
-          path: 'studio/courses/:courseId/chapters/:chapterId',
+          path: 'studio/courses/:coursePublicId/chapters/:chapterPublicId',
           name: 'studio-chapter',
           component: () => import('@/pages/studio/StudioChapterEditorPage.vue'),
           meta: { title: '句子工作台', wide: true },

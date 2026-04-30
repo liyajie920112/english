@@ -1,6 +1,7 @@
 import { type CreateChapterInput, type UpdateChapterInput } from '@english/schemas';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
+import { createUniqueChapterPublicId } from '../../lib/public-id';
 import { toSentenceApiShape } from '../sentences/sentence-structure';
 
 export class ChaptersService {
@@ -11,10 +12,10 @@ export class ChaptersService {
     });
     if (!course) throw new HttpError(404, '所属课程不存在');
 
-    return prisma.chapter.create({ data: dto });
+    return prisma.chapter.create({ data: { ...dto, publicId: await createUniqueChapterPublicId() } });
   }
 
-  findAll(courseId?: number) {
+  findAllAdmin(courseId?: number) {
     return prisma.chapter.findMany({
       where: {
         deletedAt: null,
@@ -27,7 +28,41 @@ export class ChaptersService {
     });
   }
 
-  async findOne(id: number) {
+  async findAllPublic(coursePublicId?: string) {
+    const chapters = await prisma.chapter.findMany({
+      where: {
+        deletedAt: null,
+        publicId: { not: null },
+        ...(coursePublicId
+          ? {
+              course: {
+                publicId: coursePublicId,
+                deletedAt: null,
+              },
+            }
+          : {
+              course: {
+                deletedAt: null,
+              },
+            }),
+      },
+      orderBy: [{ order: 'asc' }, { id: 'asc' }],
+      include: {
+        _count: { select: { sentences: true } },
+        course: { select: { publicId: true } },
+      },
+    });
+    return chapters.map(({ _count, course, ...chapter }) => ({
+      publicId: chapter.publicId,
+      title: chapter.title,
+      description: chapter.description,
+      order: chapter.order,
+      coursePublicId: course.publicId,
+      sentenceCount: _count?.sentences ?? 0,
+    }));
+  }
+
+  async findOneAdmin(id: number) {
     const chapter = await prisma.chapter.findFirst({
       where: { id, deletedAt: null },
       include: {

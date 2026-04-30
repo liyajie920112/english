@@ -21,7 +21,12 @@ const courseRows = computed(() => courses.data.value || []);
 
     <NSpin :show="courses.isLoading.value">
       <div class="studio-grid">
-        <article v-for="course in courseRows" :key="course.id" class="studio-course page-card" @click="$router.push(`/studio/courses/${course.id}`)">
+        <article
+          v-for="course in courseRows"
+          :key="course.id"
+          class="studio-course page-card"
+          @click="course.publicId && $router.push(`/studio/courses/${course.publicId}`)"
+        >
           <div class="cover" :style="{ backgroundImage: course.coverUrl ? `url(${course.coverUrl})` : undefined }">
             <span v-if="!course.coverUrl">{{ course.title.slice(0, 2) }}</span>
           </div>

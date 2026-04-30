@@ -178,6 +178,7 @@ export const generateCourseCoverBodySchema = z.object({
   categoryName: z.string().trim().max(80, { message: '分类名称不能超过80个字符' }).optional(),
   description: z.string().trim().max(500, { message: '课程描述不能超过500个字符' }).optional(),
   prompt: z.string().trim().max(1200, { message: '提示词不能超过1200个字符' }).optional(),
+  coursePublicId: z.string().trim().optional(),
   size: z
     .string()
     .trim()
@@ -888,7 +889,7 @@ export class AiService {
     return '.png';
   }
 
-  private async persistGeneratedCoverToCos(imageUrl: string) {
+  private async persistGeneratedCoverToCos(imageUrl: string, coursePublicId?: string) {
     const response = await fetch(imageUrl);
     if (!response.ok) {
       throw new HttpError(502, `下载生成封面失败: ${response.status}`);
@@ -901,8 +902,13 @@ export class AiService {
     }
 
     const contentType = response.headers.get('content-type') || 'image/png';
-    const datePrefix = new Date().toISOString().slice(0, 10).replace(/-/g, '/');
-    const key = `course-covers/ai-generated/${datePrefix}/${randomUUID()}${this.extensionByContentType(contentType)}`;
+    const extension = this.extensionByContentType(contentType);
+
+    if (coursePublicId) {
+      return this.storageService.putCourseCover(coursePublicId, buffer, `cover${extension}`, contentType);
+    }
+
+    const key = `course-covers/draft/${randomUUID()}${extension}`;
 
     await this.storageService.putObject(key, buffer, contentType);
     const url = this.storageService.getPublicObjectUrl(key);
@@ -2090,7 +2096,7 @@ export class AiService {
     }
 
     try {
-      const stored = await this.persistGeneratedCoverToCos(imageUrl);
+      const stored = await this.persistGeneratedCoverToCos(imageUrl, input.coursePublicId);
       return {
         model: 'Cogview-3-Flash',
         imageUrl,

@@ -30,6 +30,10 @@ const FIELD_LABELS: Record<string, string> = {
   password: '密码',
   avatarUrl: '头像链接',
   coverKey: '封面对象键',
+  publicId: '公开标识',
+  coursePublicId: '课程',
+  chapterPublicId: '章节',
+  sentencePublicId: '句子',
   title: '标题',
   description: '描述',
   courseId: '课程',
@@ -221,6 +225,16 @@ const positiveInt = (label: string) =>
     .coerce.number({ error: `${label}不能为空` })
     .int({ message: `${label}必须为整数` })
     .positive({ message: `${label}必须为正整数` });
+
+const publicId = (label: string, prefix: 'crs' | 'chp' | 'sen') =>
+  z
+    .string({ error: `${label}不能为空` })
+    .trim()
+    .regex(new RegExp(`^${prefix}_[A-Za-z0-9_-]{12}$`), { message: `${label}不存在` });
+
+export const coursePublicIdSchema = publicId('课程', 'crs');
+export const chapterPublicIdSchema = publicId('章节', 'chp');
+export const sentencePublicIdSchema = publicId('句子', 'sen');
 
 const nonNegativeInt = (label: string) =>
   z
@@ -439,6 +453,18 @@ export const chapterIdParamSchema = z.object({
   chapterId: positiveInt('章节ID'),
 });
 
+export const coursePublicIdParamSchema = z.object({
+  coursePublicId: coursePublicIdSchema,
+});
+
+export const chapterPublicIdParamSchema = z.object({
+  chapterPublicId: chapterPublicIdSchema,
+});
+
+export const sentencePublicIdParamSchema = z.object({
+  sentencePublicId: sentencePublicIdSchema,
+});
+
 export const userIdParamSchema = z.object({
   userId: positiveInt('用户ID'),
 });
@@ -452,6 +478,7 @@ export const chapterListQuerySchema = z
       .refine((v) => v === undefined || (Number.isInteger(v) && v > 0), {
         message: '课程ID必须为正整数',
       }),
+    coursePublicId: coursePublicIdSchema.optional(),
   })
   .strict();
 
@@ -464,6 +491,7 @@ export const sentenceListQuerySchema = z
       .refine((v) => v === undefined || (Number.isInteger(v) && v > 0), {
         message: '章节ID必须为正整数',
       }),
+    chapterPublicId: chapterPublicIdSchema.optional(),
   })
   .strict();
 
@@ -653,6 +681,10 @@ export const createLearnedCourseSchema = z.object({
   courseId: positiveInt('课程'),
 });
 
+export const createLearnedCourseByPublicIdSchema = z.object({
+  coursePublicId: coursePublicIdSchema,
+});
+
 export const completeChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
   practiceMode: practiceModeSchema,
@@ -661,6 +693,10 @@ export const completeChapterPracticeSchema = z.object({
   currentSentenceIndex: nonNegativeInt('当前句序').optional(),
   currentPracticeItemIndex: nonNegativeInt('当前练习项序号').optional(),
 });
+
+export const completeChapterPracticeByPublicIdSchema = completeChapterPracticeSchema
+  .omit({ chapterId: true })
+  .extend({ chapterPublicId: chapterPublicIdSchema });
 
 export const touchChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
@@ -671,16 +707,28 @@ export const touchChapterPracticeSchema = z.object({
   currentPracticeItemIndex: nonNegativeInt('当前练习项序号').optional(),
 });
 
+export const touchChapterPracticeByPublicIdSchema = touchChapterPracticeSchema
+  .omit({ chapterId: true })
+  .extend({ chapterPublicId: chapterPublicIdSchema });
+
 export const resetChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
   practiceMode: practiceModeSchema,
   segmented: z.boolean().optional(),
 });
 
+export const resetChapterPracticeByPublicIdSchema = resetChapterPracticeSchema
+  .omit({ chapterId: true })
+  .extend({ chapterPublicId: chapterPublicIdSchema });
+
 export const recordReviewSentenceSchema = z.object({
   sentenceId: positiveInt('句子'),
   wrongCount: nonNegativeInt('错误次数').optional(),
 });
+
+export const recordReviewSentenceByPublicIdSchema = recordReviewSentenceSchema
+  .omit({ sentenceId: true })
+  .extend({ sentencePublicId: sentencePublicIdSchema });
 
 export const chapterProgressQuerySchema = z
   .object({
@@ -691,12 +739,16 @@ export const chapterProgressQuerySchema = z
       .refine((v) => v === undefined || (Number.isInteger(v) && v > 0), {
         message: '课程ID必须为正整数',
       }),
+    coursePublicId: coursePublicIdSchema.optional(),
   })
   .strict();
 
 export type IdParam = z.infer<typeof idParamSchema>;
 export type CourseIdParam = z.infer<typeof courseIdParamSchema>;
 export type ChapterIdParam = z.infer<typeof chapterIdParamSchema>;
+export type CoursePublicIdParam = z.infer<typeof coursePublicIdParamSchema>;
+export type ChapterPublicIdParam = z.infer<typeof chapterPublicIdParamSchema>;
+export type SentencePublicIdParam = z.infer<typeof sentencePublicIdParamSchema>;
 export type UserIdParam = z.infer<typeof userIdParamSchema>;
 export type ChapterListQuery = z.infer<typeof chapterListQuerySchema>;
 export type SentenceListQuery = z.infer<typeof sentenceListQuerySchema>;
@@ -726,8 +778,13 @@ export type UpdateChapterInput = z.infer<typeof updateChapterSchema>;
 export type CreateSentenceInput = z.infer<typeof createSentenceSchema>;
 export type UpdateSentenceInput = z.infer<typeof updateSentenceSchema>;
 export type CreateLearnedCourseInput = z.infer<typeof createLearnedCourseSchema>;
+export type CreateLearnedCourseByPublicIdInput = z.infer<typeof createLearnedCourseByPublicIdSchema>;
 export type CompleteChapterPracticeInput = z.infer<typeof completeChapterPracticeSchema>;
+export type CompleteChapterPracticeByPublicIdInput = z.infer<typeof completeChapterPracticeByPublicIdSchema>;
 export type TouchChapterPracticeInput = z.infer<typeof touchChapterPracticeSchema>;
+export type TouchChapterPracticeByPublicIdInput = z.infer<typeof touchChapterPracticeByPublicIdSchema>;
 export type RecordReviewSentenceInput = z.infer<typeof recordReviewSentenceSchema>;
+export type RecordReviewSentenceByPublicIdInput = z.infer<typeof recordReviewSentenceByPublicIdSchema>;
 export type ChapterProgressQuery = z.infer<typeof chapterProgressQuerySchema>;
 export type ResetChapterPracticeInput = z.infer<typeof resetChapterPracticeSchema>;
+export type ResetChapterPracticeByPublicIdInput = z.infer<typeof resetChapterPracticeByPublicIdSchema>;

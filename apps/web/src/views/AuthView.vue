@@ -2,15 +2,22 @@
 import { Icon } from '@iconify/vue';
 import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import BrandPanel from '../components/auth/BrandPanel.vue';
+import FeatureList from '../components/auth/FeatureList.vue';
+import LoginCard from '../components/auth/LoginCard.vue';
+import LoginTabs, { type LoginTabMode } from '../components/auth/LoginTabs.vue';
 import { sendPhoneCode } from '../api/auth';
 import { useAuth } from '../composables/useAuth';
+
+type AuthMode = LoginTabMode | 'register';
+type AgreementTarget = 'code-login' | 'password-login' | 'register';
 
 const router = useRouter();
 const route = useRoute();
 const { loginWithCode, loginWithPassword, registerWithPassword, verifyResetCodeForAccount, resetPasswordForAccount } =
   useAuth();
 
-const mode = ref<'code-login' | 'password-login' | 'register'>('code-login');
+const mode = ref<AuthMode>('password-login');
 const passwordSubMode = ref<'login' | 'verify-code' | 'reset-password'>('login');
 const forgotPasswordVisible = ref(false);
 const pending = ref(false);
@@ -19,10 +26,16 @@ const smsCountdown = ref(0);
 const errorMessage = ref('');
 const successMessage = ref('');
 const agreementConfirmVisible = ref(false);
-const agreementConfirmTarget = ref<'code-login' | 'password-login' | 'register' | null>(null);
+const agreementConfirmTarget = ref<AgreementTarget | null>(null);
 const agreedCodeLogin = ref(false);
 const agreedPasswordLogin = ref(false);
 const agreedRegister = ref(false);
+const rememberPassword = ref(true);
+const showPasswordLogin = ref(false);
+const showRegisterPassword = ref(false);
+const showRegisterConfirmPassword = ref(false);
+const showResetPassword = ref(false);
+const showResetConfirmPassword = ref(false);
 
 const codeLoginForm = ref({
   account: '13800000000',
@@ -81,21 +94,22 @@ const redirectTo = computed(() => {
   return typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/';
 });
 
-const panelTitle = computed(() => {
-  if (mode.value === 'register') return '创建账号';
-  return '欢迎回来';
-});
+const loginTabMode = computed<LoginTabMode>(() => (mode.value === 'register' ? 'password-login' : mode.value));
+
+const cardTitle = computed(() => (mode.value === 'register' ? '创建小鸟英语账号' : '欢迎登录小鸟英语'));
+
+const cardSubtitle = computed(() => (mode.value === 'register' ? '填写信息，开启你的学习旅程' : '选择适合你的方式登录'));
 
 const forgotModalTitle = computed(() =>
   passwordSubMode.value === 'verify-code' ? '找回密码 - 验证身份' : '找回密码 - 设置新密码',
 );
 
-function openAgreementConfirm(target: 'code-login' | 'password-login' | 'register') {
+function openAgreementConfirm(target: AgreementTarget) {
   agreementConfirmTarget.value = target;
   agreementConfirmVisible.value = true;
 }
 
-function switchMode(nextMode: 'code-login' | 'password-login' | 'register') {
+function switchMode(nextMode: AuthMode) {
   mode.value = nextMode;
   clearAllFieldErrors();
   errorMessage.value = '';
@@ -462,13 +476,9 @@ async function handleSendSmsCode(target: 'code-login' | 'register' | 'reset-pass
 }
 
 function smsButtonText(target: 'code-login' | 'register' | 'reset-password') {
-  if (sendingCodeTarget.value === target) {
-    return '发送中...';
-  }
-  if (smsCountdown.value > 0) {
-    return `${smsCountdown.value}s后重发`;
-  }
-  return '发送验证码';
+  if (sendingCodeTarget.value === target) return '发送中...';
+  if (smsCountdown.value > 0) return `${smsCountdown.value}s后重发`;
+  return '获取验证码';
 }
 
 function cancelAgreementConfirm() {
@@ -478,9 +488,7 @@ function cancelAgreementConfirm() {
 
 async function confirmAgreementAndContinue() {
   const target = agreementConfirmTarget.value;
-  if (!target) {
-    return;
-  }
+  if (!target) return;
 
   if (target === 'code-login') {
     agreedCodeLogin.value = true;
@@ -511,154 +519,126 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="auth-page h-screen overflow-hidden bg-[#ffffff]">
+  <div class="auth-page">
     <div
       v-if="agreementConfirmVisible"
-      class="fixed inset-0 z-[120] flex items-center justify-center bg-[#000000]/30 px-4"
+      class="fixed inset-0 z-[120] flex items-center justify-center bg-[#06233d]/34 px-4 backdrop-blur-[2px]"
       @click.self="cancelAgreementConfirm"
     >
-      <div class="w-full max-w-sm rounded-xl bg-[#ffffff] p-5 shadow-xl">
-        <h3 class="text-base font-bold text-[#000000f2]">确认同意条款</h3>
-        <p class="mt-2 text-sm leading-6 text-[#615d59]/80">继续前需要同意服务条款与隐私政策，是否确认并勾选？</p>
-        <div class="mt-4 flex justify-end gap-2">
-          <button
-            type="button"
-            class="h-9 rounded-lg px-4 text-sm font-semibold text-[#615d59] transition hover:bg-[#f6f5f4]"
-            @click="cancelAgreementConfirm"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            class="h-9 rounded-lg bg-[#0075de] px-4 text-sm font-semibold text-[#ffffff] transition hover:opacity-95"
-            @click="confirmAgreementAndContinue"
-          >
-            确认
-          </button>
+      <div class="agreement-dialog">
+        <h3>确认同意条款</h3>
+        <p>继续登录或注册前，需要先确认已阅读并同意服务条款与隐私政策。</p>
+        <div class="mt-6 flex justify-end gap-3">
+          <button type="button" class="dialog-btn is-ghost" @click="cancelAgreementConfirm">取消</button>
+          <button type="button" class="dialog-btn is-primary" @click="confirmAgreementAndContinue">确认并继续</button>
         </div>
       </div>
     </div>
 
     <div
       v-if="forgotPasswordVisible"
-      class="fixed inset-0 z-[121] flex items-center justify-center bg-[#000000]/35 px-4"
+      class="fixed inset-0 z-[121] flex items-center justify-center bg-[#06233d]/38 px-4 backdrop-blur-[2px]"
       @click.self="closeForgotPasswordModal"
     >
-      <div class="w-full max-w-md rounded-2xl bg-[#ffffff] p-5 shadow-xl sm:p-6">
-        <div class="mb-4">
-          <h3 class="text-lg font-bold text-[#000000f2]">{{ forgotModalTitle }}</h3>
-          <p class="mt-1 text-xs leading-6 text-[#615d59]/75">
-            {{
-              passwordSubMode === 'verify-code'
-                ? '请先验证手机号/邮箱与验证码，验证通过后再设置新密码。'
-                : '请设置新密码并确认，提交后可返回密码登录。'
-            }}
-          </p>
+      <div class="forgot-dialog">
+        <div class="mb-6 flex items-start justify-between gap-4">
+          <div>
+            <h3>{{ forgotModalTitle }}</h3>
+            <p>
+              {{
+                passwordSubMode === 'verify-code'
+                  ? '先验证账号和验证码，通过后即可设置新密码。'
+                  : '请设置新密码，提交后返回密码登录。'
+              }}
+            </p>
+          </div>
+          <button type="button" class="dialog-close" aria-label="关闭" @click="closeForgotPasswordModal">
+            <Icon icon="solar:close-circle-linear" />
+          </button>
         </div>
 
-        <form
-          v-if="passwordSubMode === 'verify-code'"
-          class="flex flex-col gap-2"
-          @submit.prevent="submitResetCodeVerify"
-        >
-          <label class="flex flex-col gap-2">
-            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">账号</span>
-            <input
-              v-model="resetPasswordForm.account"
-              type="text"
-              class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
-              placeholder="请输入手机号或邮箱"
-            />
-            <span class="field-error-slot ml-1">{{ fieldErrors.resetVerify.account || ' ' }}</span>
+        <form v-if="passwordSubMode === 'verify-code'" class="auth-form" @submit.prevent="submitResetCodeVerify">
+          <label class="form-field">
+            <span>账号</span>
+            <div class="input-wrap">
+              <Icon icon="solar:user-linear" />
+              <input v-model="resetPasswordForm.account" type="text" placeholder="请输入手机号或邮箱" />
+            </div>
+            <small>{{ fieldErrors.resetVerify.account || ' ' }}</small>
           </label>
-          <label class="flex flex-col gap-2">
-            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">验证码</span>
-            <div class="flex items-center gap-2">
-              <input
-                v-model="resetPasswordForm.code"
-                type="text"
-                class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
-                placeholder="请输入验证码"
-              />
+
+          <label class="form-field">
+            <span>验证码</span>
+            <div class="code-row">
+              <div class="input-wrap">
+                <Icon icon="solar:shield-check-linear" />
+                <input v-model="resetPasswordForm.code" type="text" placeholder="请输入验证码" />
+              </div>
               <button
                 type="button"
-                class="send-code-btn h-10 shrink-0 rounded-md px-3 text-[11px] font-bold tracking-[0.08em] transition"
-                :class="
-                  smsCountdown > 0 || sendingCodeTarget
-                    ? 'cursor-not-allowed border-[#d8d5d2] bg-[#f0efee] text-[#a39e98]'
-                    : 'cursor-pointer border-[#d8d5d2] bg-white text-[#0075de] hover:bg-[#ffffff] active:translate-y-[1px]'
-                "
+                class="code-btn"
                 :disabled="smsCountdown > 0 || !!sendingCodeTarget"
                 @click="handleSendSmsCode('reset-password')"
               >
                 {{ smsButtonText('reset-password') }}
               </button>
             </div>
-            <span class="field-error-slot ml-1">{{ fieldErrors.resetVerify.code || ' ' }}</span>
+            <small>{{ fieldErrors.resetVerify.code || ' ' }}</small>
           </label>
-          <div class="mt-1 flex items-center justify-between">
-            <button
-              type="button"
-              class="h-10 rounded-lg px-3 text-xs font-semibold text-[#615d59] transition hover:bg-[#f6f5f4]"
-              @click="closeForgotPasswordModal"
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              class="h-10 rounded-lg bg-gradient-to-r from-[#0075de] to-[#005bab] px-5 text-sm font-bold text-[#ffffff] transition"
-              :class="pending ? 'cursor-not-allowed opacity-70' : 'hover:opacity-95'"
-            >
-              <span v-if="pending" class="loading loading-spinner loading-xs mr-2"></span>
-              验证验证码
-            </button>
-          </div>
+
+          <button type="submit" class="submit-btn mt-2" :disabled="pending">
+            <span v-if="pending" class="loading loading-spinner loading-sm"></span>
+            验证验证码
+          </button>
         </form>
 
-        <form v-else class="flex flex-col gap-2" @submit.prevent="submitResetPassword">
-          <label class="flex flex-col gap-2">
-            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">账号</span>
-            <input
-              v-model="resetPasswordForm.account"
-              type="text"
-              disabled
-              class="h-12 w-full cursor-not-allowed rounded-lg border-0 bg-[#f0efee] px-4 text-[#615d59]"
-            />
+        <form v-else class="auth-form" @submit.prevent="submitResetPassword">
+          <label class="form-field">
+            <span>账号</span>
+            <div class="input-wrap is-disabled">
+              <Icon icon="solar:user-linear" />
+              <input v-model="resetPasswordForm.account" type="text" disabled />
+            </div>
           </label>
-          <label class="flex flex-col gap-2">
-            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">新密码</span>
-            <input
-              v-model="resetPasswordForm.password"
-              type="password"
-              class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
-              placeholder="请输入新密码"
-            />
-            <span class="field-error-slot ml-1">{{ fieldErrors.resetPassword.password || ' ' }}</span>
+
+          <label class="form-field">
+            <span>新密码</span>
+            <div class="input-wrap">
+              <Icon icon="solar:lock-password-linear" />
+              <input
+                v-model="resetPasswordForm.password"
+                :type="showResetPassword ? 'text' : 'password'"
+                placeholder="请输入新密码"
+              />
+              <button type="button" class="input-icon-btn" @click="showResetPassword = !showResetPassword">
+                <Icon :icon="showResetPassword ? 'solar:eye-linear' : 'solar:eye-closed-linear'" />
+              </button>
+            </div>
+            <small>{{ fieldErrors.resetPassword.password || ' ' }}</small>
           </label>
-          <label class="flex flex-col gap-2">
-            <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">确认新密码</span>
-            <input
-              v-model="resetPasswordForm.confirmPassword"
-              type="password"
-              class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
-              placeholder="请再次输入新密码"
-            />
-            <span class="field-error-slot ml-1">{{ fieldErrors.resetPassword.confirmPassword || ' ' }}</span>
+
+          <label class="form-field">
+            <span>确认新密码</span>
+            <div class="input-wrap">
+              <Icon icon="solar:lock-password-linear" />
+              <input
+                v-model="resetPasswordForm.confirmPassword"
+                :type="showResetConfirmPassword ? 'text' : 'password'"
+                placeholder="请再次输入新密码"
+              />
+              <button type="button" class="input-icon-btn" @click="showResetConfirmPassword = !showResetConfirmPassword">
+                <Icon :icon="showResetConfirmPassword ? 'solar:eye-linear' : 'solar:eye-closed-linear'" />
+              </button>
+            </div>
+            <small>{{ fieldErrors.resetPassword.confirmPassword || ' ' }}</small>
           </label>
-          <div class="mt-1 flex items-center justify-between">
-            <button
-              type="button"
-              class="h-10 rounded-lg px-3 text-xs font-semibold text-[#615d59] transition hover:bg-[#f6f5f4]"
-              @click="passwordSubMode = 'verify-code'"
-            >
+
+          <div class="mt-2 grid grid-cols-[auto_1fr] items-center gap-3">
+            <button type="button" class="back-link justify-self-start" @click="passwordSubMode = 'verify-code'">
               返回上一步
             </button>
-            <button
-              type="submit"
-              class="h-10 rounded-lg bg-gradient-to-r from-[#0075de] to-[#005bab] px-5 text-sm font-bold text-[#ffffff] transition"
-              :class="pending ? 'cursor-not-allowed opacity-70' : 'hover:opacity-95'"
-            >
-              <span v-if="pending" class="loading loading-spinner loading-xs mr-2"></span>
+            <button type="submit" class="submit-btn" :disabled="pending">
+              <span v-if="pending" class="loading loading-spinner loading-sm"></span>
               确认重置
             </button>
           </div>
@@ -666,414 +646,896 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <main class="flex h-full w-full">
-      <section class="auth-hero hidden lg:flex">
-        <div class="auth-hero__overlay"></div>
-        <img
-          class="auth-hero__image"
-          src="/images/auth-hero-yy.jpg"
-          alt="Fluency Visual"
-        />
-        <div class="auth-hero__content">
-          <h1 class="text-4xl font-extrabold tracking-tight text-[#ffffff]">Fluency</h1>
-          <div class="max-w-md">
-            <h2 class="text-6xl font-extrabold leading-[1.1] tracking-tight text-[#ffffff]">
-              Your story deserves to be heard.
-            </h2>
-            <div class="mt-8 h-1 w-24 rounded-full bg-[#ffffff]/30"></div>
-          </div>
-          <div class="flex items-center gap-4 text-sm font-semibold uppercase tracking-[0.2em] text-[#ffffff]/80">
-            <span>Editorial Learning</span>
-            <span class="h-2 w-2 rounded-full bg-[#ffffff]"></span>
-            <span>Global Narrative</span>
-          </div>
-        </div>
-      </section>
+    <main class="auth-main">
+      <picture class="auth-bg-picture" aria-hidden="true">
+        <source srcset="/images/auth-bg.avif" type="image/avif" />
+        <img class="auth-bg-image" src="/images/auth-bg.webp" alt="" />
+      </picture>
 
-      <section class="auth-panel w-full bg-white px-6 py-6 md:px-10 lg:px-20 lg:py-8">
-        <div class="mx-auto flex h-full w-full max-w-[440px] flex-col justify-center gap-5">
-          <div class="lg:hidden">
-            <h1 class="text-3xl font-black tracking-tight text-[#0075de]">Fluency</h1>
-          </div>
+      <BrandPanel class="auth-brand" hide-illustration />
 
-          <div class="auth-tab-group grid h-12 grid-cols-3 rounded-xl bg-[#f6f5f4] p-1">
-            <button
-              type="button"
-              class="auth-tab-btn inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005bab]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#ffffff] active:scale-[0.99]"
-              :class="
-                mode === 'code-login'
-                  ? 'bg-[#005bab] text-[#ffffff]'
-                  : 'text-[#615d59]/80 hover:bg-[#ecebea] hover:text-[#31302e]'
-              "
-              @click="switchMode('code-login')"
-            >
-              验证码登录
-            </button>
-            <button
-              type="button"
-              class="auth-tab-btn inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005bab]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#ffffff] active:scale-[0.99]"
-              :class="
-                mode === 'password-login'
-                  ? 'bg-[#005bab] text-[#ffffff]'
-                  : 'text-[#615d59]/80 hover:bg-[#ecebea] hover:text-[#31302e]'
-              "
-              @click="switchMode('password-login')"
-            >
-              密码登录
-            </button>
-            <button
-              type="button"
-              class="auth-tab-btn inline-flex h-full items-center justify-center rounded-lg px-2 text-sm font-semibold tracking-[0.04em] transition duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005bab]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#ffffff] active:scale-[0.99]"
-              :class="
-                mode === 'register'
-                  ? 'bg-[#005bab] text-[#ffffff]'
-                  : 'text-[#615d59]/80 hover:bg-[#ecebea] hover:text-[#31302e]'
-              "
-              @click="switchMode('register')"
-            >
-              注册账号
-            </button>
-          </div>
+      <section class="auth-card-zone">
+        <LoginCard>
+          <div class="card-inner">
+            <header class="login-head">
+              <h2>{{ cardTitle }}</h2>
+            </header>
 
-          <div>
-            <h2 class="text-3xl font-extrabold tracking-tight text-[#000000f2]">
-              {{ panelTitle }}
-            </h2>
-          </div>
+            <LoginTabs
+              v-if="mode !== 'register'"
+              :model-value="loginTabMode"
+              class="mt-8"
+              @update:model-value="switchMode"
+            />
 
-          <div v-if="successMessage" class="rounded-lg bg-[#1e9e5a]/10 px-4 py-3 text-sm text-[#1b7d48]">
-            <div class="flex items-center gap-2">
-              <Icon icon="solar:check-circle-bold" class="text-lg" />
+            <div v-if="successMessage" class="notice is-success">
+              <Icon icon="solar:check-circle-bold" />
               <span>{{ successMessage }}</span>
             </div>
-          </div>
 
-          <form v-if="mode === 'code-login'" class="flex flex-col gap-2" @submit.prevent="submitCodeLogin">
-                <label class="flex flex-col gap-2">
-                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">账号</span>
-                  <input
-                    v-model="codeLoginForm.account"
-                    type="text"
-                    class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
-                    placeholder="请输入手机号或邮箱"
-                  />
-                  <span class="field-error-slot ml-1">{{ fieldErrors.codeLogin.account || ' ' }}</span>
-                </label>
-                <label class="flex flex-col gap-2">
-                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">验证码</span>
-                  <div class="flex items-center gap-2">
-                    <input
-                      v-model="codeLoginForm.code"
-                      type="text"
-                      class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
-                      placeholder="请输入验证码"
-                    />
-                    <button
-                      type="button"
-                      class="send-code-btn h-10 shrink-0 rounded-md px-3 text-[11px] font-bold tracking-[0.08em] transition"
-                      :class="
-                        smsCountdown > 0 || sendingCodeTarget
-                          ? 'cursor-not-allowed border-[#d8d5d2] bg-[#f0efee] text-[#a39e98]'
-                          : 'cursor-pointer border-[#d8d5d2] bg-white text-[#0075de] hover:bg-[#ffffff] active:translate-y-[1px]'
-                      "
-                      :disabled="smsCountdown > 0 || !!sendingCodeTarget"
-                      @click="handleSendSmsCode('code-login')"
-                    >
-                      {{ smsButtonText('code-login') }}
-                    </button>
-                  </div>
-                  <span class="field-error-slot ml-1">{{ fieldErrors.codeLogin.code || ' ' }}</span>
-                </label>
-                <label class="flex items-start gap-2 text-xs leading-6 text-[#615d59]/70">
-                  <input
-                    v-model="agreedCodeLogin"
-                    type="checkbox"
-                    class="checkbox checkbox-xs mt-1 border-[#d8d5d2] bg-[#f6f5f4]"
-                  />
-                  <span>
-                    已阅读并同意
-                    <a href="#" class="underline hover:text-[#0075de]">服务条款</a>
-                    与
-                    <a href="#" class="underline hover:text-[#0075de]">隐私政策</a>
-                  </span>
-                </label>
-                <button
-                  type="submit"
-                  class="h-12 w-full rounded-lg bg-gradient-to-r from-[#0075de] to-[#005bab] text-sm font-extrabold uppercase tracking-[0.16em] text-[#ffffff] transition active:scale-[0.99]"
-                  :class="pending ? 'cursor-not-allowed opacity-70' : 'hover:opacity-95'"
-                >
-                  <span v-if="pending" class="loading loading-spinner loading-sm mr-2"></span>
-                  登录
-                </button>
-          </form>
-
-          <form v-else-if="mode === 'password-login'" class="flex flex-col gap-2" @submit.prevent="submitPasswordLogin">
-            <label class="flex flex-col gap-2">
-              <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">账号</span>
-              <input
-                v-model="passwordLoginForm.account"
-                type="text"
-                class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
-                placeholder="请输入手机号或邮箱"
-              />
-              <span class="field-error-slot ml-1">{{ fieldErrors.passwordLogin.account || ' ' }}</span>
-            </label>
-            <label class="flex flex-col gap-2">
-              <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">密码</span>
-              <input
-                v-model="passwordLoginForm.password"
-                type="password"
-                class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
-                placeholder="请输入密码"
-              />
-              <span class="field-error-slot ml-1">{{ fieldErrors.passwordLogin.password || ' ' }}</span>
-            </label>
-            <div class="-mt-1 flex items-center justify-end">
-              <button
-                type="button"
-                class="cursor-pointer text-xs font-semibold text-[#0075de]/85 transition hover:text-[#0075de] hover:underline"
-                @click="openForgotPassword"
-              >
-                忘记密码？
-              </button>
+            <div v-if="errorMessage" class="notice is-error">
+              <Icon icon="solar:danger-circle-bold" />
+              <span>{{ errorMessage }}</span>
             </div>
-            <label class="flex items-start gap-2 text-xs leading-6 text-[#615d59]/70">
-              <input
-                v-model="agreedPasswordLogin"
-                type="checkbox"
-                class="checkbox checkbox-xs mt-1 border-[#d8d5d2] bg-[#f6f5f4]"
-              />
-              <span>
-                已阅读并同意
-                <a href="#" class="underline hover:text-[#0075de]">服务条款</a>
-                与
-                <a href="#" class="underline hover:text-[#0075de]">隐私政策</a>
-              </span>
-            </label>
-            <button
-              type="submit"
-              class="h-12 w-full rounded-lg bg-gradient-to-r from-[#0075de] to-[#005bab] text-sm font-extrabold uppercase tracking-[0.16em] text-[#ffffff] transition active:scale-[0.99]"
-              :class="pending ? 'cursor-not-allowed opacity-70' : 'hover:opacity-95'"
-            >
-              <span v-if="pending" class="loading loading-spinner loading-sm mr-2"></span>
-              登录
-            </button>
-          </form>
 
-          <form v-else class="flex flex-col gap-2" @submit.prevent="submitRegister">
-                <label class="flex flex-col gap-2">
-                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">账号</span>
+            <form v-if="mode === 'password-login'" class="auth-form mt-9" @submit.prevent="submitPasswordLogin">
+              <label class="form-field">
+                <div class="input-wrap">
+                  <Icon icon="solar:user-linear" />
+                  <input v-model="passwordLoginForm.account" type="text" placeholder="请输入账号/邮箱" />
+                </div>
+                <small>{{ fieldErrors.passwordLogin.account || ' ' }}</small>
+              </label>
+
+              <label class="form-field">
+                <div class="input-wrap">
+                  <Icon icon="solar:lock-password-linear" />
                   <input
-                    v-model="registerForm.account"
-                    type="text"
-                    class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
-                    placeholder="请输入手机号或邮箱"
-                  />
-                  <span class="field-error-slot ml-1">{{ fieldErrors.register.account || ' ' }}</span>
-                </label>
-                <label class="flex flex-col gap-2">
-                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">验证码</span>
-                  <div class="flex items-center gap-2">
-                    <input
-                      v-model="registerForm.code"
-                      type="text"
-                      class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
-                      placeholder="请输入验证码"
-                    />
-                    <button
-                      type="button"
-                      class="send-code-btn h-10 shrink-0 rounded-md px-3 text-[11px] font-bold tracking-[0.08em] transition"
-                      :class="
-                        smsCountdown > 0 || sendingCodeTarget
-                          ? 'cursor-not-allowed border-[#d8d5d2] bg-[#f0efee] text-[#a39e98]'
-                          : 'cursor-pointer border-[#d8d5d2] bg-white text-[#0075de] hover:bg-[#ffffff] active:translate-y-[1px]'
-                      "
-                      :disabled="smsCountdown > 0 || !!sendingCodeTarget"
-                      @click="handleSendSmsCode('register')"
-                    >
-                      {{ smsButtonText('register') }}
-                    </button>
-                  </div>
-                  <span class="field-error-slot ml-1">{{ fieldErrors.register.code || ' ' }}</span>
-                </label>
-                <label class="flex flex-col gap-2">
-                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">密码</span>
-                  <input
-                    v-model="registerForm.password"
-                    type="password"
-                    class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
+                    v-model="passwordLoginForm.password"
+                    :type="showPasswordLogin ? 'text' : 'password'"
                     placeholder="请输入密码"
                   />
-                  <span class="field-error-slot ml-1">{{ fieldErrors.register.password || ' ' }}</span>
+                  <button type="button" class="input-icon-btn" @click="showPasswordLogin = !showPasswordLogin">
+                    <Icon :icon="showPasswordLogin ? 'solar:eye-linear' : 'solar:eye-closed-linear'" />
+                  </button>
+                </div>
+                <small>{{ fieldErrors.passwordLogin.password || ' ' }}</small>
+              </label>
+
+              <div class="form-row">
+                <label class="remember-row">
+                  <input v-model="rememberPassword" type="checkbox" />
+                  <span>记住我</span>
                 </label>
-                <label class="flex flex-col gap-2">
-                  <span class="ml-1 text-sm font-semibold tracking-[0.06em] text-[#615d59]">确认密码</span>
+                <button type="button" class="forgot-link" @click="openForgotPassword">忘记密码?</button>
+              </div>
+
+              <label class="agreement-row">
+                <input v-model="agreedPasswordLogin" type="checkbox" />
+                <span>
+                  已阅读并同意
+                  <a href="#">服务条款</a>
+                  与
+                  <a href="#">隐私政策</a>
+                </span>
+              </label>
+
+              <button type="submit" class="submit-btn" :disabled="pending">
+                <span v-if="pending" class="loading loading-spinner loading-sm"></span>
+                登录
+              </button>
+            </form>
+
+            <form v-else-if="mode === 'code-login'" class="auth-form mt-9" @submit.prevent="submitCodeLogin">
+              <label class="form-field">
+                <div class="input-wrap">
+                  <Icon icon="solar:smartphone-2-linear" />
+                  <input v-model="codeLoginForm.account" type="text" placeholder="请输入手机号或邮箱" />
+                </div>
+                <small>{{ fieldErrors.codeLogin.account || ' ' }}</small>
+              </label>
+
+              <label class="form-field">
+                <div class="code-row">
+                  <div class="input-wrap">
+                    <Icon icon="solar:shield-check-linear" />
+                    <input v-model="codeLoginForm.code" type="text" placeholder="请输入验证码" />
+                  </div>
+                  <button
+                    type="button"
+                    class="code-btn"
+                    :disabled="smsCountdown > 0 || !!sendingCodeTarget"
+                    @click="handleSendSmsCode('code-login')"
+                  >
+                    {{ smsButtonText('code-login') }}
+                  </button>
+                </div>
+                <small>{{ fieldErrors.codeLogin.code || ' ' }}</small>
+              </label>
+
+              <label class="agreement-row">
+                <input v-model="agreedCodeLogin" type="checkbox" />
+                <span>
+                  已阅读并同意
+                  <a href="#">服务条款</a>
+                  与
+                  <a href="#">隐私政策</a>
+                </span>
+              </label>
+
+              <button type="submit" class="submit-btn" :disabled="pending">
+                <span v-if="pending" class="loading loading-spinner loading-sm"></span>
+                登录
+              </button>
+            </form>
+
+            <section v-else-if="mode === 'wechat-login'" class="wechat-panel">
+              <div class="qr-box">
+                <Icon icon="solar:qr-code-linear" />
+              </div>
+              <p>请使用微信扫码登录</p>
+              <button type="button" class="back-link" @click="switchMode('password-login')">返回账号登录</button>
+            </section>
+
+            <form v-else class="auth-form mt-8" @submit.prevent="submitRegister">
+              <label class="form-field">
+                <div class="input-wrap">
+                  <Icon icon="solar:user-plus-linear" />
+                  <input v-model="registerForm.account" type="text" placeholder="请输入手机号或邮箱" />
+                </div>
+                <small>{{ fieldErrors.register.account || ' ' }}</small>
+              </label>
+
+              <label class="form-field">
+                <div class="code-row">
+                  <div class="input-wrap">
+                    <Icon icon="solar:shield-check-linear" />
+                    <input v-model="registerForm.code" type="text" placeholder="请输入验证码" />
+                  </div>
+                  <button
+                    type="button"
+                    class="code-btn"
+                    :disabled="smsCountdown > 0 || !!sendingCodeTarget"
+                    @click="handleSendSmsCode('register')"
+                  >
+                    {{ smsButtonText('register') }}
+                  </button>
+                </div>
+                <small>{{ fieldErrors.register.code || ' ' }}</small>
+              </label>
+
+              <label class="form-field">
+                <div class="input-wrap">
+                  <Icon icon="solar:lock-password-linear" />
+                  <input
+                    v-model="registerForm.password"
+                    :type="showRegisterPassword ? 'text' : 'password'"
+                    placeholder="请输入密码"
+                  />
+                  <button type="button" class="input-icon-btn" @click="showRegisterPassword = !showRegisterPassword">
+                    <Icon :icon="showRegisterPassword ? 'solar:eye-linear' : 'solar:eye-closed-linear'" />
+                  </button>
+                </div>
+                <small>{{ fieldErrors.register.password || ' ' }}</small>
+              </label>
+
+              <label class="form-field">
+                <div class="input-wrap">
+                  <Icon icon="solar:lock-password-linear" />
                   <input
                     v-model="registerForm.confirmPassword"
-                    type="password"
-                    class="h-12 w-full rounded-lg border-0 bg-[#f6f5f4] px-4 text-[#000000f2] placeholder:text-[#615d59]/45 focus:outline-none focus:ring-2 focus:ring-[#005bab]"
+                    :type="showRegisterConfirmPassword ? 'text' : 'password'"
                     placeholder="请再次输入密码"
                   />
-                  <span class="field-error-slot ml-1">{{ fieldErrors.register.confirmPassword || ' ' }}</span>
-                </label>
-                <label class="flex items-start gap-2 text-xs leading-6 text-[#615d59]/70">
-                  <input
-                    v-model="agreedRegister"
-                    type="checkbox"
-                    class="checkbox checkbox-xs mt-1 border-[#d8d5d2] bg-[#f6f5f4]"
-                  />
-                  <span>
-                    已阅读并同意
-                    <a href="#" class="underline hover:text-[#0075de]">服务条款</a>
-                    与
-                    <a href="#" class="underline hover:text-[#0075de]">隐私政策</a>
-                  </span>
-                </label>
-                <button
-                  type="submit"
-                  class="h-12 w-full rounded-lg bg-gradient-to-r from-[#0075de] to-[#005bab] text-sm font-extrabold uppercase tracking-[0.16em] text-[#ffffff] transition active:scale-[0.99]"
-                  :class="pending ? 'cursor-not-allowed opacity-70' : 'hover:opacity-95'"
-                >
-                  <span v-if="pending" class="loading loading-spinner loading-sm mr-2"></span>
-                  注册账号
-                </button>
-          </form>
+                  <button
+                    type="button"
+                    class="input-icon-btn"
+                    @click="showRegisterConfirmPassword = !showRegisterConfirmPassword"
+                  >
+                    <Icon :icon="showRegisterConfirmPassword ? 'solar:eye-linear' : 'solar:eye-closed-linear'" />
+                  </button>
+                </div>
+                <small>{{ fieldErrors.register.confirmPassword || ' ' }}</small>
+              </label>
 
-          <div class="flex items-center gap-4 py-1">
-            <div class="h-px w-full bg-[#d8d5d2]/35"></div>
-            <span class="whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.2em] text-[#615d59]/45">Social Connect</span>
-            <div class="h-px w-full bg-[#d8d5d2]/35"></div>
+              <label class="agreement-row">
+                <input v-model="agreedRegister" type="checkbox" />
+                <span>
+                  已阅读并同意
+                  <a href="#">服务条款</a>
+                  与
+                  <a href="#">隐私政策</a>
+                </span>
+              </label>
+
+              <button type="submit" class="submit-btn" :disabled="pending">
+                <span v-if="pending" class="loading loading-spinner loading-sm"></span>
+                立即注册
+              </button>
+            </form>
+
+            <template v-if="mode === 'password-login' || mode === 'code-login'">
+              <div class="other-divider">
+                <span></span>
+                <p>或使用其他方式登录</p>
+                <span></span>
+              </div>
+
+              <button type="button" class="wechat-btn" @click="switchMode('wechat-login')">
+                <Icon icon="mdi:wechat" />
+                微信扫码登录
+              </button>
+            </template>
+
+            <footer class="login-footer">
+              <template v-if="mode === 'register'">
+                已有账号？
+                <button type="button" @click="switchMode('password-login')">返回登录</button>
+              </template>
+              <template v-else>
+                还没有账号？
+                <button type="button" @click="switchMode('register')">立即注册</button>
+              </template>
+            </footer>
           </div>
-
-          <button
-            type="button"
-            class="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-[#d8d5d2]/45 text-xs font-bold uppercase tracking-[0.12em] text-[#000000f2] transition hover:bg-[#f6f5f4]"
-          >
-            <Icon icon="solar:qr-code-linear" class="text-base" />
-            微信扫码（即将开放）
-          </button>
-
-        </div>
+        </LoginCard>
       </section>
-  </main>
-</div>
+
+    </main>
+
+    <FeatureList class="auth-features" />
+  </div>
 </template>
 
 <style scoped>
-.auth-hero {
+.auth-page {
   position: relative;
+  display: flex;
+  height: 100vh;
+  flex-direction: column;
   overflow: hidden;
-  background: #005bab;
+  background:
+    radial-gradient(circle at 23% 48%, rgba(255, 255, 255, 0.78) 0 8%, transparent 24%),
+    linear-gradient(180deg, #d8edff 0%, #eaf6ff 50%, #f8fcff 100%);
+  color: #0a3158;
+  font-family: Inter, 'Songti SC', 'Noto Sans SC', sans-serif;
 }
 
-@media (min-width: 1024px) {
-  .auth-hero {
-    width: calc(50% - 175px);
-  }
-
-  .auth-panel {
-    width: calc(50% + 175px);
-  }
-}
-
-.auth-hero__image {
+.auth-bg-picture,
+.auth-bg-image {
   position: absolute;
   inset: 0;
-  height: 100%;
   width: 100%;
+  height: 100%;
+}
+
+.auth-bg-picture {
+  z-index: 0;
+  pointer-events: none;
+}
+
+.auth-bg-image {
   object-fit: cover;
 }
 
-.auth-hero__overlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.34);
+.auth-main {
+  position: relative;
   z-index: 1;
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-columns: 52% 48%;
+  overflow: hidden;
 }
 
-.auth-hero__content {
-  position: relative;
+.auth-brand {
+  min-width: 0;
+}
+
+.auth-card-zone {
   z-index: 2;
   display: flex;
   height: 100%;
-  width: 100%;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 4rem;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 34px 70px 34px 34px;
 }
 
-.field-error-slot {
+.card-inner {
+  display: flex;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 70px 100px 46px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 91, 171, 0.22) transparent;
+}
+
+.card-inner::-webkit-scrollbar {
+  width: 6px;
+}
+
+.card-inner::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(0, 91, 171, 0.2);
+}
+
+.login-head {
+  text-align: center;
+}
+
+.login-head h2 {
+  margin: 0;
+  color: #062b50;
+  font-size: 40px;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: -0.055em;
+}
+
+.login-head p {
+  margin: 28px 0 0;
+  color: #8b98a6;
+  font-size: 19px;
+  font-weight: 500;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-field > span {
+  color: #52677b;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.input-wrap {
+  display: grid;
+  height: 56px;
+  grid-template-columns: 22px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid #dbe3ef;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.82);
+  padding: 0 18px;
+  color: #a1adba;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background-color 160ms ease;
+}
+
+.input-wrap:focus-within {
+  border-color: #005bab;
+  background: #ffffff;
+  box-shadow: 0 0 0 4px rgba(0, 91, 171, 0.08);
+}
+
+.input-wrap.is-disabled {
+  background: #f2f6fb;
+}
+
+.input-wrap svg {
+  width: 20px;
+  height: 20px;
+}
+
+.input-wrap input {
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #0a3158;
+  font-size: 16px;
+  font-weight: 500;
+  outline: none;
+}
+
+.input-wrap input::placeholder {
+  color: #9aa8b8;
+}
+
+.input-icon-btn {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #99a8b8;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.input-icon-btn:hover {
+  background: #edf5ff;
+  color: #005bab;
+}
+
+.form-field small {
   min-height: 18px;
+  padding-left: 4px;
+  color: #ce3152;
   font-size: 12px;
   line-height: 18px;
-  color: #c2284f;
 }
 
-.send-code-btn {
-  border-width: 1px;
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.06);
+.code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 136px;
+  gap: 12px;
 }
 
-.auth-panel input[type='text'],
-.auth-panel input[type='password'] {
-  height: 2.5rem;
+.code-btn {
+  height: 56px;
+  cursor: pointer;
+  border: 1px solid #005bab;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #005bab;
+  font-size: 14px;
+  font-weight: 800;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    opacity 160ms ease;
 }
 
-.auth-panel input::placeholder {
-  font-size: 12px;
+.code-btn:hover:not(:disabled) {
+  background: #edf6ff;
 }
 
-:global(:root[data-theme='dark']) .auth-page {
-  background: var(--color-base-200) !important;
+.code-btn:disabled {
+  cursor: not-allowed;
+  border-color: #dbe3ef;
+  color: #94a3b3;
+  opacity: 0.78;
 }
 
-:global(:root[data-theme='dark']) .auth-panel {
-  background: var(--color-base-100) !important;
-  color: var(--color-base-content);
+.form-row {
+  margin: -2px 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: #607184;
+  font-size: 14px;
+  font-weight: 600;
 }
 
-:global(:root[data-theme='dark']) .auth-tab-group {
-  background: color-mix(in srgb, var(--color-base-200) 90%, #000000 10%) !important;
+.remember-row,
+.agreement-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #607184;
+  font-size: 14px;
+  font-weight: 600;
 }
 
-:global(:root[data-theme='dark']) .auth-tab-btn {
-  color: color-mix(in srgb, var(--color-base-content) 72%, transparent) !important;
+.remember-row input,
+.agreement-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: #005bab;
 }
 
-:global(:root[data-theme='dark']) .auth-tab-btn[class*='bg-[#005bab'] {
-  background: var(--color-primary) !important;
-  color: #102033 !important;
+.agreement-row {
+  margin-bottom: 18px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.6;
 }
 
-:global(:root[data-theme='dark']) .auth-panel input[type='text'],
-:global(:root[data-theme='dark']) .auth-panel input[type='password'] {
-  background: color-mix(in srgb, var(--color-base-200) 86%, #000000 14%) !important;
-  color: var(--color-base-content) !important;
+.agreement-row a {
+  color: #005bab;
+  font-weight: 800;
+  text-decoration: none;
 }
 
-:global(:root[data-theme='dark']) .auth-panel input::placeholder {
-  color: color-mix(in srgb, var(--color-base-content) 46%, transparent) !important;
+.forgot-link,
+.back-link,
+.login-footer button {
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: #005bab;
+  font-weight: 800;
 }
 
-:global(:root[data-theme='dark']) .auth-panel .checkbox {
-  border-color: color-mix(in srgb, var(--color-base-content) 26%, transparent) !important;
-  background: color-mix(in srgb, var(--color-base-200) 90%, #000000 10%) !important;
+.forgot-link:hover,
+.back-link:hover,
+.login-footer button:hover {
+  text-decoration: underline;
 }
 
-:global(:root[data-theme='dark']) .send-code-btn {
-  border-color: color-mix(in srgb, var(--color-base-content) 24%, transparent) !important;
-  background: color-mix(in srgb, var(--color-base-100) 84%, #000000 16%) !important;
-  color: var(--color-primary) !important;
-  box-shadow: none;
+.submit-btn {
+  display: inline-flex;
+  width: 100%;
+  height: 60px;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: #005bab;
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 800;
+  box-shadow: 0 18px 32px rgba(0, 91, 171, 0.2);
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease,
+    opacity 160ms ease;
 }
 
-:global(:root[data-theme='dark']) .send-code-btn[disabled] {
-  background: color-mix(in srgb, var(--color-base-200) 92%, #000000 8%) !important;
-  color: color-mix(in srgb, var(--color-base-content) 40%, transparent) !important;
+.submit-btn:hover:not(:disabled) {
+  background: #004e94;
+  box-shadow: 0 20px 40px rgba(0, 91, 171, 0.24);
 }
 
-:global(:root[data-theme='dark']) .field-error-slot {
-  color: #ff9ab3;
+.submit-btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
+.submit-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.68;
+}
+
+.notice {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.notice svg {
+  width: 18px;
+  height: 18px;
+}
+
+.notice.is-success {
+  background: rgba(18, 170, 106, 0.1);
+  color: #118151;
+}
+
+.notice.is-error {
+  background: rgba(206, 49, 82, 0.1);
+  color: #b42b48;
+}
+
+.wechat-panel {
+  margin-top: 52px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.qr-box {
+  display: flex;
+  width: 190px;
+  height: 190px;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed #b9c8d9;
+  border-radius: 24px;
+  background:
+    linear-gradient(45deg, rgba(0, 91, 171, 0.04) 25%, transparent 25%) 0 0 / 24px 24px,
+    linear-gradient(45deg, transparent 75%, rgba(0, 91, 171, 0.04) 75%) 0 0 / 24px 24px,
+    #ffffff;
+  color: #005bab;
+}
+
+.qr-box svg {
+  width: 88px;
+  height: 88px;
+}
+
+.wechat-panel p {
+  margin: 24px 0 18px;
+  color: #607184;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.other-divider {
+  margin: 30px 0 24px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 28px;
+}
+
+.other-divider span {
+  height: 1px;
+  background: #dbe3ef;
+}
+
+.other-divider p {
+  margin: 0;
+  color: #9aa8b8;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.wechat-btn {
+  display: inline-flex;
+  height: 56px;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1px solid #dbe3ef;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #0a3158;
+  font-size: 16px;
+  font-weight: 800;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
+}
+
+.wechat-btn svg {
+  width: 28px;
+  height: 28px;
+  color: #16c35b;
+}
+
+.wechat-btn:hover {
+  border-color: rgba(0, 91, 171, 0.24);
+  background: #ffffff;
+  transform: translateY(-1px);
+}
+
+.login-footer {
+  margin-top: 26px;
+  color: #9aa8b8;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.auth-features {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 132px;
+  padding: 0 320px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 -16px 44px rgba(26, 92, 150, 0.08);
+  backdrop-filter: blur(14px);
+}
+
+@media (max-height: 960px) and (min-width: 1024px) {
+  .auth-card-zone {
+    padding-top: 24px;
+    padding-bottom: 24px;
+  }
+
+  .card-inner {
+    padding: 42px 86px 30px;
+  }
+
+  .login-head h2 {
+    font-size: 34px;
+  }
+
+  .login-head p {
+    margin-top: 16px;
+    font-size: 16px;
+  }
+
+  .auth-form.mt-9,
+  .auth-form.mt-8 {
+    margin-top: 24px !important;
+  }
+
+  .input-wrap,
+  .code-btn {
+    height: 52px;
+  }
+
+  .form-field small {
+    min-height: 16px;
+    line-height: 16px;
+  }
+
+  .form-row {
+    margin-bottom: 12px;
+  }
+
+  .agreement-row {
+    margin-bottom: 12px;
+  }
+
+  .submit-btn {
+    height: 54px;
+  }
+
+  .other-divider {
+    margin: 20px 0 16px;
+  }
+
+  .wechat-btn {
+    height: 52px;
+  }
+
+  .login-footer {
+    margin-top: 16px;
+  }
+}
+
+@media (max-height: 840px) and (min-width: 1024px) {
+  .auth-features {
+    flex-basis: 108px;
+  }
+
+  .card-inner {
+    padding: 32px 76px 24px;
+  }
+
+  .login-head h2 {
+    font-size: 30px;
+  }
+
+  .login-head p {
+    margin-top: 12px;
+  }
+}
+
+.agreement-dialog,
+.forgot-dialog {
+  width: min(460px, calc(100vw - 32px));
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.96);
+  padding: 28px;
+  box-shadow: 0 28px 80px rgba(0, 42, 82, 0.2);
+}
+
+.forgot-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.agreement-dialog h3,
+.forgot-dialog h3 {
+  margin: 0;
+  color: #062b50;
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.agreement-dialog p,
+.forgot-dialog p {
+  margin: 10px 0 0;
+  color: #607184;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.dialog-btn {
+  height: 42px;
+  cursor: pointer;
+  border: 0;
+  border-radius: 10px;
+  padding: 0 18px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.dialog-btn.is-ghost {
+  background: #edf3f9;
+  color: #607184;
+}
+
+.dialog-btn.is-primary {
+  background: #005bab;
+  color: #ffffff;
+}
+
+.dialog-close {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 12px;
+  background: #edf3f9;
+  color: #607184;
+}
+
+.dialog-close svg {
+  width: 22px;
+  height: 22px;
+}
+
+@media (max-width: 1439px) {
+  .auth-card-zone {
+    padding: 28px 36px 28px 18px;
+  }
+
+  .card-inner {
+    padding: 44px 58px 34px;
+  }
+
+  .login-head h2 {
+    font-size: 32px;
+  }
+
+  .login-head p {
+    margin-top: 18px;
+    font-size: 16px;
+  }
+
+  .auth-features {
+    flex-basis: 108px;
+    padding: 0 180px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .auth-page {
+    overflow-y: auto;
+  }
+
+  .auth-main {
+    min-height: 0;
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+
+  .auth-card-zone {
+    padding: 24px;
+  }
+
+  .card-inner {
+    padding: 34px 24px 28px;
+  }
+
+  .auth-features {
+    flex-basis: auto;
+    height: auto;
+    padding: 28px 24px 34px;
+  }
+}
+
+@media (max-width: 560px) {
+  .code-row {
+    grid-template-columns: 1fr;
+  }
+
+  .card-inner {
+    padding: 28px 18px 24px;
+  }
+}
 </style>

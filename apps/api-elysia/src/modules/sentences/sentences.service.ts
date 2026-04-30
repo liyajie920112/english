@@ -2,6 +2,7 @@ import { type CreateSentenceInput, type UpdateSentenceInput } from '@english/sch
 import type { Prisma } from '@prisma/client';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
+import { createUniqueSentencePublicId } from '../../lib/public-id';
 import { toSentenceApiShape } from './sentence-structure';
 
 export class SentencesService {
@@ -19,6 +20,7 @@ export class SentencesService {
       analysis: dto.analysis,
       order: dto.order,
       chapterId: dto.chapterId,
+      publicId: await createUniqueSentencePublicId(),
       ...(dto.wordMeta !== undefined
         ? { wordMeta: dto.wordMeta as unknown as Prisma.InputJsonValue }
         : {}),
@@ -36,7 +38,7 @@ export class SentencesService {
     return toSentenceApiShape(created);
   }
 
-  async findAll(chapterId?: number) {
+  async findAllAdmin(chapterId?: number) {
     const sentences = await prisma.sentence.findMany({
       where: {
         deletedAt: null,
@@ -47,7 +49,41 @@ export class SentencesService {
     return sentences.map((sentence) => toSentenceApiShape(sentence));
   }
 
-  async findOne(id: number) {
+  async findAllPublic(chapterPublicId?: string) {
+    const sentences = await prisma.sentence.findMany({
+      where: {
+        deletedAt: null,
+        publicId: { not: null },
+        ...(chapterPublicId
+          ? {
+              chapter: {
+                publicId: chapterPublicId,
+                deletedAt: null,
+              },
+            }
+          : {
+              chapter: {
+                deletedAt: null,
+              },
+            }),
+      },
+      orderBy: [{ order: 'asc' }, { id: 'asc' }],
+      include: {
+        chapter: { select: { publicId: true } },
+      },
+    });
+    return sentences.map((sentence) => {
+      const shaped = toSentenceApiShape(sentence);
+      const { id: _id, chapterId: _chapterId, ...rest } = shaped;
+      return {
+        publicId: sentence.publicId,
+        ...rest,
+        chapterPublicId: sentence.chapter.publicId,
+      };
+    });
+  }
+
+  async findOneAdmin(id: number) {
     const sentence = await prisma.sentence.findFirst({ where: { id, deletedAt: null } });
     return sentence ? toSentenceApiShape(sentence) : null;
   }

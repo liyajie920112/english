@@ -3,7 +3,7 @@ import type { PracticeMode } from '../api/types';
 export type PracticeLaunchSource = 'mine' | 'plaza' | 'market';
 
 export interface PracticeLaunchOptions {
-  courseId?: number;
+  coursePublicId?: string;
   source?: PracticeLaunchSource;
   start?: 'restart' | 'resume';
   mode?: PracticeMode;
@@ -12,8 +12,8 @@ export interface PracticeLaunchOptions {
 
 const storagePrefix = 'english.practice.launch.v1';
 
-function storageKey(chapterId: number) {
-  return `${storagePrefix}.${chapterId}`;
+function storageKey(chapterPublicId: string) {
+  return `${storagePrefix}.${chapterPublicId}`;
 }
 
 function normalizeMode(value: unknown): PracticeMode | undefined {
@@ -28,14 +28,14 @@ function normalizeSource(value: unknown): PracticeLaunchSource | undefined {
   return value === 'mine' || value === 'plaza' || value === 'market' ? value : undefined;
 }
 
-export function readPracticeLaunch(chapterId: number): PracticeLaunchOptions | null {
-  if (typeof window === 'undefined' || !chapterId) return null;
+export function readPracticeLaunch(chapterPublicId: string): PracticeLaunchOptions | null {
+  if (typeof window === 'undefined' || !chapterPublicId) return null;
   try {
-    const raw = window.sessionStorage.getItem(storageKey(chapterId));
+    const raw = window.sessionStorage.getItem(storageKey(chapterPublicId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     return {
-      courseId: Number(parsed.courseId) > 0 ? Number(parsed.courseId) : undefined,
+      coursePublicId: typeof parsed.coursePublicId === 'string' ? parsed.coursePublicId : undefined,
       source: normalizeSource(parsed.source),
       start: normalizeStart(parsed.start),
       mode: normalizeMode(parsed.mode),
@@ -47,9 +47,8 @@ export function readPracticeLaunch(chapterId: number): PracticeLaunchOptions | n
 }
 
 export function readPracticeLaunchFromQuery(query: Record<string, unknown>): PracticeLaunchOptions {
-  const courseId = Number(query.courseId || 0);
   return {
-    courseId: Number.isFinite(courseId) && courseId > 0 ? courseId : undefined,
+    coursePublicId: typeof query.coursePublicId === 'string' ? query.coursePublicId : undefined,
     source: normalizeSource(query.source),
     start: normalizeStart(query.start),
     mode: normalizeMode(query.mode),
@@ -57,14 +56,14 @@ export function readPracticeLaunchFromQuery(query: Record<string, unknown>): Pra
   };
 }
 
-export function writePracticeLaunch(chapterId: number, options: PracticeLaunchOptions) {
-  if (typeof window === 'undefined' || !chapterId) return;
+export function writePracticeLaunch(chapterPublicId: string, options: PracticeLaunchOptions) {
+  if (typeof window === 'undefined' || !chapterPublicId) return;
   const payload: PracticeLaunchOptions = {
-    courseId: options.courseId,
+    coursePublicId: options.coursePublicId,
     source: options.source,
     start: options.start,
     mode: options.mode,
     segmented: options.segmented,
   };
-  window.sessionStorage.setItem(storageKey(chapterId), JSON.stringify(payload));
+  window.sessionStorage.setItem(storageKey(chapterPublicId), JSON.stringify(payload));
 }

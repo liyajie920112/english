@@ -11,14 +11,15 @@ import type { Chapter } from '@/api/types';
 const route = useRoute();
 const message = useMessage();
 const queryClient = useQueryClient();
-const courseId = computed(() => Number(route.params.courseId));
+const coursePublicId = computed(() => String(route.params.coursePublicId || ''));
 const showForm = ref(false);
 const editing = ref<Chapter | null>(null);
 const form = reactive({ title: '', description: '', order: 1 });
 
 const courses = useQuery({ queryKey: ['courses'], queryFn: () => courseApi.list() });
+const course = computed(() => (courses.data.value || []).find((item) => item.publicId === coursePublicId.value));
+const courseId = computed(() => course.value?.id || 0);
 const chapters = useQuery({ queryKey: ['studio-chapters', courseId], queryFn: () => chapterApi.list(courseId.value), enabled: computed(() => Boolean(courseId.value)) });
-const course = computed(() => (courses.data.value || []).find((item) => item.id === courseId.value));
 const chapterRows = computed(() => chapters.data.value || []);
 
 const saveMutation = useMutation({
@@ -66,7 +67,7 @@ function openEdit(item: Chapter) {
         <p>{{ chapter.description || '暂无章节描述' }}</p>
         <div>
           <NButton size="small" secondary @click="openEdit(chapter)">编辑</NButton>
-          <NButton size="small" type="primary" @click="$router.push(`/studio/courses/${courseId}/chapters/${chapter.id}`)">句子工作台</NButton>
+          <NButton size="small" type="primary" :disabled="!chapter.publicId" @click="$router.push(`/studio/courses/${coursePublicId}/chapters/${chapter.publicId}`)">句子工作台</NButton>
         </div>
       </article>
     </div>

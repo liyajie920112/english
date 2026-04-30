@@ -1,10 +1,12 @@
 import {
+  categoryPublicIdSchema,
   createCourseSchema,
   idParamSchema,
   updateCourseSchema,
   type CreateCourseInput,
   type IdParam,
   type UpdateCourseInput,
+  z,
 } from '@english/schemas';
 import { Elysia } from 'elysia';
 import { adminGuard } from '../../lib/admin-auth';
@@ -13,10 +15,19 @@ import { isPublicId } from '../../lib/public-id';
 import type { CoursesService } from './courses.service';
 
 export function coursesController(service: CoursesService) {
+  const publicCourseListQuerySchema = z
+    .object({
+      page: z.coerce.number().int().positive().optional(),
+      pageSize: z.coerce.number().int().positive().max(100).optional(),
+      keyword: z.string().trim().max(120).optional(),
+      categoryPublicId: categoryPublicIdSchema.optional(),
+    })
+    .strict();
+
   return new Elysia({ name: 'courses.controller' })
     .group('/courses', (app) =>
       app
-        .get('/', () => service.findAllPublic())
+        .get('/', ({ query }) => service.findAllPublic(parseOrThrow(publicCourseListQuerySchema, query)))
         .get('/:coursePublicId', ({ params }) => {
           const coursePublicId = String(params.coursePublicId || '');
           if (!isPublicId('course', coursePublicId)) throw new HttpError(404, '课程不存在');

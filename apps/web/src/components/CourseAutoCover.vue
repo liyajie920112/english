@@ -1,7 +1,7 @@
 <script setup lang="ts">
 defineProps<{
   title: string;
-  categoryId?: number | null;
+  categoryKey?: string | null;
 }>();
 
 const backgroundStyle = {

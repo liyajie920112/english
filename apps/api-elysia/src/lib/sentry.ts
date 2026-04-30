@@ -53,8 +53,7 @@ function resolveApiSentryEnvironment() {
 }
 
 function resolveApiTraceSampleRate(environment: string) {
-  if (environment === 'production') return 0.1;
-  if (environment === 'staging') return 0.35;
+  void environment;
   return 0;
 }
 

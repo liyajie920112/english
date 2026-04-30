@@ -16,8 +16,7 @@ function resolveWebSentryEnvironment() {
 }
 
 function resolveWebTraceSampleRate(environment: string) {
-  if (environment === 'production') return 0.1;
-  if (environment === 'staging') return 0.35;
+  void environment;
   return 0;
 }
 
@@ -71,7 +70,7 @@ export function initWebSentry(app: App, router: Router) {
     environment,
     release: resolveWebSentryRelease(import.meta.env.VITE_APP_RELEASE),
     tracesSampleRate: resolveWebTraceSampleRate(environment),
-    integrations: [Sentry.browserTracingIntegration({ router })],
+    integrations: [],
     beforeSend(event) {
       return sanitizeWebSentryEvent(event);
     },
@@ -87,7 +86,6 @@ export function initWebSentry(app: App, router: Router) {
         return;
       }
       Sentry.setUser({
-        id: String(user.id),
         username: user.name,
       });
     },

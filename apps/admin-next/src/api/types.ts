@@ -20,6 +20,7 @@ export interface AdminAuthPayload {
 
 export interface CourseCategory {
   id: number;
+  publicId?: string | null;
   code: string;
   name: string;
   order: number;

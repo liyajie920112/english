@@ -25,7 +25,7 @@ export class LearnedCoursesService {
         title: true,
         description: true,
         coverKey: true,
-        categoryId: true,
+        category: { select: { publicId: true } },
         chapters: {
           where: { deletedAt: null },
           orderBy: [{ order: 'asc' }, { id: 'asc' }],
@@ -95,7 +95,7 @@ export class LearnedCoursesService {
           publicId: course.publicId,
           title: course.title,
           description: course.description,
-          categoryId: course.categoryId,
+          categoryPublicId: course.category?.publicId ?? null,
           chapterCount,
           completedChapterCount,
           progressPercent,
@@ -158,8 +158,7 @@ export class LearnedCoursesService {
           description: course.description,
           coverKey: course.coverKey,
           coverUrl: null,
-          categoryId: course.categoryId,
-          category: course.category,
+          categoryPublicId: course.category?.publicId ?? null,
           chapters: course.chapters.map(({ _count, ...chapter }) => ({
             publicId: chapter.publicId,
             title: chapter.title,

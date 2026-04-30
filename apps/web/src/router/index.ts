@@ -13,7 +13,8 @@ import ReviewBookView from '../views/ReviewBookView.vue';
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/auth', name: 'auth', component: AuthView, meta: { public: true } },
+    { path: '/login', name: 'login', component: AuthView, meta: { public: true } },
+    { path: '/auth', redirect: (to) => ({ name: 'login', query: to.query }) },
     { path: '/', redirect: '/home' },
     { path: '/home', name: 'HomeView', component: HomeView },
     { path: '/mine', name: 'mine', component: MineView },
@@ -38,7 +39,7 @@ router.beforeEach(async (to) => {
   await ensureAuthLoaded();
 
   if (to.meta.public) {
-    if (to.name === 'auth' && isAuthenticated.value) {
+    if (to.name === 'login' && isAuthenticated.value) {
       return { name: 'HomeView' };
     }
     return true;
@@ -46,7 +47,7 @@ router.beforeEach(async (to) => {
 
   if (!isAuthenticated.value) {
     return {
-      name: 'auth',
+      name: 'login',
       query: { redirect: to.fullPath },
     };
   }

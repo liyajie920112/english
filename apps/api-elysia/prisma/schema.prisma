@@ -74,6 +74,7 @@ model UserLearnedCourse {
 
 model CourseCategory {
   id        Int              @id @default(autoincrement())
+  publicId  String?          @unique
   code      String           @unique
   name      String
   order     Int              @default(0)

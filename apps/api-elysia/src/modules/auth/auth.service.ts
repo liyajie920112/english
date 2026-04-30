@@ -103,6 +103,7 @@ function publicUser(user: {
   passwordHash?: string;
 }) {
   const {
+    id: _id,
     passwordHash: _passwordHash,
     deletedAt: _deletedAt,
     phoneHash: _phoneHash,
@@ -549,11 +550,12 @@ export class AuthService {
   }
 
   async me(authorization?: string | null) {
-    return this.requireUser(authorization);
+    const user = await this.requireSessionUser(authorization);
+    return publicUser(user);
   }
 
   async updateMe(authorization: string | null | undefined, dto: UpdateProfileInput) {
-    const user = await this.requireUser(authorization);
+    const user = await this.requireSessionUser(authorization);
     const updated = await prisma.user.update({
       where: { id: user.id },
       data: {
@@ -580,6 +582,10 @@ export class AuthService {
   }
 
   async requireUser(authorization?: string | null) {
+    return this.requireSessionUser(authorization);
+  }
+
+  private async requireSessionUser(authorization?: string | null) {
     const token = extractBearerToken(authorization);
     if (!token) throw new HttpError(401, '未登录');
 
@@ -599,7 +605,7 @@ export class AuthService {
       throw new HttpError(401, '登录已失效');
     }
 
-    return publicUser(session.user);
+    return session.user;
   }
 
   private async createSession(userId: number) {

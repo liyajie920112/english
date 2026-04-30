@@ -129,7 +129,7 @@ function onProfileActionClick(item: { route?: string; external?: boolean; action
 async function handleLogout() {
   profileMenuOpen.value = false;
   await logoutUser();
-  router.replace('/auth');
+  router.replace('/login');
 }
 
 function toggleProfileMenu() {

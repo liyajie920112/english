@@ -5,6 +5,7 @@ import {
 import type { Prisma } from '@prisma/client';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
+import { createUniqueCategoryPublicId } from '../../lib/public-id';
 
 type CategoryRow = Prisma.CourseCategoryGetPayload<{
   include: { _count: { select: { courses: true } } };
@@ -12,6 +13,14 @@ type CategoryRow = Prisma.CourseCategoryGetPayload<{
 
 type CategoryTreeNode = CategoryRow & {
   children: CategoryTreeNode[];
+};
+
+type PublicCategoryTreeNode = {
+  publicId: string;
+  code: string;
+  name: string;
+  order: number;
+  children: PublicCategoryTreeNode[];
 };
 
 export class CourseCategoriesService {
@@ -40,6 +49,7 @@ export class CourseCategoriesService {
     }
     return prisma.courseCategory.create({
       data: {
+        publicId: await createUniqueCategoryPublicId(),
         code: dto.code,
         name: dto.name,
         order: dto.order ?? 0,
@@ -82,6 +92,22 @@ export class CourseCategoriesService {
       }));
 
     return build(null);
+  }
+
+  async findPublicTree() {
+    const tree = await this.findTree();
+    const toPublicNode = (node: CategoryTreeNode): PublicCategoryTreeNode | null => {
+      if (!node.publicId) return null;
+      return {
+        publicId: node.publicId,
+        code: node.code,
+        name: node.name,
+        order: node.order,
+        children: node.children.map(toPublicNode).filter((item): item is PublicCategoryTreeNode => Boolean(item)),
+      };
+    };
+
+    return tree.map(toPublicNode).filter((item): item is PublicCategoryTreeNode => Boolean(item));
   }
 
   async update(id: number, dto: UpdateCourseCategoryInput) {

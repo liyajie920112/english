@@ -3,6 +3,7 @@ import { prisma } from './prisma';
 
 export const PUBLIC_ID_PREFIX = {
   course: 'crs',
+  category: 'cat',
   chapter: 'chp',
   sentence: 'sen',
 } as const;
@@ -11,6 +12,7 @@ type PublicIdKind = keyof typeof PUBLIC_ID_PREFIX;
 
 const publicIdPatterns: Record<PublicIdKind, RegExp> = {
   course: /^crs_[A-Za-z0-9_-]{12}$/,
+  category: /^cat_[A-Za-z0-9_-]{12}$/,
   chapter: /^chp_[A-Za-z0-9_-]{12}$/,
   sentence: /^sen_[A-Za-z0-9_-]{12}$/,
 };
@@ -26,6 +28,12 @@ export function isPublicId(kind: PublicIdKind, value: unknown): value is string 
 export async function createUniqueCoursePublicId() {
   return createUniquePublicId('course', async (publicId) =>
     Boolean(await prisma.course.findUnique({ where: { publicId }, select: { id: true } })),
+  );
+}
+
+export async function createUniqueCategoryPublicId() {
+  return createUniquePublicId('category', async (publicId) =>
+    Boolean(await prisma.courseCategory.findUnique({ where: { publicId }, select: { id: true } })),
   );
 }
 

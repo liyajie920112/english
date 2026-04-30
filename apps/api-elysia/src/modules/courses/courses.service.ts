@@ -3,6 +3,14 @@ import { type CreateCourseInput, type UpdateCourseInput } from '@english/schemas
 import { prisma } from '../../lib/prisma';
 import { createUniqueCoursePublicId } from '../../lib/public-id';
 import { StorageService } from '../storage/storage.service';
+import type { Prisma } from '@prisma/client';
+
+type PublicCourseListQuery = {
+  page?: number;
+  pageSize?: number;
+  keyword?: string;
+  categoryPublicId?: string;
+};
 
 export class CoursesService {
   private readonly storageService = new StorageService();
@@ -39,9 +47,31 @@ export class CoursesService {
     return Promise.all(courses.map((course) => this.attachCoverUrl(this.normalizeCourseChapters(course))));
   }
 
-  async findAllPublic() {
-    const courses = await prisma.course.findMany({
-      where: { deletedAt: null, publicId: { not: null } },
+  async findAllPublic(query: PublicCourseListQuery = {}) {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 24;
+    const categoryIds = query.categoryPublicId ? await this.resolveCategoryTreeIds(query.categoryPublicId) : undefined;
+    const keyword = query.keyword?.trim();
+    const where: Prisma.CourseWhereInput = {
+      deletedAt: null,
+      publicId: { not: null },
+      ...(keyword
+        ? {
+            OR: [
+              { title: { contains: keyword, mode: 'insensitive' } },
+              { description: { contains: keyword, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+      ...(categoryIds ? { categoryId: { in: categoryIds } } : {}),
+    };
+
+    const [total, courses] = await prisma.$transaction([
+      prisma.course.count({ where }),
+      prisma.course.findMany({
+        where,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
       orderBy: { id: 'asc' },
       include: {
         category: true,
@@ -55,9 +85,16 @@ export class CoursesService {
           },
         },
       },
-    });
+      }),
+    ]);
     const withCoverUrl = await Promise.all(courses.map((course) => this.attachCoverUrl(this.normalizeCourseChapters(course))));
-    return withCoverUrl.map((course) => this.toPublicCourse(course));
+    return {
+      items: withCoverUrl.map((course) => this.toPublicCourse(course)),
+      total,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    };
   }
 
   async findOneAdmin(id: number) {
@@ -174,8 +211,10 @@ export class CoursesService {
       title: course.title,
       description: course.description,
       coverUrl: course.coverUrl ?? null,
-      categoryId: course.categoryId,
-      category: course.category,
+      categoryPublicId:
+        course.category && typeof course.category === 'object' && 'publicId' in course.category
+          ? (course.category as { publicId?: string | null }).publicId
+          : null,
       chapters: (course.chapters || []).map((chapter) => this.toPublicChapter(chapter as Record<string, unknown>)),
     };
   }
@@ -188,5 +227,34 @@ export class CoursesService {
       order: chapter.order,
       sentenceCount: chapter.sentenceCount ?? 0,
     };
+  }
+
+  private async resolveCategoryTreeIds(categoryPublicId: string) {
+    const categories = await prisma.courseCategory.findMany({
+      where: { deletedAt: null },
+      select: { id: true, publicId: true, parentId: true },
+    });
+    const rootCategory = categories.find((category) => category.publicId === categoryPublicId);
+    if (!rootCategory) return [];
+
+    const childrenByParent = new Map<number, number[]>();
+
+    for (const category of categories) {
+      if (category.parentId == null) continue;
+      const children = childrenByParent.get(category.parentId) || [];
+      children.push(category.id);
+      childrenByParent.set(category.parentId, children);
+    }
+
+    const ids: number[] = [];
+    const stack = [rootCategory.id];
+    while (stack.length) {
+      const id = stack.pop();
+      if (!id || ids.includes(id)) continue;
+      ids.push(id);
+      stack.push(...(childrenByParent.get(id) || []));
+    }
+
+    return ids;
   }
 }

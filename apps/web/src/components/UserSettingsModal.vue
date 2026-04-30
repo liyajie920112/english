@@ -89,14 +89,9 @@ const thresholdOptions = [
   { label: '错误5次后', value: 5 },
 ];
 
-const currentVoiceLabel = computed(
-  () => pronunciationOptions.find((item) => item.value === pronunciationForm.value.ttsVoice)?.label ?? '美式女声',
-);
-
 const subtitle = computed(() => {
-  if (activeSection.value === 'appearance') return '';
-  if (activeSection.value === 'pronunciation') return `当前发音人：${currentVoiceLabel.value}`;
-  return answerForm.value.ignoreCase ? '当前将忽略大小写' : '当前将严格区分大小写';
+  void activeSection.value;
+  return '';
 });
 
 let previewAudio: HTMLAudioElement | null = null;

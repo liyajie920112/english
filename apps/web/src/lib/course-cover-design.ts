@@ -106,24 +106,6 @@ const THEME_POOL: ThemeToken[] = [
   },
 ];
 
-const CATEGORY_THEME_INDEX: Record<number, number> = {
-  1: 0,
-  2: 1,
-  3: 2,
-  4: 3,
-  5: 4,
-  6: 5,
-};
-
-const CATEGORY_BADGE: Record<number, string> = {
-  1: '基础训练',
-  2: '口语表达',
-  3: '听力强化',
-  4: '语法结构',
-  5: '考试冲刺',
-  6: '阅读提升',
-};
-
 const TOPIC_KEYWORDS: Array<{ topic: CoverTopic; badge: string; keywords: string[]; icons: string[] }> = [
   {
     topic: 'dialogue',
@@ -194,25 +176,19 @@ function detectTopic(title: string) {
   return TOPIC_KEYWORDS[TOPIC_KEYWORDS.length - 1];
 }
 
-function resolveTheme(categoryId: number | null | undefined, title: string) {
-  if (typeof categoryId === 'number' && Number.isFinite(categoryId)) {
-    const mapped = CATEGORY_THEME_INDEX[categoryId];
-    if (typeof mapped === 'number') return THEME_POOL[mapped];
-    return THEME_POOL[Math.abs(categoryId) % THEME_POOL.length];
+function resolveTheme(categoryKey: string | null | undefined, title: string) {
+  if (categoryKey) {
+    return THEME_POOL[hashText(categoryKey) % THEME_POOL.length];
   }
   return THEME_POOL[hashText(title) % THEME_POOL.length];
 }
 
-export function resolveCourseCoverDesign(title: string, categoryId?: number | null): CourseCoverDesign {
+export function resolveCourseCoverDesign(title: string, categoryKey?: string | null): CourseCoverDesign {
   const topic = detectTopic(title);
-  const theme = resolveTheme(categoryId, title);
-  const badge =
-    typeof categoryId === 'number' && Number.isFinite(categoryId) && CATEGORY_BADGE[categoryId]
-      ? CATEGORY_BADGE[categoryId]
-      : topic.badge;
+  const theme = resolveTheme(categoryKey, title);
 
   return {
-    badge,
+    badge: topic.badge,
     accentShape: theme.accentShape,
     icons: topic.icons,
     palette: theme.palette,

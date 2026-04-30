@@ -95,8 +95,16 @@ export interface Course {
   description?: string | null;
   coverKey?: string | null;
   coverUrl?: string | null;
-  categoryId?: number | null;
+  categoryPublicId?: string | null;
   chapters?: Chapter[];
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
 }
 
 export interface LearnedCourseOverviewContinueChapter {
@@ -111,7 +119,7 @@ export interface LearnedCourseOverview {
   title: string;
   description?: string | null;
   coverUrl?: string | null;
-  categoryId?: number | null;
+  categoryPublicId?: string | null;
   chapterCount: number;
   completedChapterCount: number;
   progressPercent: number;
@@ -137,15 +145,14 @@ export interface ChapterProgress {
 }
 
 export interface CourseCategoryTreeNode {
-  id: number;
+  publicId: string;
+  code?: string | null;
   name: string;
   order: number;
-  parentId?: number | null;
   children: CourseCategoryTreeNode[];
 }
 
 export interface UserProfile {
-  id: number;
   name: string;
   phone?: string | null;
   avatarUrl?: string | null;

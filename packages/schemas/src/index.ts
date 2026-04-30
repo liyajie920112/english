@@ -32,6 +32,7 @@ const FIELD_LABELS: Record<string, string> = {
   coverKey: '封面对象键',
   publicId: '公开标识',
   coursePublicId: '课程',
+  categoryPublicId: '课程分类',
   chapterPublicId: '章节',
   sentencePublicId: '句子',
   title: '标题',
@@ -226,13 +227,14 @@ const positiveInt = (label: string) =>
     .int({ message: `${label}必须为整数` })
     .positive({ message: `${label}必须为正整数` });
 
-const publicId = (label: string, prefix: 'crs' | 'chp' | 'sen') =>
+const publicId = (label: string, prefix: 'crs' | 'cat' | 'chp' | 'sen') =>
   z
     .string({ error: `${label}不能为空` })
     .trim()
     .regex(new RegExp(`^${prefix}_[A-Za-z0-9_-]{12}$`), { message: `${label}不存在` });
 
 export const coursePublicIdSchema = publicId('课程', 'crs');
+export const categoryPublicIdSchema = publicId('课程分类', 'cat');
 export const chapterPublicIdSchema = publicId('章节', 'chp');
 export const sentencePublicIdSchema = publicId('句子', 'sen');
 

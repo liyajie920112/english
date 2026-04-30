@@ -13,7 +13,7 @@ const courses = ref<LearnedCourseOverview[]>([]);
 const categoryTree = ref<CourseCategoryTreeNode[]>([]);
 const loading = ref(true);
 const keyword = ref('');
-const activeCategoryId = ref<number | null>(null);
+const activeCategoryPublicId = ref<string | null>(null);
 const activeLevel = ref('all');
 const activeSort = ref<'joined' | 'recent' | 'progress'>('joined');
 const removeConfirmVisible = ref(false);
@@ -118,8 +118,8 @@ function formatDuration(seconds: number) {
   return restMinutes ? `${hours}小时${restMinutes}分钟` : `${hours}小时`;
 }
 
-function collectCategoryIds(node: CourseCategoryTreeNode): number[] {
-  return [node.id, ...node.children.flatMap((child) => collectCategoryIds(child))];
+function collectCategoryPublicIds(node: CourseCategoryTreeNode): string[] {
+  return [node.publicId, ...node.children.flatMap((child) => collectCategoryPublicIds(child))];
 }
 const totalChapterCount = computed(() => courses.value.reduce((sum, course) => sum + (course.chapterCount || 0), 0));
 const completedChapterTotal = computed(() =>
@@ -143,21 +143,23 @@ const stats = computed(() => [
 ]);
 
 const categoryOptions = computed(() => [
-  { id: null as number | null, label: '全部' },
-  ...categoryTree.value.map((category) => ({ id: category.id, label: category.name })),
+  { publicId: null as string | null, label: '全部' },
+  ...categoryTree.value.map((category) => ({ publicId: category.publicId, label: category.name })),
 ]);
 
-const activeCategoryIds = computed(() => {
-  if (activeCategoryId.value == null) return null;
-  const match = categoryTree.value.find((category) => category.id === activeCategoryId.value);
-  return match ? collectCategoryIds(match) : [activeCategoryId.value];
+const activeCategoryPublicIds = computed(() => {
+  if (activeCategoryPublicId.value == null) return null;
+  const match = categoryTree.value.find((category) => category.publicId === activeCategoryPublicId.value);
+  return match ? collectCategoryPublicIds(match) : [activeCategoryPublicId.value];
 });
 
 const filteredCourses = computed(() => {
   const q = keyword.value.trim().toLowerCase();
   const list = courses.value.filter((course) => {
     const matchesKeyword = !q || `${course.title} ${course.description || ''}`.toLowerCase().includes(q);
-    const matchesCategory = !activeCategoryIds.value || (course.categoryId != null && activeCategoryIds.value.includes(course.categoryId));
+    const matchesCategory =
+      !activeCategoryPublicIds.value ||
+      (course.categoryPublicId != null && activeCategoryPublicIds.value.includes(course.categoryPublicId));
     return matchesKeyword && matchesCategory;
   });
 
@@ -210,10 +212,10 @@ const continueChapter = computed(() => continueCourse.value?.continueChapter || 
             <div class="segmented-control">
               <button
                 v-for="item in categoryOptions"
-                :key="item.id ?? 'all'"
+                :key="item.publicId ?? 'all'"
                 type="button"
-                :class="{ active: activeCategoryId === item.id }"
-                @click="activeCategoryId = item.id"
+                :class="{ active: activeCategoryPublicId === item.publicId }"
+                @click="activeCategoryPublicId = item.publicId"
               >
                 {{ item.label }}
               </button>

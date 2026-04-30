@@ -61,9 +61,9 @@ const totalSentenceCount = computed(() =>
 const learnerCount = computed(() => Math.max(1300, totalSentenceCount.value * 3 + chapterCount.value * 120));
 
 const categoryPath = computed(() => {
-  const categoryId = course.value?.categoryId;
-  if (!categoryId) return [];
-  return findCategoryPath(categoryTree.value, categoryId) || [];
+  const categoryKey = course.value?.categoryPublicId || '';
+  if (!categoryKey) return [];
+  return findCategoryPath(categoryTree.value, categoryKey) || [];
 });
 const breadcrumbItems = computed(() => {
   const courseTitle = course.value?.title || '课程详情';
@@ -155,13 +155,13 @@ function chapterSentenceCount(chapter: Chapter) {
 
 function findCategoryPath(
   nodes: CourseCategoryTreeNode[],
-  id: number,
+  key: string,
   stack: CourseCategoryTreeNode[] = [],
 ): CourseCategoryTreeNode[] | null {
   for (const node of nodes) {
     const nextStack = [...stack, node];
-    if (node.id === id) return nextStack;
-    const childPath = findCategoryPath(node.children || [], id, nextStack);
+    if (node.publicId === key) return nextStack;
+    const childPath = findCategoryPath(node.children || [], key, nextStack);
     if (childPath) return childPath;
   }
   return null;

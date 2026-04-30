@@ -5,13 +5,33 @@ import type {
   Course,
   CourseCategoryTreeNode,
   LearnedCourseOverview,
+  PaginatedResult,
   ReviewBookItem,
   Sentence,
 } from './types';
 
-export async function getCourses() {
-  const { data } = await http.get<Course[]>('/courses');
+export async function getCoursePage(params?: { page?: number; pageSize?: number; keyword?: string; categoryPublicId?: string | null }) {
+  const { data } = await http.get<PaginatedResult<Course>>('/courses', {
+    params: {
+      page: params?.page,
+      pageSize: params?.pageSize,
+      keyword: params?.keyword || undefined,
+      categoryPublicId: params?.categoryPublicId || undefined,
+    },
+  });
   return data;
+}
+
+export async function getCourses() {
+  const firstPage = await getCoursePage({ page: 1, pageSize: 100 });
+  if (firstPage.totalPages <= 1) return firstPage.items;
+
+  const restPages = await Promise.all(
+    Array.from({ length: firstPage.totalPages - 1 }, (_, index) =>
+      getCoursePage({ page: index + 2, pageSize: firstPage.pageSize }),
+    ),
+  );
+  return [firstPage, ...restPages].flatMap((item) => item.items);
 }
 
 export async function getCourse(coursePublicId: string) {
@@ -30,7 +50,7 @@ export async function getChapters(coursePublicId: string) {
 }
 
 export async function getCourseCategoryTree() {
-  const { data } = await http.get<CourseCategoryTreeNode[]>('/course-categories/tree');
+  const { data } = await http.get<CourseCategoryTreeNode[]>('/course-categories/public-tree');
   return data;
 }
 

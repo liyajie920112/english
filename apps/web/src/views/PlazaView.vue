@@ -1,18 +1,27 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
-import { computed, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
-import { getCourseCategoryTree, getCourses } from '../api/content';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { getCourseCategoryTree, getCoursePage } from '../api/content';
 import type { Course, CourseCategoryTreeNode } from '../api/types';
 import CourseAutoCover from '../components/CourseAutoCover.vue';
 import WebShell from '../components/WebShell.vue';
 
 const router = useRouter();
+const route = useRoute();
 const courses = ref<Course[]>([]);
 const categoryTree = ref<CourseCategoryTreeNode[]>([]);
 const loading = ref(true);
 const keyword = ref('');
-const selectedCategoryPath = ref<number[]>([]);
+const searchInput = ref('');
+const selectedCategoryPath = ref<string[]>([]);
+const page = ref(1);
+const pageSize = 24;
+const total = ref(0);
+const totalPages = ref(1);
+let loadRequestId = 0;
+let syncingFromRoute = false;
+let syncingToRoute = false;
 
 const coverThemes = [
   'from-[#ffffff] via-[#f6f5f4] to-[#e9e5e2]',
@@ -26,13 +35,14 @@ const coverThemes = [
 ];
 
 onMounted(async () => {
-  loading.value = true;
+  syncingFromRoute = true;
   try {
-    const [courseData, categoryData] = await Promise.all([getCourses(), getCourseCategoryTree()]);
-    courses.value = courseData;
-    categoryTree.value = categoryData;
+    initStateFromRoute();
+    categoryTree.value = await getCourseCategoryTree();
+    restoreCategoryPathFromQuery();
+    await loadCourses();
   } finally {
-    loading.value = false;
+    syncingFromRoute = false;
   }
 });
 
@@ -68,13 +78,28 @@ function formatCount(value: number) {
   return value.toLocaleString('zh-CN');
 }
 
-function findCategoryById(nodes: CourseCategoryTreeNode[], id: number): CourseCategoryTreeNode | null {
+function getCategoryKey(category: CourseCategoryTreeNode) {
+  return category.publicId;
+}
+
+function findCategoryByKey(nodes: CourseCategoryTreeNode[], key: string): CourseCategoryTreeNode | null {
   for (const node of nodes) {
-    if (node.id === id) return node;
-    const child = findCategoryById(node.children || [], id);
+    if (getCategoryKey(node) === key) return node;
+    const child = findCategoryByKey(node.children || [], key);
     if (child) return child;
   }
   return null;
+}
+
+function findCategoryPathByKey(nodes: CourseCategoryTreeNode[], key: string, stack: string[] = []): string[] {
+  for (const node of nodes) {
+    const currentKey = getCategoryKey(node);
+    const nextStack = [...stack, currentKey];
+    if (currentKey === key) return nextStack;
+    const childPath = findCategoryPathByKey(node.children || [], key, nextStack);
+    if (childPath.length) return childPath;
+  }
+  return [];
 }
 
 const categoryLevels = computed(() => {
@@ -86,7 +111,7 @@ const categoryLevels = computed(() => {
   }
 
   for (const id of selectedCategoryPath.value) {
-    const current = currentNodes.find((node) => node.id === id);
+    const current = currentNodes.find((node) => getCategoryKey(node) === id);
     if (!current || !current.children?.length) break;
     currentNodes = current.children;
     levels.push(currentNodes);
@@ -98,32 +123,24 @@ const categoryLevels = computed(() => {
 const activeCategoryNode = computed(() => {
   const activeId = selectedCategoryPath.value.at(-1);
   if (activeId == null) return null;
-  return findCategoryById(categoryTree.value, activeId);
+  return findCategoryByKey(categoryTree.value, activeId);
 });
 
-function collectCategoryIds(node: CourseCategoryTreeNode): number[] {
-  return [node.id, ...node.children.flatMap((child) => collectCategoryIds(child))];
-}
-
-const activeCategoryIds = computed(() => {
-  const match = activeCategoryNode.value;
-  if (!match) return null;
-  return collectCategoryIds(match);
-});
+const activeCategoryPublicId = computed(() => activeCategoryNode.value?.publicId ?? null);
 
 const secondaryCategories = computed(() => {
   if (!selectedCategoryPath.value.length) return [];
   return categoryLevels.value[1] || [];
 });
 
-function toggleCategory(level: number, categoryId: number) {
+function toggleCategory(level: number, categoryKey: string) {
   const currentId = selectedCategoryPath.value[level];
-  if (currentId === categoryId) {
+  if (currentId === categoryKey) {
     selectedCategoryPath.value = selectedCategoryPath.value.slice(0, level);
     return;
   }
 
-  selectedCategoryPath.value = [...selectedCategoryPath.value.slice(0, level), categoryId];
+  selectedCategoryPath.value = [...selectedCategoryPath.value.slice(0, level), categoryKey];
 }
 
 function resetCategorySelection() {
@@ -134,13 +151,131 @@ function resetSecondaryCategorySelection() {
   selectedCategoryPath.value = selectedCategoryPath.value.slice(0, 1);
 }
 
-const filteredCourses = computed(() => {
-  const q = keyword.value.trim().toLowerCase();
-  return courses.value.filter((course) => {
-    const matchesKeyword = !q || `${course.title} ${course.description || ''}`.toLowerCase().includes(q);
-    const matchesCategory = !activeCategoryIds.value || (course.categoryId != null && activeCategoryIds.value.includes(course.categoryId));
-    return matchesKeyword && matchesCategory;
+function normalizeRouteQueryValue(value: unknown) {
+  return Array.isArray(value) ? String(value[0] || '') : String(value || '');
+}
+
+function initStateFromRoute() {
+  const routeKeyword = normalizeRouteQueryValue(route.query.keyword).trim();
+  const routePage = Number(normalizeRouteQueryValue(route.query.page));
+  keyword.value = routeKeyword;
+  searchInput.value = routeKeyword;
+  page.value = Number.isInteger(routePage) && routePage > 0 ? routePage : 1;
+}
+
+function restoreCategoryPathFromQuery() {
+  const categoryKey = normalizeRouteQueryValue(route.query.category).trim();
+  if (!categoryKey) {
+    selectedCategoryPath.value = [];
+    return;
+  }
+  selectedCategoryPath.value = findCategoryPathByKey(categoryTree.value, categoryKey);
+}
+
+function syncQueryToRoute() {
+  const nextQuery = {
+    ...(keyword.value.trim() ? { keyword: keyword.value.trim() } : {}),
+    ...(activeCategoryPublicId.value ? { category: activeCategoryPublicId.value } : {}),
+    ...(page.value > 1 ? { page: String(page.value) } : {}),
+  };
+  const currentKeyword = normalizeRouteQueryValue(route.query.keyword).trim();
+  const currentCategory = normalizeRouteQueryValue(route.query.category).trim();
+  const currentPage = normalizeRouteQueryValue(route.query.page).trim();
+  if (
+    currentKeyword === (nextQuery.keyword || '') &&
+    currentCategory === (nextQuery.category || '') &&
+    currentPage === (nextQuery.page || '')
+  ) {
+    return;
+  }
+
+  syncingToRoute = true;
+  void router.replace({
+    name: 'plaza',
+    query: nextQuery,
+  }).finally(() => {
+    syncingToRoute = false;
   });
+}
+
+async function refreshCoursesFromState() {
+  if (!syncingFromRoute) syncQueryToRoute();
+  await loadCourses();
+}
+
+async function loadCourses() {
+  const requestId = ++loadRequestId;
+  loading.value = true;
+  try {
+    const data = await getCoursePage({
+      page: page.value,
+      pageSize,
+      keyword: keyword.value.trim(),
+      categoryPublicId: activeCategoryPublicId.value,
+    });
+    if (requestId !== loadRequestId) return;
+    courses.value = data.items;
+    total.value = data.total;
+    totalPages.value = data.totalPages || 1;
+  } finally {
+    if (requestId === loadRequestId) loading.value = false;
+  }
+}
+
+function goPage(nextPage: number) {
+  const normalized = Math.min(Math.max(nextPage, 1), totalPages.value);
+  if (normalized === page.value) return;
+  page.value = normalized;
+  void refreshCoursesFromState();
+}
+
+const paginationItems = computed(() => {
+  const maxItems = 7;
+  if (totalPages.value <= maxItems) {
+    return Array.from({ length: totalPages.value }, (_, index) => index + 1);
+  }
+
+  const start = Math.max(1, Math.min(page.value - 3, totalPages.value - maxItems + 1));
+  return Array.from({ length: maxItems }, (_, index) => start + index);
+});
+
+watch(activeCategoryPublicId, () => {
+  if (syncingFromRoute) return;
+  page.value = 1;
+  void refreshCoursesFromState();
+});
+
+watch(
+  () => route.query,
+  () => {
+    if (syncingToRoute) return;
+    syncingFromRoute = true;
+    initStateFromRoute();
+    restoreCategoryPathFromQuery();
+    void loadCourses().finally(() => {
+      syncingFromRoute = false;
+    });
+  },
+);
+
+function submitSearch() {
+  const nextKeyword = searchInput.value.trim();
+  if (nextKeyword === keyword.value.trim() && page.value === 1) return;
+  keyword.value = nextKeyword;
+  page.value = 1;
+  void refreshCoursesFromState();
+}
+
+function clearSearch() {
+  if (!searchInput.value && !keyword.value) return;
+  searchInput.value = '';
+  keyword.value = '';
+  page.value = 1;
+  void refreshCoursesFromState();
+}
+
+watch(searchInput, (value) => {
+  if (!value && keyword.value) clearSearch();
 });
 
 function openCourse(coursePublicId: string) {
@@ -160,11 +295,21 @@ function openCourse(coursePublicId: string) {
           <label class="plaza-search">
             <Icon icon="solar:magnifer-linear" class="text-[1.2rem] text-[#6b7f9b]" />
             <input
-              v-model="keyword"
+              v-model="searchInput"
               type="text"
               placeholder="搜索课程名称、教材版本或学习场景"
               class="plaza-search-input"
+              @keydown.enter.prevent="submitSearch"
             />
+            <button
+              v-if="searchInput"
+              type="button"
+              class="plaza-search-clear"
+              aria-label="清空搜索"
+              @click="clearSearch"
+            >
+              <Icon icon="solar:close-circle-linear" />
+            </button>
           </label>
         </div>
       </section>
@@ -195,11 +340,11 @@ function openCourse(coursePublicId: string) {
             </button>
             <button
               v-for="category in categoryLevels[0] || []"
-              :key="category.id"
+              :key="category.publicId"
               type="button"
               class="plaza-chip"
-              :class="selectedCategoryPath[0] === category.id ? 'plaza-chip--active-strong' : 'plaza-chip--normal'"
-              @click="toggleCategory(0, category.id)"
+              :class="selectedCategoryPath[0] === getCategoryKey(category) ? 'plaza-chip--active-strong' : 'plaza-chip--normal'"
+              @click="toggleCategory(0, getCategoryKey(category))"
             >
               {{ category.name }}
             </button>
@@ -216,11 +361,11 @@ function openCourse(coursePublicId: string) {
             </button>
             <button
               v-for="category in secondaryCategories"
-              :key="category.id"
+              :key="category.publicId"
               type="button"
               class="plaza-chip"
-              :class="selectedCategoryPath[1] === category.id ? 'plaza-chip--active-soft' : 'plaza-chip--normal-soft'"
-              @click="toggleCategory(1, category.id)"
+              :class="selectedCategoryPath[1] === getCategoryKey(category) ? 'plaza-chip--active-soft' : 'plaza-chip--normal-soft'"
+              @click="toggleCategory(1, getCategoryKey(category))"
             >
               {{ category.name }}
             </button>
@@ -229,7 +374,7 @@ function openCourse(coursePublicId: string) {
 
         <aside class="plaza-count">
           <p class="plaza-count-line">
-            共找到 <strong>{{ filteredCourses.length }}</strong> 门相关课程
+            共找到 <strong>{{ total }}</strong> 门相关课程
           </p>
         </aside>
       </section>
@@ -247,9 +392,9 @@ function openCourse(coursePublicId: string) {
             </div>
           </div>
 
-          <div v-else-if="filteredCourses.length" key="list" class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div v-else-if="courses.length" key="list" class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <article
-              v-for="(course, idx) in filteredCourses"
+              v-for="(course, idx) in courses"
               :key="course.publicId"
               class="group plaza-course-card"
               @click="openCourse(course.publicId)"
@@ -267,7 +412,7 @@ function openCourse(coursePublicId: string) {
                 <CourseAutoCover
                   v-if="!course.coverUrl"
                   :title="course.title"
-                  :category-id="course.categoryId"
+                  :category-key="course.categoryPublicId"
                 />
               </figure>
               <div class="px-4 pb-4 pt-3">
@@ -298,6 +443,27 @@ function openCourse(coursePublicId: string) {
           </div>
         </Transition>
       </section>
+
+      <nav v-if="!loading && totalPages > 1" class="plaza-pagination" aria-label="课程分页">
+        <button type="button" class="plaza-page-btn" :disabled="page <= 1" @click="goPage(page - 1)">
+          <Icon icon="solar:alt-arrow-left-linear" />
+          上一页
+        </button>
+        <button
+          v-for="item in paginationItems"
+          :key="item"
+          type="button"
+          class="plaza-page-num"
+          :class="{ 'plaza-page-num--active': item === page }"
+          @click="goPage(item)"
+        >
+          {{ item }}
+        </button>
+        <button type="button" class="plaza-page-btn" :disabled="page >= totalPages" @click="goPage(page + 1)">
+          下一页
+          <Icon icon="solar:alt-arrow-right-linear" />
+        </button>
+      </nav>
     </div>
   </WebShell>
 </template>
@@ -541,6 +707,55 @@ function openCourse(coursePublicId: string) {
     rgba(35, 57, 95, 0.06) 0px 3px 8px;
 }
 
+.plaza-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 0 2px;
+}
+
+.plaza-page-btn,
+.plaza-page-num {
+  display: inline-flex;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #4f5e75;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+
+.plaza-page-btn {
+  gap: 6px;
+  padding: 0 14px;
+}
+
+.plaza-page-num {
+  width: 38px;
+}
+
+.plaza-page-btn:hover:not(:disabled),
+.plaza-page-num:hover {
+  background: #eef4ff;
+  color: #2f63dd;
+}
+
+.plaza-page-num--active {
+  background: #2f63dd;
+  color: #ffffff;
+}
+
+.plaza-page-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
 .view-fade-enter-active,
 .view-fade-leave-active {
   transition: opacity 0.2s ease, transform 0.2s ease;
@@ -648,6 +863,23 @@ function openCourse(coursePublicId: string) {
 
 :global(:root[data-theme='dark'] .plaza-course-card h2) {
   color: var(--color-base-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-page-btn),
+:global(:root[data-theme='dark'] .plaza-page-num) {
+  background: var(--color-base-100);
+  color: color-mix(in srgb, var(--color-base-content) 70%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-page-btn:hover:not(:disabled)),
+:global(:root[data-theme='dark'] .plaza-page-num:hover) {
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-base-100));
+  color: var(--color-primary);
+}
+
+:global(:root[data-theme='dark'] .plaza-page-num--active) {
+  background: var(--color-primary);
+  color: var(--color-primary-content);
 }
 
 :global(:root[data-theme='dark'] .plaza-course-card .text-\[\#6e7f97\]) {

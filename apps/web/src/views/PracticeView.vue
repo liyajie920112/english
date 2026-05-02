@@ -2060,6 +2060,14 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="flex shrink-0 items-center gap-1.5 md:gap-2">
+        <div
+          class="inline-flex h-8 items-center gap-1.5 rounded-md border border-base-300/70 bg-base-100/86 px-2.5 text-sm font-semibold"
+          :class="pageInactivePaused ? 'text-error border-error/35' : 'text-base-content/72'"
+          title="练习时长"
+        >
+          <Icon icon="solar:clock-circle-linear" class="text-base" />
+          <span>{{ formatTime(elapsedSeconds) }}</span>
+        </div>
         <div class="dropdown dropdown-bottom dropdown-end">
           <button
             type="button"

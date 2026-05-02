@@ -65,6 +65,25 @@ const recentPracticeChapter = computed(() => {
   if (!recentPracticeChapterPublicId.value) return null;
   return orderedChapters.value.find((chapter) => chapter.publicId === recentPracticeChapterPublicId.value) || null;
 });
+const recentChapterSentenceTotal = computed(
+  () => recentPracticeChapter.value?.sentenceCount ?? recentPracticeChapter.value?.sentences?.length ?? 0,
+);
+const recentChapterCompletedSentenceCount = computed(() => {
+  const chapter = recentPracticeChapter.value;
+  const progress = chapter?.userProgress;
+  const total = recentChapterSentenceTotal.value;
+  if (!progress || total <= 0) return 0;
+
+  const trackCounts = Object.values(progress.completedSentencesByTrack || {}).map((list) => list?.length || 0);
+  const maxTrackCompleted = trackCounts.length ? Math.max(...trackCounts) : 0;
+  const fallbackIndexCompleted = Math.max(progress.currentSentenceIndex || 0, 0);
+  return Math.min(total, Math.max(maxTrackCompleted, fallbackIndexCompleted));
+});
+const recentChapterProgressPercent = computed(() => {
+  const total = recentChapterSentenceTotal.value;
+  if (!total) return 0;
+  return Math.max(0, Math.min(100, Math.round((recentChapterCompletedSentenceCount.value / total) * 100)));
+});
 const firstAvailableChapter = computed(() => recentPracticeChapter.value || orderedChapters.value[0] || null);
 
 const coursePublicId = computed(() => String(route.params.coursePublicId || ''));
@@ -305,8 +324,8 @@ function formatRecentPracticeTime(value: string | null) {
               <span>听写</span>
             </div>
             <div class="recent-line-two">
-              <span>{{ progressPercent }}%</span>
-              <span>（{{ completedSentenceCount }}/{{ totalSentenceCount || 0 }} 句）</span>
+              <span>{{ recentChapterProgressPercent }}%</span>
+              <span>（{{ recentChapterCompletedSentenceCount }}/{{ recentChapterSentenceTotal || 0 }} 句）</span>
               <Icon icon="solar:clock-circle-linear" />
               <span>{{ formatPracticeTime(recentPracticeChapter.userProgress?.totalPracticeSeconds || 0) }}</span>
             </div>
@@ -341,7 +360,12 @@ function formatRecentPracticeTime(value: string | null) {
             <div class="chapter-content">
               <div class="chapter-head">
                 <h3>{{ chapter.title }}</h3>
-                <span v-if="isRecentlyLearned(idx)" class="chapter-status">最近学习</span>
+                <template v-if="isRecentlyLearned(idx)">
+                  <span v-if="(chapter.userProgress?.completionCount || 0) > 0" class="chapter-status done">
+                    已完成 {{ chapter.userProgress?.completionCount || 0 }} 次
+                  </span>
+                  <span class="chapter-status">最近学习</span>
+                </template>
                 <span v-else-if="(chapter.userProgress?.completionCount || 0) > 0" class="chapter-status done">
                   已完成 {{ chapter.userProgress?.completionCount || 0 }} 次
                 </span>
@@ -801,6 +825,7 @@ function formatRecentPracticeTime(value: string | null) {
 }
 
 .chapter-status {
+  border: 1px solid color-mix(in srgb, var(--color-primary) 24%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-primary) 10%, var(--color-base-100));
   color: var(--color-primary);
@@ -810,6 +835,7 @@ function formatRecentPracticeTime(value: string | null) {
 }
 
 .chapter-status.done {
+  border-color: color-mix(in srgb, #18b981 24%, transparent);
   background: color-mix(in srgb, #18b981 11%, var(--color-base-100));
   color: #18b981;
 }

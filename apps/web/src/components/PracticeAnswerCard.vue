@@ -3,6 +3,7 @@ import { Icon } from '@iconify/vue';
 import { computed, ref } from 'vue';
 import type { CSSProperties } from 'vue';
 import type { GrammarUnit } from '../api/types';
+import type { PracticeAnswerDisplayStyle } from '../composables/usePracticeSettings';
 import { resolveGrammarRoleName, resolveGrammarRoleStyle } from '../config/linguistics';
 
 interface AnswerCardItem {
@@ -54,6 +55,7 @@ const props = defineProps<{
   variant?: 'inline' | 'preview';
   sentenceText?: string;
   grammarUnits?: GrammarUnit[];
+  displayStyle?: PracticeAnswerDisplayStyle;
 }>();
 
 const emit = defineEmits<{
@@ -63,8 +65,19 @@ const emit = defineEmits<{
 const replayButtonRef = ref<HTMLButtonElement | null>(null);
 const activeGrammarGroupId = ref<string | null>(null);
 const answerGroups = computed<AnswerGroup[]>(() =>
-  buildAnswerGroups(props.items, props.sentenceText || '', props.grammarUnits || []),
+  buildAnswerGroups(displayItems.value, props.sentenceText || '', displayGrammarUnits.value),
 );
+const displayStyle = computed(() => (props.variant === 'preview' ? 'compact' : props.displayStyle || 'standard'));
+const displayItems = computed(() => {
+  if (displayStyle.value === 'compact') {
+    return props.items.map((item) => ({ ...item, phonetic: '', pos: '', meaning: '' }));
+  }
+  if (displayStyle.value === 'standard') {
+    return props.items.map((item) => ({ ...item, meaning: '' }));
+  }
+  return props.items;
+});
+const displayGrammarUnits = computed(() => (displayStyle.value === 'detailed' ? props.grammarUnits || [] : []));
 
 function formatPhonetic(value: string) {
   const text = value.trim();
@@ -301,7 +314,7 @@ defineExpose({
 </script>
 
 <template>
-  <section :class="['answer-showcase', { preview: props.variant === 'preview', inline: props.variant === 'inline' }]">
+  <section :class="['answer-showcase', `style-${displayStyle}`, { preview: props.variant === 'preview', inline: props.variant === 'inline' }]">
     <div class="answer-words">
       <div
         v-for="group in answerGroups"

@@ -23,10 +23,11 @@ import type {
   Sentence,
   SentenceWordMeta,
 } from '../api/types';
-import UserSettingsModal from '../components/UserSettingsModal.vue';
 import WordInputRow from '../components/WordInputRow.vue';
 import PracticeAnswerCard from '../components/PracticeAnswerCard.vue';
 import { useAuth } from '../composables/useAuth';
+import { useFontPreference } from '../composables/useFontPreference';
+import { usePracticeSettings, type PracticeAnswerDisplayStyle } from '../composables/usePracticeSettings';
 import { usePronunciationPreference } from '../composables/usePronunciationPreference';
 import { getTtsAudioUrl } from '../composables/useTtsCache';
 import { resolvePosName, resolvePosUnderlineColor, resolveTagName } from '../config/linguistics';
@@ -40,7 +41,9 @@ import {
 const route = useRoute();
 const router = useRouter();
 const { currentUser } = useAuth();
-const { pronunciation } = usePronunciationPreference();
+const { fontFamily, setFontFamily } = useFontPreference();
+const { practiceSettings, setPracticeSettings } = usePracticeSettings();
+const { pronunciation, setPronunciationPreference } = usePronunciationPreference();
 const chapterPublicId = computed(() => String(route.params.chapterPublicId || ''));
 const practiceLaunch = ref<PracticeLaunchOptions>({});
 const source = computed(() => (practiceLaunch.value.source === 'mine' ? 'mine' : 'market'));
@@ -49,7 +52,7 @@ const practiceMode = computed<PracticeMode>(() => {
   const value = practiceLaunch.value.mode;
   return value === 'dictation' || value === 'listening' || value === 'translate' ? value : 'translate';
 });
-const segmentedPracticeEnabled = computed(() => practiceLaunch.value.segmented === true);
+const segmentedPracticeEnabled = computed(() => practiceLaunch.value.segmented ?? practiceSettings.value.segmented);
 const sentences = ref<Sentence[]>([]);
 const practiceItemIndex = ref(0);
 const inputWords = ref<string[]>([]);
@@ -105,6 +108,8 @@ const finishFx = new Audio('/sounds/practice-finish.mp3');
 const rowRef = ref<InstanceType<typeof WordInputRow> | null>(null);
 const practiceStageRef = ref<HTMLElement | null>(null);
 const summaryModalRef = ref<HTMLElement | null>(null);
+const settingsMenuRef = ref<HTMLElement | null>(null);
+const settingsButtonRef = ref<HTMLButtonElement | null>(null);
 let playRequestId = 0;
 const prefersReducedMotion = ref(false);
 let reducedMotionMediaQuery: MediaQueryList | null = null;
@@ -115,6 +120,23 @@ const ttsPlaybackOptions = computed(() => ({
   rate: pronunciation.value.ttsRate,
   volume: pronunciation.value.ttsVolume,
 }));
+const answerDisplayStyle = computed(() => practiceSettings.value.answerDisplayStyle);
+const autoPlayCount = computed(() => practiceSettings.value.autoPlayCount);
+const correctReplayCount = computed(() => practiceSettings.value.correctReplayCount);
+const pronunciationOptions = [
+  { label: '美式女声', value: 'us_female', accent: '美式' },
+  { label: '美式男声', value: 'us_male', accent: '美式' },
+  { label: '儿童美式', value: 'us_child', accent: '美式' },
+  { label: '英式女声', value: 'uk_female', accent: '英式' },
+  { label: '英式男声', value: 'uk_male', accent: '英式' },
+  { label: '儿童英式', value: 'uk_child', accent: '英式' },
+] as const;
+const answerDisplayStyleOptions: Array<{ label: string; value: PracticeAnswerDisplayStyle; description: string }> = [
+  { label: '精简', value: 'compact', description: '只看英文和中文' },
+  { label: '标准', value: 'standard', description: '显示音标和词性' },
+  { label: '详细', value: 'detailed', description: '显示逐词和语法' },
+];
+const playCountOptions = [0, 1, 2, 3];
 const lastPracticeModeStorageKey = 'english.practice.lastMode.v1';
 function syncPracticeLaunchFromStorage() {
   const stored = readPracticeLaunch(chapterPublicId.value);
@@ -1115,8 +1137,21 @@ async function loadPracticeChapterData(publicId: string) {
   practiceDataReady.value = true;
 }
 
-async function playSentence() {
-  if (!currentPracticeItem.value || !audioUnlocked.value) return;
+function waitForAudioEnd(audio: HTMLAudioElement) {
+  return new Promise<void>((resolve) => {
+    const cleanup = () => {
+      audio.onended = null;
+      audio.onerror = null;
+      resolve();
+    };
+    audio.onended = cleanup;
+    audio.onerror = cleanup;
+  });
+}
+
+async function playSentence(options: { count?: number } = {}) {
+  const count = Math.max(0, Math.min(3, Math.round(options.count ?? 1)));
+  if (!currentPracticeItem.value || !audioUnlocked.value || count <= 0) return;
   const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
   const requestId = ++playRequestId;
   let audioUrl: string;
@@ -1132,18 +1167,22 @@ async function playSentence() {
     }
     return;
   }
-  revokeCurrentTtsObjectUrl();
-  currentTtsObjectUrl = audioUrl;
-  audioPlayer?.pause();
-  audioPlayer = new Audio(audioUrl);
-  audioPlayer.preload = 'auto';
-  audioPlayer.playbackRate = Math.max(0.5, Math.min(2, ttsPlaybackOptions.value.rate || 1));
-  audioPlayer.volume = Math.max(0, Math.min(1, (ttsPlaybackOptions.value.volume || 0) / 100));
-  audioPlayer.pause();
-  audioPlayer.currentTime = 0;
-  void audioPlayer.play().catch(() => {
-    // If browser blocks unexpectedly, user can manually retry by clicking play hint button.
-  });
+  for (let index = 0; index < count; index += 1) {
+    if (requestId !== playRequestId) return;
+    revokeCurrentTtsObjectUrl();
+    currentTtsObjectUrl = audioUrl;
+    audioPlayer?.pause();
+    audioPlayer = new Audio(audioUrl);
+    audioPlayer.preload = 'auto';
+    audioPlayer.playbackRate = Math.max(0.5, Math.min(2, ttsPlaybackOptions.value.rate || 1));
+    audioPlayer.volume = Math.max(0, Math.min(1, (ttsPlaybackOptions.value.volume || 0) / 100));
+    audioPlayer.pause();
+    audioPlayer.currentTime = 0;
+    const ended = waitForAudioEnd(audioPlayer);
+    const played = await audioPlayer.play().then(() => true).catch(() => false);
+    if (!played) return;
+    await ended;
+  }
 }
 
 function replaySentence() {
@@ -1226,20 +1265,70 @@ function startPracticeAudio(mode: 'restart' | 'resume' = 'restart') {
   if (isListeningMode.value) {
     enterListeningModeItem();
   }
-  void playSentence();
+  void playSentence({ count: autoPlayCount.value });
   const focusIndex = Math.max(activeWordIndex.value, 0);
   nextTick(() => rowRef.value?.focusWord(focusIndex));
   setTimeout(() => rowRef.value?.focusWord(focusIndex), 0);
   setTimeout(() => rowRef.value?.focusWord(focusIndex), 120);
 }
 
-function openSettingsModal() {
-  settingsVisible.value = true;
+function toggleSettingsMenu() {
+  settingsVisible.value = !settingsVisible.value;
+  if (!settingsVisible.value) {
+    restoreTypingFocus();
+  }
 }
 
-function closeSettingsModal() {
+function closeSettingsMenu() {
+  if (!settingsVisible.value) return;
   settingsVisible.value = false;
   restoreTypingFocus();
+}
+
+function setAnswerDisplayStyle(value: PracticeAnswerDisplayStyle) {
+  setPracticeSettings({ answerDisplayStyle: value });
+}
+
+function setAutoPlayCount(value: number) {
+  setPracticeSettings({ autoPlayCount: value });
+}
+
+function setCorrectReplayCount(value: number) {
+  setPracticeSettings({ correctReplayCount: value });
+}
+
+function setSegmentedPracticePreference(nextValue: boolean) {
+  setPracticeSettings({ segmented: nextValue });
+  void toggleSegmentedPractice(nextValue);
+}
+
+function setTtsVoice(value: typeof pronunciation.value.ttsVoice) {
+  setPronunciationPreference({ ttsVoice: value });
+}
+
+function setTtsVoiceFromEvent(event: Event) {
+  const target = event.target as HTMLSelectElement | null;
+  const option = pronunciationOptions.find((item) => item.value === target?.value);
+  if (option) setTtsVoice(option.value);
+}
+
+function setTtsRate(event: Event) {
+  const target = event.target as HTMLInputElement | null;
+  setPronunciationPreference({ ttsRate: Number(target?.value || 1) });
+}
+
+function setTtsVolume(event: Event) {
+  const target = event.target as HTMLInputElement | null;
+  setPronunciationPreference({ ttsVolume: Number(target?.value || 100) });
+}
+
+function previewSettingsVoice() {
+  void playSentence();
+}
+
+function handlePracticeSettingsSegmentedChange(event: Event) {
+  const target = event.target as HTMLInputElement | null;
+  setSegmentedPracticePreference(Boolean(target?.checked));
 }
 
 function openLearningContent() {
@@ -1331,6 +1420,7 @@ async function confirmPracticeModeSwitch() {
 
 async function toggleSegmentedPractice(nextValue: boolean) {
   if (!canUseSegmentedPractice.value) return;
+  setPracticeSettings({ segmented: nextValue });
   learningContentVisible.value = false;
   const nextCheckpointIndex = modeCheckpointIndexFor(chapterProgress.value, practiceMode.value, nextValue);
   updatePracticeLaunchForChapter(chapterPublicId.value, {
@@ -1405,6 +1495,11 @@ function onGlobalPointerdown(event: PointerEvent) {
   if (summaryVisible.value || !audioUnlocked.value) return;
 
   const target = event.target as HTMLElement | null;
+  const settingsToggle = target?.closest('[data-practice-settings-toggle="true"]');
+  const settingsPanel = target?.closest('.practice-settings-menu');
+  if (settingsVisible.value && !settingsToggle && !settingsPanel) {
+    settingsVisible.value = false;
+  }
   const answerPreviewToggle = target?.closest('[data-answer-preview-toggle="true"]');
   const answerPreviewPanel = target?.closest('.answer-preview-float');
   if (answerPreviewVisible.value && !answerPreviewToggle && !answerPreviewPanel) {
@@ -1440,8 +1535,9 @@ function playSuccessFx() {
 function playCorrectAnswerOnce() {
   if (!audioUnlocked.value) return;
   if (isListeningMode.value) return;
+  if (correctReplayCount.value <= 0) return;
   window.setTimeout(() => {
-    void playSentence();
+    void playSentence({ count: correctReplayCount.value });
   }, 120);
 }
 
@@ -1662,7 +1758,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
   if (settingsVisible.value || modeSwitchPromptVisible.value || resetPromptVisible.value) {
     if (event.key === 'Escape') {
       event.preventDefault();
-      settingsVisible.value = false;
+      closeSettingsMenu();
       modeSwitchPromptVisible.value = false;
       pendingSwitchMode.value = null;
       resetPromptVisible.value = false;
@@ -1728,7 +1824,7 @@ watch(practiceItemIndex, () => {
     if (isListeningMode.value) {
       enterListeningModeItem();
     }
-    void playSentence();
+    void playSentence({ count: autoPlayCount.value });
   }
 });
 
@@ -1900,10 +1996,156 @@ onBeforeUnmount(() => {
             <Icon icon="solar:list-check-linear" class="text-lg" />
           </button>
         </div>
-        <div class="tooltip tooltip-bottom" data-tip="设置">
-          <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="openSettingsModal">
-            <Icon icon="solar:settings-linear" class="text-lg" />
-          </button>
+        <div class="practice-settings-anchor">
+          <div class="tooltip tooltip-bottom" data-tip="设置">
+            <button
+              ref="settingsButtonRef"
+              type="button"
+              data-practice-settings-toggle="true"
+              class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70"
+              :class="settingsVisible ? 'bg-base-200/80 text-primary' : ''"
+              @click="toggleSettingsMenu"
+            >
+              <Icon icon="solar:settings-linear" class="text-lg" />
+            </button>
+          </div>
+          <Transition name="practice-settings">
+            <section
+              v-if="settingsVisible"
+              ref="settingsMenuRef"
+              class="practice-settings-menu"
+              role="menu"
+              aria-label="练习设置"
+            >
+              <div class="practice-settings-head">
+                <strong>练习设置</strong>
+                <span>只影响当前浏览器的练习体验</span>
+              </div>
+
+              <div class="practice-settings-grid">
+                <div class="practice-settings-block">
+                  <p class="practice-settings-label">显示风格</p>
+                  <div class="practice-settings-segment">
+                    <button
+                      v-for="item in answerDisplayStyleOptions"
+                      :key="item.value"
+                      type="button"
+                      :class="['practice-settings-choice', answerDisplayStyle === item.value ? 'is-active' : '']"
+                      @click="setAnswerDisplayStyle(item.value)"
+                    >
+                      <span>{{ item.label }}</span>
+                      <small>{{ item.description }}</small>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="practice-settings-block">
+                  <p class="practice-settings-label">发音偏好</p>
+                  <select class="practice-settings-select" :value="pronunciation.ttsVoice" @change="setTtsVoiceFromEvent">
+                    <option v-for="item in pronunciationOptions" :key="item.value" :value="item.value">
+                      {{ item.label }} · {{ item.accent }}
+                    </option>
+                  </select>
+                  <div class="practice-settings-sliders">
+                    <label>
+                      <span>语速 {{ pronunciation.ttsRate.toFixed(1) }}x</span>
+                      <input
+                        type="range"
+                        min="0.7"
+                        max="1.3"
+                        step="0.1"
+                        :value="pronunciation.ttsRate"
+                        @input="setTtsRate"
+                      />
+                    </label>
+                    <label>
+                      <span>音量 {{ pronunciation.ttsVolume }}%</span>
+                      <input
+                        type="range"
+                        min="40"
+                        max="100"
+                        step="5"
+                        :value="pronunciation.ttsVolume"
+                        @input="setTtsVolume"
+                      />
+                    </label>
+                  </div>
+                  <button type="button" class="practice-settings-ghost-btn" @click="previewSettingsVoice">
+                    <Icon icon="solar:volume-loud-linear" />
+                    试听当前句
+                  </button>
+                </div>
+
+                <div class="practice-settings-block">
+                  <p class="practice-settings-label">自动播放次数</p>
+                  <div class="practice-settings-counts">
+                    <button
+                      v-for="count in playCountOptions"
+                      :key="`auto-${count}`"
+                      type="button"
+                      :class="['practice-settings-count', autoPlayCount === count ? 'is-active' : '']"
+                      @click="setAutoPlayCount(count)"
+                    >
+                      {{ count }}次
+                    </button>
+                  </div>
+                  <p class="practice-settings-note">每题出现时自动朗读。</p>
+                </div>
+
+                <div class="practice-settings-block">
+                  <p class="practice-settings-label">答对播放次数</p>
+                  <div class="practice-settings-counts">
+                    <button
+                      v-for="count in playCountOptions"
+                      :key="`correct-${count}`"
+                      type="button"
+                      :class="['practice-settings-count', correctReplayCount === count ? 'is-active' : '']"
+                      @click="setCorrectReplayCount(count)"
+                    >
+                      {{ count }}次
+                    </button>
+                  </div>
+                  <p class="practice-settings-note">答对后再次朗读巩固。</p>
+                </div>
+
+                <div class="practice-settings-block practice-settings-row">
+                  <div>
+                    <p class="practice-settings-label">分段练习</p>
+                    <p class="practice-settings-note">
+                      {{ canUseSegmentedPractice ? '按练习单元逐步完成。' : '当前章节暂无拆分数据。' }}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    class="toggle toggle-primary toggle-sm"
+                    :checked="segmentedPracticeEnabled"
+                    :disabled="!canUseSegmentedPractice"
+                    @change="handlePracticeSettingsSegmentedChange"
+                  />
+                </div>
+
+                <div class="practice-settings-block">
+                  <p class="practice-settings-label">字体</p>
+                  <div class="practice-settings-counts">
+                    <button
+                      type="button"
+                      :class="['practice-settings-count', fontFamily === 'system' ? 'is-active' : '']"
+                      @click="setFontFamily('system')"
+                    >
+                      系统
+                    </button>
+                    <button
+                      type="button"
+                      :class="['practice-settings-count', fontFamily === 'anonymouspro' ? 'is-active' : '']"
+                      @click="setFontFamily('anonymouspro')"
+                    >
+                      等宽
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </Transition>
         </div>
         <div class="tooltip tooltip-bottom" data-tip="暂停练习">
           <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="openPausePrompt">
@@ -1917,8 +2159,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </header>
-
-    <UserSettingsModal :open="settingsVisible" @close="closeSettingsModal" />
 
     <div v-if="modeSwitchPromptVisible" class="modal modal-open">
       <div class="modal-box w-11/12 max-w-lg rounded-[1.5rem] border border-base-300 bg-base-100 p-0 shadow-2xl">
@@ -2140,11 +2380,12 @@ onBeforeUnmount(() => {
         :items="answerDisplayItems"
         :chinese-text="answerCardChineseText"
         :overall-phonetic="overallPhonetic"
-        :phonetic-mode="phoneticMode"
-        :sentence-text="answerCardSentenceText"
-        :grammar-units="answerCardGrammarUnits"
-        @replay="replaySentence"
-      />
+          :phonetic-mode="phoneticMode"
+          :sentence-text="answerCardSentenceText"
+          :grammar-units="answerCardGrammarUnits"
+          :display-style="answerDisplayStyle"
+          @replay="replaySentence"
+        />
     </section>
 
     <section v-else class="practice-stage justify-center px-4 py-8 md:px-5 md:py-10">
@@ -2487,6 +2728,203 @@ onBeforeUnmount(() => {
 .answer-preview-leave-from {
   transform: translateX(-50%) translateY(0);
   opacity: 1;
+}
+
+.practice-settings-anchor {
+  position: relative;
+}
+
+.practice-settings-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 130;
+  width: min(680px, calc(100vw - 24px));
+  border: 1px solid color-mix(in srgb, var(--color-base-content) 10%, transparent);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--color-base-100) 96%, transparent);
+  box-shadow: 0 22px 52px color-mix(in srgb, #10233f 18%, transparent);
+  backdrop-filter: blur(18px);
+  overflow: hidden;
+}
+
+.practice-settings-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-base-content) 8%, transparent);
+}
+
+.practice-settings-head strong {
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--color-base-content);
+}
+
+.practice-settings-head span {
+  font-size: 12px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--color-base-content) 52%, transparent);
+}
+
+.practice-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px;
+}
+
+.practice-settings-block {
+  min-width: 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-base-200) 56%, transparent);
+  padding: 12px;
+}
+
+.practice-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.practice-settings-label {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 900;
+  color: color-mix(in srgb, var(--color-base-content) 82%, transparent);
+}
+
+.practice-settings-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--color-base-content) 48%, transparent);
+}
+
+.practice-settings-segment,
+.practice-settings-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.practice-settings-choice,
+.practice-settings-count,
+.practice-settings-ghost-btn {
+  border: 0;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.practice-settings-choice {
+  flex: 1 1 76px;
+  border-radius: 12px;
+  padding: 9px 10px;
+  text-align: left;
+  color: color-mix(in srgb, var(--color-base-content) 68%, transparent);
+  background: color-mix(in srgb, var(--color-base-100) 82%, transparent);
+}
+
+.practice-settings-choice span {
+  display: block;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.practice-settings-choice small {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+  opacity: 0.7;
+}
+
+.practice-settings-choice.is-active,
+.practice-settings-count.is-active {
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 13%, var(--color-base-100));
+}
+
+.practice-settings-choice:hover,
+.practice-settings-count:hover,
+.practice-settings-ghost-btn:hover {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--color-primary) 9%, var(--color-base-100));
+}
+
+.practice-settings-count {
+  min-width: 52px;
+  border-radius: 999px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 900;
+  color: color-mix(in srgb, var(--color-base-content) 66%, transparent);
+  background: color-mix(in srgb, var(--color-base-100) 82%, transparent);
+}
+
+.practice-settings-select {
+  width: 100%;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--color-base-content);
+  background: color-mix(in srgb, var(--color-base-100) 88%, transparent);
+  outline: none;
+}
+
+.practice-settings-select:focus {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 30%, transparent);
+}
+
+.practice-settings-sliders {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.practice-settings-sliders label {
+  display: grid;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  color: color-mix(in srgb, var(--color-base-content) 55%, transparent);
+}
+
+.practice-settings-sliders input {
+  width: 100%;
+  accent-color: var(--color-primary);
+}
+
+.practice-settings-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  border-radius: 999px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 9%, transparent);
+}
+
+.practice-settings-enter-active,
+.practice-settings-leave-active {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.practice-settings-enter-from,
+.practice-settings-leave-to {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.985);
 }
 
 .practice-stage {

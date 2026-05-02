@@ -1,6 +1,7 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type AppFontFamily = 'system' | 'anonymouspro';
 export type TtsVoiceCode = 'us_female' | 'us_male' | 'us_child' | 'uk_female' | 'uk_male' | 'uk_child';
+export type PracticeAnswerDisplayStyle = 'compact' | 'standard' | 'detailed';
 
 export interface WebAppearanceSettings {
   themeMode: ThemeMode;
@@ -13,14 +14,23 @@ export interface WebPronunciationSettings {
   ttsVolume: number;
 }
 
+export interface WebPracticeSettings {
+  answerDisplayStyle: PracticeAnswerDisplayStyle;
+  autoPlayCount: number;
+  correctReplayCount: number;
+  segmented: boolean;
+}
+
 export interface WebSettings {
   appearance: WebAppearanceSettings;
   pronunciation: WebPronunciationSettings;
+  practice: WebPracticeSettings;
 }
 
 type WebSettingsPatch = {
   appearance?: Partial<WebAppearanceSettings>;
   pronunciation?: Partial<WebPronunciationSettings>;
+  practice?: Partial<WebPracticeSettings>;
 };
 
 const STORAGE_KEY = 'xiaoniao.web.settings';
@@ -36,6 +46,12 @@ const DEFAULT_SETTINGS: WebSettings = {
     ttsVoice: 'us_female',
     ttsRate: 1,
     ttsVolume: 100,
+  },
+  practice: {
+    answerDisplayStyle: 'standard',
+    autoPlayCount: 1,
+    correctReplayCount: 1,
+    segmented: false,
   },
 };
 
@@ -58,6 +74,10 @@ function isTtsVoiceCode(value: unknown): value is TtsVoiceCode {
   );
 }
 
+function isPracticeAnswerDisplayStyle(value: unknown): value is PracticeAnswerDisplayStyle {
+  return value === 'compact' || value === 'standard' || value === 'detailed';
+}
+
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
@@ -70,6 +90,7 @@ function normalizeSettings(input: unknown): WebSettings {
   const record = input as Record<string, unknown>;
   const appearanceInput = (record.appearance || {}) as Record<string, unknown>;
   const pronunciationInput = (record.pronunciation || {}) as Record<string, unknown>;
+  const practiceInput = (record.practice || {}) as Record<string, unknown>;
 
   const themeMode = isThemeMode(appearanceInput.themeMode) ? appearanceInput.themeMode : DEFAULT_SETTINGS.appearance.themeMode;
   const fontFamily = isFontFamily(appearanceInput.fontFamily) ? appearanceInput.fontFamily : DEFAULT_SETTINGS.appearance.fontFamily;
@@ -80,10 +101,21 @@ function normalizeSettings(input: unknown): WebSettings {
 
   const rawVolume = Number(pronunciationInput.ttsVolume);
   const ttsVolume = Number.isFinite(rawVolume) ? clamp(Math.round(rawVolume), 0, 100) : DEFAULT_SETTINGS.pronunciation.ttsVolume;
+  const rawAutoPlayCount = Number(practiceInput.autoPlayCount);
+  const autoPlayCount = Number.isFinite(rawAutoPlayCount) ? clamp(Math.round(rawAutoPlayCount), 0, 3) : DEFAULT_SETTINGS.practice.autoPlayCount;
+  const rawCorrectReplayCount = Number(practiceInput.correctReplayCount);
+  const correctReplayCount = Number.isFinite(rawCorrectReplayCount)
+    ? clamp(Math.round(rawCorrectReplayCount), 0, 3)
+    : DEFAULT_SETTINGS.practice.correctReplayCount;
+  const answerDisplayStyle = isPracticeAnswerDisplayStyle(practiceInput.answerDisplayStyle)
+    ? practiceInput.answerDisplayStyle
+    : DEFAULT_SETTINGS.practice.answerDisplayStyle;
+  const segmented = typeof practiceInput.segmented === 'boolean' ? practiceInput.segmented : DEFAULT_SETTINGS.practice.segmented;
 
   return {
     appearance: { themeMode, fontFamily },
     pronunciation: { ttsVoice, ttsRate, ttsVolume },
+    practice: { answerDisplayStyle, autoPlayCount, correctReplayCount, segmented },
   };
 }
 
@@ -139,6 +171,10 @@ export function writeWebSettings(patch: WebSettingsPatch) {
     pronunciation: {
       ...current.pronunciation,
       ...(patch.pronunciation || {}),
+    },
+    practice: {
+      ...current.practice,
+      ...(patch.practice || {}),
     },
   });
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));

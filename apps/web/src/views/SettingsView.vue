@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
 import { computed, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import WebShell from '../components/WebShell.vue';
 import { useAuth } from '../composables/useAuth';
 import { useFontPreference, type AppFontFamily } from '../composables/useFontPreference';
@@ -11,6 +12,7 @@ type SettingsSection = 'profile' | 'answer' | 'appearance';
 const { themeMode, setThemeMode } = useTheme();
 const { fontFamily, setFontFamily } = useFontPreference();
 const { currentUser, saveProfile } = useAuth();
+const router = useRouter();
 
 const activeSection = ref<SettingsSection>('answer');
 const savingProfile = ref(false);
@@ -19,7 +21,6 @@ const message = ref('');
 const messageType = ref<'success' | 'error'>('success');
 const profileForm = ref({
   name: '',
-  avatarUrl: '',
 });
 const answerForm = ref({
   ignoreCase: true,
@@ -66,7 +67,6 @@ watch(
   (user) => {
     profileForm.value = {
       name: user?.name || '',
-      avatarUrl: user?.avatarUrl || '',
     };
     answerForm.value = {
       ignoreCase: user?.ignoreCase ?? true,
@@ -80,7 +80,6 @@ watch(
 
 const displayAvatar = computed(
   () =>
-    profileForm.value.avatarUrl ||
     currentUser.value?.avatarUrl ||
     `https://ui-avatars.com/api/?name=${encodeURIComponent(profileForm.value.name || currentUser.value?.name || 'Bird')}&background=f78631&color=fff`,
 );
@@ -96,7 +95,6 @@ async function submitProfile() {
   try {
     await saveProfile({
       name: profileForm.value.name,
-      avatarUrl: profileForm.value.avatarUrl || undefined,
     });
     setMessage('success', '个人资料已保存');
   } catch (error: any) {
@@ -122,6 +120,10 @@ async function submitAnswerSettings() {
   } finally {
     savingAnswer.value = false;
   }
+}
+
+function goProfile() {
+  router.push({ name: 'profile' });
 }
 </script>
 
@@ -181,6 +183,9 @@ async function submitAnswerSettings() {
                 <div>
                   <p class="text-lg font-bold">{{ currentUser?.name }}</p>
                   <p class="mt-1 text-sm leading-6 text-base-content/65">{{ currentUser?.phone || '未绑定手机号/邮箱' }}</p>
+                  <button type="button" class="btn btn-ghost btn-sm mt-3 rounded-lg px-0 text-primary hover:bg-transparent" @click="goProfile">
+                    前往个人中心选择头像
+                  </button>
                 </div>
               </div>
 
@@ -188,10 +193,6 @@ async function submitAnswerSettings() {
                 <label class="form-control w-full">
                   <span class="label pb-2 text-sm font-semibold">用户名</span>
                   <input v-model="profileForm.name" type="text" class="input input-bordered h-12 w-full rounded-xl" placeholder="请输入用户名" />
-                </label>
-                <label class="form-control w-full">
-                  <span class="label pb-2 text-sm font-semibold">头像链接</span>
-                  <input v-model="profileForm.avatarUrl" type="url" class="input input-bordered h-12 w-full rounded-xl" placeholder="可选，支持 https://..." />
                 </label>
                 <button type="submit" class="btn btn-primary h-12 rounded-xl px-6 text-base" :class="savingProfile ? 'btn-disabled' : ''">
                   <span v-if="savingProfile" class="loading loading-spinner loading-sm"></span>

@@ -3,6 +3,31 @@ import { decryptPhone, encryptPhone, hashPhone } from '../../lib/auth';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 
+function isPhoneAccount(value: string) {
+  return /^1\d{10}$/.test(value);
+}
+
+function isEmailAccount(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function maskPhoneAccount(phone: string) {
+  return `${phone.slice(0, 3)}****${phone.slice(-4)}`;
+}
+
+function maskEmailAccount(email: string) {
+  const [name, domain] = email.split('@');
+  if (!name || !domain) return '***';
+  const visiblePrefix = name.slice(0, Math.min(2, name.length));
+  return `${visiblePrefix}***@${domain}`;
+}
+
+function maskAccount(account: string) {
+  if (isPhoneAccount(account)) return maskPhoneAccount(account);
+  if (isEmailAccount(account)) return maskEmailAccount(account);
+  return account;
+}
+
 export class UsersService {
   private selectUserFields = {
     id: true,
@@ -30,11 +55,12 @@ export class UsersService {
     const phone = decryptPhone(user.phoneEncrypted) || '';
     const email = decryptPhone(user.emailEncrypted) || '';
     const account = phone || email || '';
+    const maskedEmail = email ? maskAccount(email) : null;
     return {
       id: user.id,
       name: user.name,
-      phone: account,
-      email: email || null,
+      phone: account ? maskAccount(account) : '',
+      email: maskedEmail,
       avatarUrl: user.avatarUrl,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,

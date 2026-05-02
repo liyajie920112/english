@@ -26,19 +26,13 @@ const logoTextSrc = computed(() =>
 );
 const profileMenuOpen = ref(false);
 const settingsModalOpen = ref(false);
+const logoutConfirmOpen = ref(false);
+const logoutPending = ref(false);
 const mobileMenuRef = ref<HTMLElement | null>(null);
 const mobileTriggerRef = ref<HTMLElement | null>(null);
+const desktopMenuRef = ref<HTMLElement | null>(null);
+const desktopTriggerRef = ref<HTMLElement | null>(null);
 const sidebarCollapsed = ref(false);
-
-const profileActions = [
-  { label: '个人主页', icon: 'solar:user-circle-linear', route: '/home' },
-  { label: '设置', icon: 'solar:settings-linear', action: 'open-settings' },
-  { label: '升级会员', icon: 'solar:crown-minimalistic-linear' },
-  { label: '邀请有礼', icon: 'solar:user-plus-linear' },
-  { label: '兑换码', icon: 'solar:gift-linear' },
-  { label: '更新日志', icon: 'solar:document-text-linear' },
-  { label: '帮助文档', icon: 'solar:book-2-linear', external: true },
-];
 
 const themeItems: Array<{ value: ThemeMode; icon: string; label: string }> = [
   { value: 'system', icon: 'solar:monitor-linear', label: '跟随系统' },
@@ -108,28 +102,33 @@ function onMenuClick(item: MenuItem) {
   router.push(item.route);
 }
 
-function onProfileActionClick(item: { route?: string; external?: boolean; action?: string }) {
+function openSettingsFromProfileMenu() {
   profileMenuOpen.value = false;
-
-  if (item.action === 'open-settings') {
-    settingsModalOpen.value = true;
-    return;
-  }
-
-  if (item.route) {
-    router.push(item.route);
-    return;
-  }
-
-  if (item.external && typeof window !== 'undefined') {
-    window.open('https://daisyui.com/', '_blank', 'noopener,noreferrer');
-  }
+  settingsModalOpen.value = true;
 }
 
-async function handleLogout() {
+function openProfileCenter() {
   profileMenuOpen.value = false;
+  router.push({ name: 'profile' });
+}
+
+function requestLogout() {
+  profileMenuOpen.value = false;
+  logoutConfirmOpen.value = true;
+}
+
+function closeLogoutConfirm() {
+  if (logoutPending.value) return;
+  logoutConfirmOpen.value = false;
+}
+
+async function confirmLogout() {
+  if (logoutPending.value) return;
+  logoutPending.value = true;
   await logoutUser();
-  router.replace('/login');
+  logoutPending.value = false;
+  logoutConfirmOpen.value = false;
+  await router.replace('/login');
 }
 
 function toggleProfileMenu() {
@@ -141,7 +140,9 @@ function closeProfileMenu() {
 }
 
 function isInsideMenu(target: Node) {
-  return [mobileMenuRef.value, mobileTriggerRef.value].some((node) => node?.contains(target));
+  return [mobileMenuRef.value, mobileTriggerRef.value, desktopMenuRef.value, desktopTriggerRef.value].some((node) =>
+    node?.contains(target),
+  );
 }
 
 function onDocumentPointerDown(event: PointerEvent) {
@@ -207,7 +208,7 @@ onBeforeUnmount(() => {
       <div
         v-show="profileMenuOpen"
         ref="mobileMenuRef"
-        class="fixed right-3 top-16 z-[160] w-[16rem] rounded-lg border border-base-300/80 bg-base-100 shadow-none lg:hidden"
+        class="fixed right-3 top-16 z-[160] w-[16rem] rounded-lg border border-base-300/80 bg-base-100 shadow-lg lg:hidden"
       >
         <div class="border-b border-base-300/70 px-3.5 py-3.5">
           <div class="flex items-center gap-3">
@@ -216,56 +217,60 @@ onBeforeUnmount(() => {
                 <img :src="userAvatar" alt="用户头像" />
               </div>
             </div>
-            <div>
-              <h3 class="text-lg font-black tracking-tight">{{ userDisplayName }}</h3>
-              <p class="mt-0.5 text-sm font-semibold text-base-content/46">{{ userHandle }}</p>
+            <div class="min-w-0">
+              <h3 class="truncate text-base font-bold tracking-tight">{{ userDisplayName }}</h3>
+              <p class="mt-0.5 truncate text-xs font-semibold text-base-content/46">{{ userHandle }}</p>
             </div>
           </div>
         </div>
 
-        <ul class="menu w-full gap-0.5 px-2 py-2">
-          <li v-for="item in profileActions" :key="item.label">
-            <button
-              type="button"
-              class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-300/65 hover:text-base-content"
-              @click="onProfileActionClick(item)"
-            >
-              <Icon :icon="item.icon" class="text-lg text-base-content/75" />
-              <span class="flex-1">{{ item.label }}</span>
-              <Icon v-if="item.external" icon="solar:square-arrow-right-up-linear" class="text-base text-base-content/40" />
-            </button>
-          </li>
-        </ul>
+        <div class="p-2">
+          <button
+            type="button"
+            class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-300/65 hover:text-base-content"
+            @click="openProfileCenter"
+          >
+            <Icon icon="solar:user-circle-linear" class="text-lg text-base-content/75" />
+            <span>个人中心</span>
+          </button>
+          <button
+            type="button"
+            class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-300/65 hover:text-base-content"
+            @click="openSettingsFromProfileMenu"
+          >
+            <Icon icon="solar:settings-linear" class="text-lg text-base-content/75" />
+            <span>设置</span>
+          </button>
+        </div>
 
         <div class="border-t border-base-300/70 px-3.5 py-3">
-          <p class="text-xs font-semibold text-base-content/42">偏好设置</p>
-          <div class="mt-3 flex items-center justify-between gap-3">
-            <div>
-              <h4 class="text-sm font-bold text-base-content">主题</h4>
-            </div>
-            <div class="join rounded-full border border-base-300 bg-base-100 p-1">
-              <button
-                v-for="item in themeItems"
-                :key="item.value"
-                type="button"
-              class="btn join-item btn-ghost btn-xs rounded-full border-0 px-2"
-                :class="themeMode === item.value ? 'bg-base-100 text-primary shadow-none' : 'text-base-content/55'"
-                :title="item.label"
-                @click="setThemeMode(item.value)"
-              >
-                <Icon :icon="item.icon" class="text-base" />
-              </button>
-            </div>
+          <div class="flex items-center justify-between gap-3">
+            <p class="text-xs font-semibold text-base-content/42">主题切换</p>
+            <span class="text-xs font-bold text-primary">{{ themeItems.find((item) => item.value === themeMode)?.label }}</span>
+          </div>
+          <div class="mt-3 flex items-center gap-2 rounded-xl bg-base-200/55 p-1.5">
+            <button
+              v-for="item in themeItems"
+              :key="item.value"
+              type="button"
+              class="theme-icon-btn"
+              :class="{ active: themeMode === item.value }"
+              :title="item.label"
+              :aria-label="item.label"
+              @click="setThemeMode(item.value)"
+            >
+              <Icon :icon="item.icon" />
+            </button>
           </div>
         </div>
 
         <div class="border-t border-base-300/70 p-2">
           <button
             type="button"
-            class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content shadow-none hover:bg-base-300/65 hover:text-base-content"
-            @click="handleLogout"
+            class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-error shadow-none hover:bg-error/10"
+            @click="requestLogout"
           >
-            <Icon icon="solar:logout-2-linear" class="text-lg text-base-content/75" />
+            <Icon icon="solar:logout-2-linear" class="text-lg" />
             <span>退出登录</span>
           </button>
         </div>
@@ -278,6 +283,32 @@ onBeforeUnmount(() => {
       </main>
 
       <UserSettingsModal :open="settingsModalOpen" @close="settingsModalOpen = false" />
+
+      <div v-if="logoutConfirmOpen" class="modal modal-open z-[170]">
+        <div class="modal-box max-w-sm rounded-xl border border-base-300 bg-base-100 p-5 shadow-xl">
+          <div class="flex items-start gap-3">
+            <span class="logout-confirm-icon">
+              <Icon icon="solar:logout-2-linear" />
+            </span>
+            <div class="min-w-0">
+              <h3 class="text-lg font-bold text-base-content">确认退出登录？</h3>
+              <p class="mt-2 text-sm leading-6 text-base-content/62">
+                退出后需要重新登录才能继续学习，当前浏览器中的主题偏好会保留。
+              </p>
+            </div>
+          </div>
+          <div class="mt-5 flex justify-end gap-2">
+            <button type="button" class="btn btn-ghost btn-sm rounded-lg" :disabled="logoutPending" @click="closeLogoutConfirm">
+              取消
+            </button>
+            <button type="button" class="btn btn-error btn-sm rounded-lg text-white" :disabled="logoutPending" @click="confirmLogout">
+              <span v-if="logoutPending" class="loading loading-spinner loading-xs"></span>
+              {{ logoutPending ? '退出中...' : '确认退出' }}
+            </button>
+          </div>
+        </div>
+        <button type="button" class="modal-backdrop" :disabled="logoutPending" @click="closeLogoutConfirm">关闭</button>
+      </div>
 
     </div>
 
@@ -339,10 +370,71 @@ onBeforeUnmount(() => {
           </template>
         </div>
 
-        <div class="shrink-0 border-t border-base-300/70 px-2 py-2">
-          <div
-            class="flex items-center rounded-xl border border-base-300/70 bg-base-100/70 px-2.5 py-2"
+        <div class="relative shrink-0 border-t border-base-300/70 px-2 py-2">
+          <Transition name="profile-pop">
+            <div
+              v-if="profileMenuOpen"
+              ref="desktopMenuRef"
+              class="absolute bottom-[76px] z-50 rounded-xl border border-base-300/80 bg-base-100 p-2 shadow-lg"
+              :class="sidebarCollapsed ? 'left-2 w-56' : 'left-2 right-2'"
+            >
+              <button
+                type="button"
+                class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content transition hover:bg-base-300/65"
+                @click="openProfileCenter"
+              >
+                <Icon icon="solar:user-circle-linear" class="text-lg text-base-content/75" />
+                <span>个人中心</span>
+              </button>
+
+              <button
+                type="button"
+                class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-base-content transition hover:bg-base-300/65"
+                @click="openSettingsFromProfileMenu"
+              >
+                <Icon icon="solar:settings-linear" class="text-lg text-base-content/75" />
+                <span>设置</span>
+              </button>
+
+              <div class="my-2 border-t border-base-300/70 pt-2">
+                <div class="flex items-center justify-between gap-3 px-2.5">
+                  <p class="text-xs font-semibold text-base-content/42">主题切换</p>
+                  <span class="text-xs font-bold text-primary">{{ themeItems.find((item) => item.value === themeMode)?.label }}</span>
+                </div>
+                <div class="mt-2 flex items-center gap-2 rounded-xl bg-base-200/55 p-1.5">
+                  <button
+                    v-for="item in themeItems"
+                    :key="item.value"
+                    type="button"
+                    class="theme-icon-btn"
+                    :class="{ active: themeMode === item.value }"
+                    :title="item.label"
+                    :aria-label="item.label"
+                    @click="setThemeMode(item.value)"
+                  >
+                    <Icon :icon="item.icon" />
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-error transition hover:bg-error/10"
+                @click="requestLogout"
+              >
+                <Icon icon="solar:logout-2-linear" class="text-lg" />
+                <span>退出登录</span>
+              </button>
+            </div>
+          </Transition>
+
+          <button
+            ref="desktopTriggerRef"
+            type="button"
+            class="flex w-full items-center rounded-xl border border-base-300/70 bg-base-100/70 px-2.5 py-2 text-left transition hover:border-primary/25 hover:bg-primary/5"
             :class="sidebarCollapsed ? 'justify-center' : 'gap-2.5'"
+            :title="sidebarCollapsed ? userDisplayName : undefined"
+            @click="toggleProfileMenu"
           >
             <div class="avatar">
               <div class="w-9 rounded-full">
@@ -353,29 +445,13 @@ onBeforeUnmount(() => {
               <p class="truncate text-sm font-bold text-base-content">{{ userDisplayName }}</p>
               <p class="truncate text-xs text-base-content/55">{{ userHandle }}</p>
             </div>
-          </div>
-          <div class="mt-2 grid gap-1">
-            <button
-              type="button"
-              class="flex w-full items-center rounded-lg border border-transparent px-2.5 py-2 text-left text-sm font-semibold text-base-content/75 shadow-none transition hover:border-base-300/80 hover:bg-base-100"
-              :class="sidebarCollapsed ? 'justify-center px-0' : 'gap-2.5'"
-              :title="sidebarCollapsed ? '设置' : undefined"
-              @click="settingsModalOpen = true"
-            >
-              <Icon icon="solar:settings-linear" class="text-lg" />
-              <span v-if="!sidebarCollapsed">设置</span>
-            </button>
-            <button
-              type="button"
-              class="flex w-full items-center rounded-lg border border-transparent px-2.5 py-2 text-left text-sm font-semibold text-base-content/75 shadow-none transition hover:border-base-300/80 hover:bg-base-100"
-              :class="sidebarCollapsed ? 'justify-center px-0' : 'gap-2.5'"
-              :title="sidebarCollapsed ? '退出登录' : undefined"
-              @click="handleLogout"
-            >
-              <Icon icon="solar:logout-2-linear" class="text-lg" />
-              <span v-if="!sidebarCollapsed">退出登录</span>
-            </button>
-          </div>
+            <Icon
+              v-if="!sidebarCollapsed"
+              icon="solar:alt-arrow-up-linear"
+              class="text-base text-base-content/38 transition"
+              :class="profileMenuOpen ? 'rotate-180 text-primary' : ''"
+            />
+          </button>
         </div>
 
       </aside>
@@ -399,5 +475,59 @@ onBeforeUnmount(() => {
   background: var(--color-base-200);
   border: 0;
   box-shadow: none;
+}
+
+.profile-pop-enter-active,
+.profile-pop-leave-active {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.profile-pop-enter-from,
+.profile-pop-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+}
+
+.theme-icon-btn {
+  position: relative;
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  flex: 1 1 0;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: color-mix(in srgb, var(--color-base-content) 58%, transparent);
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.theme-icon-btn:hover {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--color-base-100) 76%, transparent);
+  color: var(--color-base-content);
+}
+
+.theme-icon-btn.active {
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-base-100));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 20%, transparent);
+}
+
+.theme-icon-btn.active::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-primary);
+}
+
+.theme-icon-btn svg {
+  width: 18px;
+  height: 18px;
 }
 </style>

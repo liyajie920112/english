@@ -288,7 +288,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="practice-word-grid" @click="focusActiveWord">
+  <div class="practice-word-grid notranslate" translate="no" @click="focusActiveWord">
     <div
       v-for="(word, index) in words"
       :key="`${word}-${index}-${wrongIndexes.includes(index) ? wrongShakeNonce : 0}`"
@@ -298,6 +298,7 @@ onMounted(() => {
       <div class="word-input-wrap">
         <span
           :style="{ width: `${Math.max(wordBaseLength(word), (modelValue[index] || '').trim().length, 2) + 1.8}ch` }"
+          translate="no"
           :class="{
             'word-input': true,
             active: index === activeIndex,
@@ -316,8 +317,9 @@ onMounted(() => {
     </div>
     <input
       ref="hiddenInputRef"
-      class="hidden-editor-input"
+      class="hidden-editor-input notranslate"
       type="text"
+      translate="no"
       autofocus
       autocomplete="off"
       @input="onHiddenInput"

@@ -70,6 +70,8 @@ const FIELD_LABELS: Record<string, string> = {
   type: '类型',
   meta: '扩展信息',
   currentPracticeItemIndex: '当前练习项序号',
+  completedSentencePublicId: '已完成句子',
+  completedSentencePublicIds: '已完成句子',
   practiceMode: '练习模式',
 };
 
@@ -153,8 +155,10 @@ const optionalAvatarUrl = z.preprocess(
   },
   z
     .string()
-    .url({ message: '头像链接格式不正确' })
     .max(500, { message: '头像链接长度不能超过500个字符' })
+    .refine((value) => /^https?:\/\/\S+$/i.test(value) || /^\/avatars\/presets\/(?:boy|girl)-\d{2}\.webp$/.test(value), {
+      message: '头像链接格式不正确',
+    })
     .optional(),
 );
 
@@ -691,9 +695,12 @@ export const completeChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
   practiceMode: practiceModeSchema,
   segmented: z.boolean().optional(),
+  totalPracticeSeconds: nonNegativeInt('累计练习时长').optional(),
   durationSeconds: nonNegativeInt('练习时长').optional(),
   currentSentenceIndex: nonNegativeInt('当前句序').optional(),
   currentPracticeItemIndex: nonNegativeInt('当前练习项序号').optional(),
+  completedSentencePublicId: sentencePublicIdSchema.optional(),
+  completedSentencePublicIds: z.array(sentencePublicIdSchema).optional(),
 });
 
 export const completeChapterPracticeByPublicIdSchema = completeChapterPracticeSchema
@@ -704,9 +711,12 @@ export const touchChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
   practiceMode: practiceModeSchema,
   segmented: z.boolean().optional(),
+  totalPracticeSeconds: nonNegativeInt('累计练习时长').optional(),
   durationSeconds: nonNegativeInt('练习时长').optional(),
   currentSentenceIndex: nonNegativeInt('当前句序').optional(),
   currentPracticeItemIndex: nonNegativeInt('当前练习项序号').optional(),
+  completedSentencePublicId: sentencePublicIdSchema.optional(),
+  completedSentencePublicIds: z.array(sentencePublicIdSchema).optional(),
 });
 
 export const touchChapterPracticeByPublicIdSchema = touchChapterPracticeSchema

@@ -141,8 +141,16 @@ export interface ChapterProgress {
   dictationPracticeItemIndex: number;
   dictationSegmentedPracticeItemIndex: number;
   listeningPracticeItemIndex: number;
+  completedSentencesByTrack?: Partial<Record<PracticeProgressTrackKey, string[]>>;
   lastPracticedAt: string;
 }
+
+export type PracticeProgressTrackKey =
+  | 'translate'
+  | 'translate_segmented'
+  | 'dictation'
+  | 'dictation_segmented'
+  | 'listening';
 
 export interface CourseCategoryTreeNode {
   publicId: string;

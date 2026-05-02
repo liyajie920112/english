@@ -18,6 +18,7 @@ import type {
   Chapter,
   ChapterProgress,
   LearningUnit,
+  PracticeProgressTrackKey,
   PracticeMode,
   Sentence,
   SentenceWordMeta,
@@ -61,6 +62,7 @@ const forcedRevealMistakes = ref(false);
 const solvedCurrentSentence = ref(false);
 const score = ref(0);
 const completedSentenceIndexes = ref<Set<number>>(new Set());
+const completedSentencePublicIds = ref<Set<string>>(new Set());
 const answerRevealedAt = ref(0);
 const elapsedSeconds = ref(0);
 const answerPreviewVisible = ref(false);
@@ -68,6 +70,7 @@ const summaryVisible = ref(false);
 const summaryShownAt = ref(0);
 const exitPromptVisible = ref(false);
 const pausePromptVisible = ref(false);
+const pageInactivePaused = ref(false);
 const settingsVisible = ref(false);
 const resetPromptVisible = ref(false);
 const modeSwitchPromptVisible = ref(false);
@@ -355,6 +358,14 @@ function buildSegmentedPracticeUnits(sourceUnits: LearningUnit[], sentence: Sent
 const currentPracticeItem = computed(() => practiceItems.value[practiceItemIndex.value] || null);
 const currentSentence = computed(() => currentPracticeItem.value?.sourceSentence || null);
 const completedCount = computed(() => completedSentenceIndexes.value.size);
+const sessionCompletedSentenceCount = computed(() => {
+  const sentenceIds = new Set<string>();
+  completedSentenceIndexes.value.forEach((index) => {
+    const sentencePublicId = practiceItems.value[index]?.sentencePublicId;
+    if (sentencePublicId) sentenceIds.add(sentencePublicId);
+  });
+  return sentenceIds.size;
+});
 const progressPercent = computed(() => {
   const total = practiceItems.value.length;
   if (!total) return 0;
@@ -368,18 +379,17 @@ const firstHitRate = computed(() => {
   return Math.round((firstHitSentenceIndexes.value.size / total) * 100);
 });
 const averageSecondsPerSentence = computed(() => {
-  const total = completedCount.value;
-  if (!total) return 0;
+  const total = Math.max(sessionCompletedSentenceCount.value, 1);
   return Math.round(elapsedSeconds.value / total);
 });
 const completionRate = computed(() => {
-  const total = practiceItems.value.length;
+  const total = sentences.value.length;
   if (!total) return 0;
-  return Math.round((completedCount.value / total) * 100);
+  return Math.round((completedSentenceTotal.value / total) * 100);
 });
 const overallAccuracyRate = computed(() => {
   if (!totalChecks.value) return 0;
-  return Math.round((completedCount.value / totalChecks.value) * 100);
+  return Math.round((completedSentenceTotal.value / totalChecks.value) * 100);
 });
 const replayRate = computed(() => {
   const base = completedCount.value + manualReplayCount.value;
@@ -410,7 +420,7 @@ function ringStrokeDasharray(percent: number) {
   return `${progressLength} ${SUMMARY_RING_CIRCUMFERENCE}`;
 }
 const gradeLetter = computed(() => {
-  if (completedCount.value === practiceItems.value.length && firstHitRate.value >= 80) return 'S';
+  if (completedSentenceTotal.value === sentences.value.length && firstHitRate.value >= 80) return 'S';
   if (firstHitRate.value >= 60) return 'A';
   if (firstHitRate.value >= 40) return 'B';
   return 'C';
@@ -518,11 +528,39 @@ function modeCheckpointIndexFor(
   return progress.listeningPracticeItemIndex || 0;
 }
 
+function progressTrackKeyFor(currentMode: PracticeMode, segmented: boolean): PracticeProgressTrackKey {
+  if (currentMode === 'translate') return segmented ? 'translate_segmented' : 'translate';
+  if (currentMode === 'dictation') return segmented ? 'dictation_segmented' : 'dictation';
+  return 'listening';
+}
+
 function modeCheckpointIndex(progress: ChapterProgress | null | undefined, currentMode: PracticeMode) {
   return modeCheckpointIndexFor(progress, currentMode, segmentedPracticeEnabled.value);
 }
+const currentProgressTrackKey = computed(() => progressTrackKeyFor(practiceMode.value, segmentedPracticeEnabled.value));
+const completedSentenceTotal = computed(() => {
+  if (!sentences.value.length) return 0;
+  const validSentenceIds = new Set(sentences.value.map((sentence) => sentence.publicId));
+  return Array.from(completedSentencePublicIds.value).filter((sentencePublicId) => validSentenceIds.has(sentencePublicId)).length;
+});
+const firstUnfinishedSentenceIndex = computed(() => {
+  const index = sentences.value.findIndex((sentence) => !completedSentencePublicIds.value.has(sentence.publicId));
+  return index >= 0 ? index : 0;
+});
+const hasCompletedAllSentences = computed(
+  () => sentences.value.length > 0 && completedSentenceTotal.value >= sentences.value.length,
+);
+const firstUnfinishedPracticeItemIndex = computed(() => {
+  if (!practiceItems.value.length || !sentences.value.length) return 0;
+  if (hasCompletedAllSentences.value) return 0;
+  const sentencePublicId = sentences.value[firstUnfinishedSentenceIndex.value]?.publicId;
+  if (!sentencePublicId) return 0;
+  const index = practiceItems.value.findIndex((item) => item.sentencePublicId === sentencePublicId);
+  return index >= 0 ? index : 0;
+});
 const resumePracticeItemIndex = computed(() => {
   if (!chapterProgress.value || !practiceItems.value.length) return 0;
+  if (completedSentenceTotal.value > 0) return firstUnfinishedPracticeItemIndex.value;
   return Math.min(
     Math.max(modeCheckpointIndex(chapterProgress.value, practiceMode.value), 0),
     practiceItems.value.length - 1,
@@ -531,6 +569,7 @@ const resumePracticeItemIndex = computed(() => {
 const canResumeFromCheckpoint = computed(() => {
   if (!chapterProgress.value) return false;
   if (!practiceItems.value.length) return false;
+  if (completedSentenceTotal.value > 0) return true;
   const checkpointIndex = modeCheckpointIndex(chapterProgress.value, practiceMode.value);
   return checkpointIndex > 0 && checkpointIndex < practiceItems.value.length;
 });
@@ -545,6 +584,19 @@ const visibleReadyPromptItems = computed(() => practiceItems.value);
 const shouldAutoShowReadyPrompt = computed(() => !!currentSentence.value && !audioUnlocked.value);
 const readyPromptVisible = computed(() => (practiceDataReady.value && shouldAutoShowReadyPrompt.value) || learningContentVisible.value);
 const readyPromptHasProgress = computed(() => canResumeFromCheckpoint.value);
+const readyPromptProgressText = computed(() => {
+  if (!readyPromptHasProgress.value) return '';
+  const total = sentences.value.length;
+  if (hasCompletedAllSentences.value) return `本章节已完成 ${total}/${total} 句，可以重新练习巩固一遍。`;
+  if (completedSentenceTotal.value > 0) {
+    return `你已完成 ${completedSentenceTotal.value}/${total} 句，继续后将从第 ${firstUnfinishedSentenceIndex.value + 1} 句开始。`;
+  }
+  return `上次停在第 ${resumePracticeItemIndex.value + 1} 题，可继续或重新开始。`;
+});
+const readyPromptPrimaryLabel = computed(() => {
+  if (hasCompletedAllSentences.value) return '重新练习';
+  return readyPromptHasProgress.value ? '继续练习' : '开始练习';
+});
 const ignoreCaseEnabled = computed(() => currentUser.value?.ignoreCase ?? true);
 const ignorePersonNamesEnabled = computed(() => currentUser.value?.ignorePersonNames ?? false);
 const autoShowAnswerAfter = computed(() => currentUser.value?.autoShowAnswerAfter ?? 3);
@@ -576,12 +628,29 @@ function getReadonlyWordIndexes() {
   return Array.from(new Set([...correctWordIndexes.value, ...getIgnoredWordIndexes()])).sort((a, b) => a - b);
 }
 
+function isSentenceCompletionPracticeItem(index: number) {
+  const item = practiceItems.value[index];
+  if (!item) return false;
+  if (item.stage === 'sentence') return true;
+  return !practiceItems.value.slice(index + 1).some((nextItem) => nextItem.sentencePublicId === item.sentencePublicId);
+}
+
+function markCurrentSentencePublicIdCompleted() {
+  const sentencePublicId = currentPracticeItem.value?.sentencePublicId;
+  if (!sentencePublicId || !isSentenceCompletionPracticeItem(practiceItemIndex.value)) return;
+  if (completedSentencePublicIds.value.has(sentencePublicId)) return;
+  const nextSet = new Set(completedSentencePublicIds.value);
+  nextSet.add(sentencePublicId);
+  completedSentencePublicIds.value = nextSet;
+}
+
 function markCurrentItemCompleted() {
   if (completedSentenceIndexes.value.has(practiceItemIndex.value)) return;
 
   const nextSet = new Set(completedSentenceIndexes.value);
   nextSet.add(practiceItemIndex.value);
   completedSentenceIndexes.value = nextSet;
+  markCurrentSentencePublicIdCompleted();
   score.value = nextSet.size;
   solvedCurrentSentence.value = true;
   currentStreak.value += 1;
@@ -612,6 +681,7 @@ function getCheckpointSnapshot() {
     segmentedPracticeEnabled.value ? 'segmented' : 'normal',
     nextSentenceIndex,
     nextPracticeItemIndex,
+    Array.from(completedSentencePublicIds.value).sort().join(','),
   ].join(':');
   return {
     nextPracticeItemIndex,
@@ -625,6 +695,7 @@ function mergeChapterProgressCheckpoint(currentPracticeItemIndex: number, curren
   if (!current) return;
   chapterProgress.value = {
     ...current,
+    totalPracticeSeconds: elapsedSeconds.value,
     currentPracticeItemIndex,
     currentSentenceIndex,
     translatePracticeItemIndex:
@@ -645,6 +716,10 @@ function mergeChapterProgressCheckpoint(currentPracticeItemIndex: number, curren
         : current.dictationSegmentedPracticeItemIndex,
     listeningPracticeItemIndex:
       practiceMode.value === 'listening' ? currentPracticeItemIndex : current.listeningPracticeItemIndex,
+    completedSentencesByTrack: {
+      ...(current.completedSentencesByTrack || {}),
+      [currentProgressTrackKey.value]: Array.from(completedSentencePublicIds.value),
+    },
     lastPracticedAt: new Date().toISOString(),
   };
 }
@@ -657,9 +732,8 @@ async function persistPracticeProgress(options?: { force?: boolean }) {
 
   const snapshot = getCheckpointSnapshot();
   if (!snapshot) return;
-  const durationDelta = Math.max(elapsedSeconds.value - lastPersistedElapsedSeconds, 0);
   const checkpointChanged = snapshot.checkpointKey !== lastPersistedCheckpointKey;
-  if (!options?.force && durationDelta <= 0 && !checkpointChanged) return;
+  if (!options?.force && !checkpointChanged) return;
 
   if (isPersistingProgress) {
     pendingProgressPersist = true;
@@ -671,10 +745,11 @@ async function persistPracticeProgress(options?: { force?: boolean }) {
     await touchChapterProgress(
       chapterPublicId.value,
       practiceMode.value,
-      durationDelta,
+      elapsedSeconds.value,
       snapshot.nextSentenceIndex,
       snapshot.nextPracticeItemIndex,
       segmentedPracticeEnabled.value,
+      Array.from(completedSentencePublicIds.value),
     );
     lastPersistedElapsedSeconds = elapsedSeconds.value;
     lastPersistedCheckpointKey = snapshot.checkpointKey;
@@ -688,6 +763,49 @@ async function persistPracticeProgress(options?: { force?: boolean }) {
       void persistPracticeProgress(options);
     }
   }
+}
+
+async function reportChapterCompletionIfReady() {
+  if (chapterCompletionReported.value) return;
+  if (!hasCompletedAllSentences.value) {
+    await persistPracticeProgress({ force: true });
+    return;
+  }
+
+  const snapshot = getCheckpointSnapshot();
+  if (!snapshot) return;
+
+  chapterCompletionReported.value = true;
+  await reportChapterCompletion(
+    chapterPublicId.value,
+    practiceMode.value,
+    elapsedSeconds.value,
+    snapshot.nextSentenceIndex,
+    snapshot.nextPracticeItemIndex,
+    segmentedPracticeEnabled.value,
+    Array.from(completedSentencePublicIds.value),
+  )
+    .then(() => {
+      lastPersistedElapsedSeconds = elapsedSeconds.value;
+      lastPersistedCheckpointKey = snapshot.checkpointKey;
+      if (chapterProgress.value) {
+        chapterProgress.value = {
+          ...chapterProgress.value,
+          completionCount: chapterProgress.value.completionCount + 1,
+          totalPracticeSeconds: elapsedSeconds.value,
+          currentSentenceIndex: 0,
+          currentPracticeItemIndex: 0,
+          completedSentencesByTrack: {
+            ...(chapterProgress.value.completedSentencesByTrack || {}),
+            [currentProgressTrackKey.value]: Array.from(completedSentencePublicIds.value),
+          },
+          lastPracticedAt: new Date().toISOString(),
+        };
+      }
+    })
+    .catch(() => {
+      chapterCompletionReported.value = false;
+    });
 }
 
 function fireworkConfigForStage(stage: PracticeItem['stage']) {
@@ -830,25 +948,12 @@ function enterListeningModeItem() {
   showAnswer.value = true;
   answerRevealedAt.value = Date.now();
   markCurrentItemCompleted();
+  void reportChapterCompletionIfReady();
 }
 
 async function maybeReportChapterCompletionForListening() {
   if (!isListeningMode.value) return;
-  if (chapterCompletionReported.value) return;
-  if (!practiceItems.value.length || practiceItemIndex.value !== practiceItems.value.length - 1) return;
-
-  chapterCompletionReported.value = true;
-  const durationDelta = Math.max(elapsedSeconds.value - lastPersistedElapsedSeconds, 0);
-  await reportChapterCompletion(
-    chapterPublicId.value,
-    practiceMode.value,
-    durationDelta,
-    currentSourceSentenceIndex.value,
-    practiceItemIndex.value,
-    false,
-  ).catch(() => {
-    chapterCompletionReported.value = false;
-  });
+  await reportChapterCompletionIfReady();
 }
 
 function firstEditableWordIndex() {
@@ -890,8 +995,9 @@ function resetPractice() {
   currentStreak.value = 0;
   maxStreak.value = 0;
   totalChecks.value = 0;
-  elapsedSeconds.value = 0;
-  lastPersistedElapsedSeconds = 0;
+  const persistedSeconds = chapterProgress.value?.totalPracticeSeconds ?? 0;
+  elapsedSeconds.value = persistedSeconds;
+  lastPersistedElapsedSeconds = persistedSeconds;
   lastPersistedCheckpointKey = '';
   pendingProgressPersist = false;
   isPersistingProgress = false;
@@ -901,6 +1007,14 @@ function resetPractice() {
   chapterCompletionReported.value = false;
   reviewRecordedSentenceIds.value = new Set();
   resetForSentence();
+}
+
+function resetPracticeTimerForNewRound() {
+  elapsedSeconds.value = 0;
+  lastPersistedElapsedSeconds = 0;
+  if (chapterProgress.value) {
+    chapterProgress.value.totalPracticeSeconds = 0;
+  }
 }
 
 function syncInitialSentenceIndex() {
@@ -962,6 +1076,12 @@ async function resolveLessonNavigation() {
 async function loadCurrentChapterProgress() {
   const progressList = await getMyChapterProgress(navCoursePublicId.value || undefined).catch(() => []);
   chapterProgress.value = progressList.find((item) => item.chapterPublicId === chapterPublicId.value) || null;
+  syncCompletedSentencePublicIdsFromProgress();
+}
+
+function syncCompletedSentencePublicIdsFromProgress() {
+  const ids = chapterProgress.value?.completedSentencesByTrack?.[currentProgressTrackKey.value] || [];
+  completedSentencePublicIds.value = new Set(ids);
 }
 
 function goPrevLesson() {
@@ -1032,6 +1152,7 @@ function replaySentence() {
 }
 
 function openExitPrompt() {
+  audioPlayer?.pause();
   exitPromptVisible.value = true;
 }
 
@@ -1041,6 +1162,8 @@ function closeExitPrompt() {
 }
 
 function openPausePrompt() {
+  if (!audioUnlocked.value || summaryVisible.value || pausePromptVisible.value) return;
+  audioPlayer?.pause();
   pausePromptVisible.value = true;
 }
 
@@ -1049,8 +1172,24 @@ function closePausePrompt() {
   restoreTypingFocus();
 }
 
+function handlePageInactive() {
+  if (document.visibilityState === 'hidden' || !document.hasFocus()) {
+    if (!audioUnlocked.value || summaryVisible.value) return;
+    audioPlayer?.pause();
+    pageInactivePaused.value = true;
+    return;
+  }
+  pageInactivePaused.value = false;
+}
+
+function handlePageActive() {
+  if (document.visibilityState === 'hidden') return;
+  pageInactivePaused.value = false;
+  restoreTypingFocus();
+}
+
 async function persistExitPracticeProgress() {
-  await persistPracticeProgress({ force: true });
+  // 练习时长只在答对提交句子时保存；退出未完成项不累计时长。
 }
 
 async function leaveToHome() {
@@ -1109,15 +1248,38 @@ function openLearningContent() {
 
 function closeLearningContent() {
   if (!audioUnlocked.value) {
-    startPracticeAudio(readyPromptHasProgress.value ? 'resume' : startMode.value);
+    void startFromReadyPrompt(readyPromptHasProgress.value && !hasCompletedAllSentences.value ? 'resume' : startMode.value);
     return;
   }
   learningContentVisible.value = false;
   restoreTypingFocus();
 }
 
-function startFromReadyPrompt(mode: 'restart' | 'resume') {
-  startPracticeAudio(mode);
+async function startFromReadyPrompt(mode: 'restart' | 'resume') {
+  const resolvedMode = hasCompletedAllSentences.value ? 'restart' : mode;
+  if (resolvedMode === 'restart' && readyPromptHasProgress.value) {
+    await resetChapterProgress(chapterPublicId.value, practiceMode.value, segmentedPracticeEnabled.value).catch(() => undefined);
+    completedSentencePublicIds.value = new Set();
+    if (chapterProgress.value) {
+      chapterProgress.value.completedSentencesByTrack = {
+        ...(chapterProgress.value.completedSentencesByTrack || {}),
+        [currentProgressTrackKey.value]: [],
+      };
+      chapterProgress.value.currentSentenceIndex = 0;
+      chapterProgress.value.currentPracticeItemIndex = 0;
+      if (practiceMode.value === 'translate') {
+        if (segmentedPracticeEnabled.value) chapterProgress.value.translateSegmentedPracticeItemIndex = 0;
+        else chapterProgress.value.translatePracticeItemIndex = 0;
+      } else if (practiceMode.value === 'dictation') {
+        if (segmentedPracticeEnabled.value) chapterProgress.value.dictationSegmentedPracticeItemIndex = 0;
+        else chapterProgress.value.dictationPracticeItemIndex = 0;
+      } else {
+        chapterProgress.value.listeningPracticeItemIndex = 0;
+      }
+    }
+    resetPracticeTimerForNewRound();
+  }
+  startPracticeAudio(resolvedMode);
 }
 
 function requestPracticeModeSwitch(nextMode: PracticeMode) {
@@ -1140,7 +1302,6 @@ async function confirmPracticeModeSwitch() {
   const nextMode = pendingSwitchMode.value;
   if (!nextMode) return;
 
-  await persistPracticeProgress({ force: true });
   const nextSegmented = nextMode === 'listening' ? false : segmentedPracticeEnabled.value;
   await resetChapterProgress(chapterPublicId.value, nextMode, nextSegmented).catch(() => undefined);
   if (chapterProgress.value) {
@@ -1170,7 +1331,6 @@ async function confirmPracticeModeSwitch() {
 
 async function toggleSegmentedPractice(nextValue: boolean) {
   if (!canUseSegmentedPractice.value) return;
-  await persistPracticeProgress({ force: true });
   learningContentVisible.value = false;
   const nextCheckpointIndex = modeCheckpointIndexFor(chapterProgress.value, practiceMode.value, nextValue);
   updatePracticeLaunchForChapter(chapterPublicId.value, {
@@ -1189,6 +1349,7 @@ function handleSegmentedToggleChange(event: Event) {
 }
 
 function openResetPrompt() {
+  audioPlayer?.pause();
   resetPromptVisible.value = true;
 }
 
@@ -1199,7 +1360,13 @@ function closeResetPrompt() {
 
 async function confirmResetProgress() {
   await resetChapterProgress(chapterPublicId.value, practiceMode.value, segmentedPracticeEnabled.value).catch(() => undefined);
+  completedSentencePublicIds.value = new Set();
   if (chapterProgress.value) {
+    chapterProgress.value.completedSentencesByTrack = {
+      ...(chapterProgress.value.completedSentencesByTrack || {}),
+      [currentProgressTrackKey.value]: [],
+    };
+    chapterProgress.value.totalPracticeSeconds = 0;
     if (practiceMode.value === 'translate') {
       if (segmentedPracticeEnabled.value) chapterProgress.value.translateSegmentedPracticeItemIndex = 0;
       else chapterProgress.value.translatePracticeItemIndex = 0;
@@ -1212,6 +1379,11 @@ async function confirmResetProgress() {
 
   resetPromptVisible.value = false;
   learningContentVisible.value = false;
+  resetPractice();
+  elapsedSeconds.value = 0;
+  lastPersistedElapsedSeconds = 0;
+  syncInitialSentenceIndex();
+  resetForSentence();
   updatePracticeLaunchForChapter(chapterPublicId.value, { start: 'restart' });
   await router.replace({
     name: 'practice',
@@ -1309,19 +1481,6 @@ function checkWord(index: number) {
   if (!words.value.length) return;
   totalChecks.value += 1;
   sentenceTryMap.value[practiceItemIndex.value] = (sentenceTryMap.value[practiceItemIndex.value] || 0) + 1;
-  if (practiceItemIndex.value === practiceItems.value.length - 1 && !chapterCompletionReported.value) {
-    chapterCompletionReported.value = true;
-    void reportChapterCompletion(
-      chapterPublicId.value,
-      practiceMode.value,
-      Math.max(elapsedSeconds.value - lastPersistedElapsedSeconds, 0),
-      currentSourceSentenceIndex.value,
-      practiceItemIndex.value,
-      segmentedPracticeEnabled.value,
-    ).catch(() => {
-      chapterCompletionReported.value = false;
-    });
-  }
 
   const wrongIndexes = words.value
     .map((targetWord, wordIndex) => {
@@ -1372,6 +1531,7 @@ function checkWord(index: number) {
     markCurrentItemCompleted();
     playSuccessFx();
     playCorrectAnswerOnce();
+    void reportChapterCompletionIfReady();
   }
 }
 
@@ -1514,7 +1674,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
   if (!audioUnlocked.value) {
     if (event.key === 'Enter') {
       event.preventDefault();
-      startPracticeAudio(startMode.value);
+      void startFromReadyPrompt(readyPromptHasProgress.value && !hasCompletedAllSentences.value ? 'resume' : startMode.value);
     }
     return;
   }
@@ -1574,7 +1734,7 @@ watch(practiceItemIndex, () => {
 
 watch(showAnswer, (visible) => {
   if (!visible) return;
-  void persistPracticeProgress();
+  // 保存动作由答对提交分支显式触发，避免自动揭示答案或重复渲染累计时长。
 });
 
 watch(summaryVisible, (visible, wasVisible) => {
@@ -1627,14 +1787,17 @@ onMounted(async () => {
   setTimeout(() => rowRef.value?.focusWord(activeWordIndex.value), 120);
   window.addEventListener('keydown', onGlobalKeydown);
   window.addEventListener('pointerdown', onGlobalPointerdown);
+  window.addEventListener('blur', handlePageInactive);
+  window.addEventListener('focus', handlePageActive);
+  document.addEventListener('visibilitychange', handlePageInactive);
   timer = window.setInterval(() => {
     if (!audioUnlocked.value) return;
+    if (exitPromptVisible.value) return;
     if (pausePromptVisible.value) return;
+    if (resetPromptVisible.value) return;
+    if (pageInactivePaused.value) return;
     if (summaryVisible.value) return;
     elapsedSeconds.value += 1;
-    if (elapsedSeconds.value % 5 === 0) {
-      void persistPracticeProgress();
-    }
   }, 1000);
 });
 
@@ -1667,6 +1830,9 @@ watch(
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
   window.removeEventListener('pointerdown', onGlobalPointerdown);
+  window.removeEventListener('blur', handlePageInactive);
+  window.removeEventListener('focus', handlePageActive);
+  document.removeEventListener('visibilitychange', handlePageInactive);
   if (timer) window.clearInterval(timer);
   if (reducedMotionMediaQuery && handleReducedMotionChange) {
     reducedMotionMediaQuery.removeEventListener('change', handleReducedMotionChange);
@@ -1932,8 +2098,14 @@ onBeforeUnmount(() => {
             <strong class="text-lg font-black text-primary">{{ score }}</strong>
           </div>
           <div class="flex items-center gap-1.5">
-            <Icon icon="solar:clock-circle-linear" class="text-base text-base-content/50" />
-            <strong class="text-base font-bold text-base-content">{{ formatTime(elapsedSeconds) }}</strong>
+            <Icon
+              icon="solar:clock-circle-linear"
+              class="text-base"
+              :class="pageInactivePaused ? 'text-error' : 'text-base-content/50'"
+            />
+            <strong class="text-base font-bold" :class="pageInactivePaused ? 'text-error' : 'text-base-content'">
+              {{ formatTime(elapsedSeconds) }}
+            </strong>
           </div>
         </div>
       </div>
@@ -2046,7 +2218,7 @@ onBeforeUnmount(() => {
             <h3 class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xl font-black tracking-tight md:text-2xl">
               <span>练习内容</span>
               <span v-if="readyPromptHasProgress" class="text-sm font-semibold tracking-normal text-primary">
-                上次停在第 {{ resumePracticeItemIndex + 1 }} 题，可继续或重新开始
+                {{ readyPromptProgressText }}
               </span>
             </h3>
           </div>
@@ -2065,7 +2237,7 @@ onBeforeUnmount(() => {
             :key="item.key"
             class="rounded-md px-3 py-2 text-sm leading-6 text-base-content/76"
             :class="
-              index === resumePracticeItemIndex && canResumeFromCheckpoint
+              index === resumePracticeItemIndex && canResumeFromCheckpoint && !hasCompletedAllSentences
                 ? 'bg-primary/8 font-semibold text-primary'
                 : 'bg-base-100'
             "
@@ -2082,14 +2254,14 @@ onBeforeUnmount(() => {
             class="btn btn-ghost rounded-lg"
             @click="startFromReadyPrompt('restart')"
           >
-            从第一句开始
+            重头开始
           </button>
           <button
             type="button"
             class="btn btn-primary rounded-lg"
-            @click="startFromReadyPrompt(readyPromptHasProgress ? 'resume' : startMode)"
+            @click="startFromReadyPrompt(readyPromptHasProgress && !hasCompletedAllSentences ? 'resume' : startMode)"
           >
-            {{ readyPromptHasProgress ? '继续练习' : '开始练习' }}
+            {{ readyPromptPrimaryLabel }}
           </button>
         </div>
       </div>
@@ -2106,7 +2278,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="space-y-4 px-5 py-5 md:px-6 md:py-6">
           <p class="text-sm leading-7 text-base-content/68 md:text-base">
-            会清空当前章节在当前练习模式下{{ segmentedPracticeEnabled ? '（拆分练习）' : '' }}的续练断点，并从头开始当前练习。
+            会清空当前章节在当前练习模式下{{ segmentedPracticeEnabled ? '（拆分练习）' : '' }}的完成记录和续练断点，并从头开始当前练习。
           </p>
           <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button type="button" class="btn btn-ghost rounded-[0.95rem]" @click="closeResetPrompt">取消</button>
@@ -2118,135 +2290,161 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="summaryVisible" class="summary-mask">
-      <section ref="summaryModalRef" class="summary-modal card w-full max-w-5xl rounded-xl border border-base-300 bg-base-100 shadow-2xl lg:w-[46%]">
-        <header class="summary-head flex flex-col gap-3 border-b border-base-300 px-4 py-3 lg:flex-row lg:items-center lg:justify-between lg:px-5">
-          <div>
-            <h4 class="text-xl font-black tracking-tight md:text-2xl">练习结算</h4>
+      <section ref="summaryModalRef" class="summary-modal">
+        <header class="summary-head">
+          <div class="summary-title-wrap">
+            <span class="summary-title-icon">
+              <Icon icon="solar:diploma-verified-bold-duotone" />
+            </span>
+            <h4>练习结算</h4>
           </div>
-          <div class="summary-links flex flex-wrap gap-2">
-            <button type="button" class="btn btn-outline btn-sm rounded-full" @click="router.push({ name: 'HomeView' })">回到首页</button>
-            <button type="button" class="btn btn-outline btn-sm rounded-full" @click="goCourseListFromSummary()">课程列表</button>
+          <div class="summary-links">
+            <button type="button" class="summary-top-btn" @click="router.push({ name: 'HomeView' })">
+              <Icon icon="solar:home-angle-linear" />
+              <span>回到首页</span>
+            </button>
+            <button type="button" class="summary-top-btn" @click="goCourseListFromSummary()">
+              <Icon icon="solar:list-bold" />
+              <span>课程列表</span>
+            </button>
           </div>
         </header>
 
-        <section class="summary-overview border-b border-base-300 px-4 py-3 lg:px-5">
-          <div class="grid gap-3">
-            <article class="min-w-0">
-              <div class="summary-score-line flex w-full flex-wrap items-end gap-x-4 gap-y-2 md:flex-nowrap md:justify-between">
-                <div class="flex items-end gap-3 leading-none">
-                  <strong class="text-6xl font-black text-primary md:text-7xl">{{ gradeLetter }}</strong>
-                  <span class="pb-1 text-2xl font-bold tabular-nums text-base-content/80 md:text-4xl">{{ score }} 分</span>
-                </div>
-                <div class="summary-score-meta flex flex-wrap items-center gap-2 pb-1 md:ml-auto md:justify-end">
-                  <span class="summary-score-chip">
-                    <em>完成</em>
-                    <strong>{{ completedCount }} / {{ practiceItems.length }}</strong>
-                  </span>
-                  <span class="summary-score-chip">
-                    <em>一次命中</em>
-                    <strong>{{ firstHitSentenceIndexes.size }}</strong>
-                  </span>
-                  <span class="summary-score-chip">
-                    <em>跳过</em>
-                    <strong>{{ skippedCount }}</strong>
-                  </span>
-                </div>
-              </div>
-            </article>
-
-            <article class="summary-inline-metrics grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-base-300 pt-3 md:grid-cols-4">
-              <div class="summary-inline-metric">
-                <p class="summary-inline-metric__label">练习时长</p>
-                <strong class="summary-inline-metric__value">{{ formatMinutesSeconds(elapsedSeconds) }}</strong>
-              </div>
-              <div class="summary-inline-metric">
-                <p class="summary-inline-metric__label">答题次数</p>
-                <strong class="summary-inline-metric__value">{{ totalChecks }}</strong>
-              </div>
-              <div class="summary-inline-metric">
-                <p class="summary-inline-metric__label">最大连击</p>
-                <strong class="summary-inline-metric__value">{{ maxStreak }}</strong>
-              </div>
-              <div class="summary-inline-metric">
-                <p class="summary-inline-metric__label">平均用时</p>
-                <strong class="summary-inline-metric__value">{{ formatMinutesSeconds(averageSecondsPerSentence) }}</strong>
-              </div>
-            </article>
+        <section class="summary-hero">
+          <div class="summary-grade">
+            <div class="summary-grade-ring">
+              <span>{{ gradeLetter }}</span>
+            </div>
+            <strong>{{ score }}</strong>
+            <em>分</em>
+          </div>
+          <div class="summary-score-meta">
+            <span class="summary-score-chip summary-score-chip--success">
+              <Icon icon="solar:check-circle-bold" />
+              <em>完成</em>
+              <strong>{{ completedSentenceTotal }} / {{ sentences.length }}</strong>
+            </span>
+            <span class="summary-score-chip summary-score-chip--warning">
+              <Icon icon="solar:restart-circle-bold" />
+              <em>一次命中</em>
+              <strong>{{ firstHitSentenceIndexes.size }}</strong>
+            </span>
+            <span class="summary-score-chip summary-score-chip--danger">
+              <Icon icon="solar:close-circle-bold" />
+              <em>跳过</em>
+              <strong>{{ skippedCount }}</strong>
+            </span>
           </div>
         </section>
 
-        <section class="summary-analysis px-4 py-3 lg:px-5">
-          <h3 class="text-lg font-black tracking-tight">数据分析</h3>
-          <div class="summary-ring-grid mt-2">
+        <section class="summary-inline-metrics">
+          <div class="summary-inline-metric">
+            <span class="summary-inline-icon summary-inline-icon--time">
+              <Icon icon="solar:clock-circle-bold-duotone" />
+            </span>
+            <div>
+              <p class="summary-inline-metric__label">练习时长</p>
+              <strong class="summary-inline-metric__value">{{ formatMinutesSeconds(elapsedSeconds) }}</strong>
+            </div>
+          </div>
+          <div class="summary-inline-metric">
+            <span class="summary-inline-icon summary-inline-icon--check">
+              <Icon icon="solar:clipboard-check-bold-duotone" />
+            </span>
+            <div>
+              <p class="summary-inline-metric__label">答题次数</p>
+              <strong class="summary-inline-metric__value">{{ totalChecks }}</strong>
+            </div>
+          </div>
+          <div class="summary-inline-metric">
+            <span class="summary-inline-icon summary-inline-icon--streak">
+              <Icon icon="solar:target-bold-duotone" />
+            </span>
+            <div>
+              <p class="summary-inline-metric__label">最大连击</p>
+              <strong class="summary-inline-metric__value">{{ maxStreak }}</strong>
+            </div>
+          </div>
+          <div class="summary-inline-metric">
+            <span class="summary-inline-icon summary-inline-icon--avg">
+              <Icon icon="solar:stopwatch-bold-duotone" />
+            </span>
+            <div>
+              <p class="summary-inline-metric__label">平均用时</p>
+              <strong class="summary-inline-metric__value">{{ formatMinutesSeconds(averageSecondsPerSentence) }}</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="summary-analysis">
+          <h3>
+            <span></span>
+            数据分析
+          </h3>
+          <div class="summary-ring-grid">
             <article
               v-for="item in ringMetrics"
               :key="item.label"
-              class="summary-ring-item px-1 py-1"
+              class="summary-ring-item"
               :style="{
                 '--ring-track': 'color-mix(in srgb, var(--color-base-content) 20%, transparent)',
               }"
             >
-              <div class="flex justify-center">
-                <div class="summary-ring-svg-wrap">
-                  <svg class="summary-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
-                    <circle class="summary-ring-track" cx="50" cy="50" :r="SUMMARY_RING_RADIUS" />
-                    <circle
-                      class="summary-ring-value"
-                      cx="50"
-                      cy="50"
-                      :r="SUMMARY_RING_RADIUS"
-                      :stroke="item.color"
-                      :style="{
-                        strokeDasharray: ringStrokeDasharray(summaryRingPercent(item)),
-                        strokeDashoffset: '0',
-                      }"
-                    />
-                  </svg>
-                  <strong class="summary-ring-item__value text-xs font-black text-base-content">{{
-                    `${summaryRingPercent(item)}%`
-                  }}</strong>
-                </div>
+              <div class="summary-ring-svg-wrap">
+                <svg class="summary-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+                  <circle class="summary-ring-track" cx="50" cy="50" :r="SUMMARY_RING_RADIUS" />
+                  <circle
+                    class="summary-ring-value"
+                    cx="50"
+                    cy="50"
+                    :r="SUMMARY_RING_RADIUS"
+                    :stroke="item.color"
+                    :style="{
+                      strokeDasharray: ringStrokeDasharray(summaryRingPercent(item)),
+                      strokeDashoffset: '0',
+                    }"
+                  />
+                </svg>
+                <strong class="summary-ring-item__value">{{ `${summaryRingPercent(item)}%` }}</strong>
               </div>
-              <p class="mt-1 text-center text-[11px] font-semibold text-base-content/72">{{ item.label }}</p>
+              <p>{{ item.label }}</p>
             </article>
 
-            <article class="summary-ring-item summary-ring-item--text px-1 py-1">
-              <div class="flex justify-center">
-                <div class="summary-ring-svg-wrap" style="--ring-track: color-mix(in srgb, var(--color-base-content) 20%, transparent)">
-                  <svg class="summary-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
-                    <circle class="summary-ring-track" cx="50" cy="50" :r="SUMMARY_RING_RADIUS" />
-                    <circle
-                      class="summary-ring-value"
-                      cx="50"
-                      cy="50"
-                      :r="SUMMARY_RING_RADIUS"
-                      stroke="color-mix(in srgb, var(--color-base-content) 36%, transparent)"
-                      :style="{
-                        strokeDasharray: ringStrokeDasharray(100),
-                        strokeDashoffset: '0',
-                      }"
-                    />
-                  </svg>
-                  <strong class="summary-ring-item__value text-xs font-black text-base-content">{{ averageSecondsPerSentence }}秒</strong>
-                </div>
+            <article class="summary-ring-item summary-ring-item--text">
+              <div class="summary-ring-svg-wrap" style="--ring-track: color-mix(in srgb, var(--color-base-content) 20%, transparent)">
+                <svg class="summary-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+                  <circle class="summary-ring-track" cx="50" cy="50" :r="SUMMARY_RING_RADIUS" />
+                  <circle
+                    class="summary-ring-value"
+                    cx="50"
+                    cy="50"
+                    :r="SUMMARY_RING_RADIUS"
+                    stroke="#ff8a00"
+                    :style="{
+                      strokeDasharray: ringStrokeDasharray(100),
+                      strokeDashoffset: '0',
+                    }"
+                  />
+                </svg>
+                <strong class="summary-ring-item__value">{{ averageSecondsPerSentence }}秒</strong>
               </div>
-              <p class="mt-1 text-center text-[11px] font-semibold text-base-content/72">平均用时</p>
+              <p>平均用时</p>
             </article>
           </div>
         </section>
 
-        <footer class="summary-actions flex flex-wrap justify-end gap-2 border-t border-base-300 px-4 py-3 lg:px-5">
-          <button type="button" class="btn btn-outline btn-sm gap-1.5 rounded-full" :disabled="!prevChapterPublicId" @click="goPrevLesson">
-            <Icon icon="solar:alt-arrow-left-linear" class="text-base" />
+        <footer class="summary-actions">
+          <button type="button" class="summary-action-btn" :disabled="!prevChapterPublicId" @click="goPrevLesson">
+            <Icon icon="solar:alt-arrow-left-linear" />
             <span>上一课</span>
           </button>
-          <button type="button" class="btn btn-outline btn-sm gap-1.5 rounded-full px-6" @click="resetPractice">
-            <Icon icon="solar:restart-linear" class="text-base" />
+          <button type="button" class="summary-action-btn" @click="resetPractice">
+            <Icon icon="solar:restart-linear" />
             <span>再来一次</span>
           </button>
-          <button type="button" class="btn btn-primary btn-sm gap-1.5 rounded-full" :disabled="!nextChapterPublicId" @click="goNextLesson">
+          <button type="button" class="summary-action-btn summary-action-btn--primary" :disabled="!nextChapterPublicId" @click="goNextLesson">
             <span>下一课</span>
-            <Icon icon="solar:alt-arrow-right-linear" class="text-base" />
+            <Icon icon="solar:alt-arrow-right-linear" />
           </button>
         </footer>
       </section>
@@ -2351,7 +2549,7 @@ onBeforeUnmount(() => {
   place-items: center;
   padding: 24px;
   background: color-mix(in srgb, var(--color-base-100) 76%, transparent);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(7px);
 }
 
 .summary-mask {
@@ -2360,14 +2558,21 @@ onBeforeUnmount(() => {
   z-index: 60;
   display: grid;
   place-items: center;
-  padding: 16px;
-  background: color-mix(in srgb, var(--color-neutral) 58%, transparent);
-  backdrop-filter: blur(10px);
+  padding: 14px;
+  background: rgba(15, 23, 42, 0.38);
+  backdrop-filter: blur(7px);
 }
 
 .summary-modal {
-  max-height: calc(100vh - 32px);
+  width: min(92vw, 1040px);
+  max-height: calc(100vh - 28px);
   overflow: auto;
+  border-radius: 18px;
+  padding: 18px 24px 20px;
+  color: #122238;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(246, 250, 255, 0.9));
+  border: 1px solid rgba(156, 190, 235, 0.52);
+  box-shadow: 0 24px 70px rgba(28, 82, 143, 0.2);
 }
 
 .summary-modal::-webkit-scrollbar {
@@ -2376,19 +2581,159 @@ onBeforeUnmount(() => {
 
 .summary-modal::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: color-mix(in srgb, var(--color-base-content) 18%, transparent);
+  background: rgba(62, 103, 152, 0.18);
 }
 
-.summary-inline-metrics {
-  align-items: stretch;
+.summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
 }
 
-.summary-score-line {
-  align-content: flex-end;
+.summary-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.summary-title-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: #0075de;
+  background: linear-gradient(180deg, #eef6ff, #ffffff);
+  box-shadow: 0 10px 24px rgba(0, 117, 222, 0.14);
+}
+
+.summary-title-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+.summary-title-wrap h4 {
+  margin: 0;
+  font-size: clamp(24px, 2.2vw, 34px);
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  color: #102033;
+}
+
+.summary-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 14px;
+}
+
+.summary-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 38px;
+  padding: 0 18px;
+  border: 1px solid rgba(181, 197, 219, 0.52);
+  border-radius: 999px;
+  color: #152235;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 8px 18px rgba(44, 76, 116, 0.08);
+  font-size: 14px;
+  font-weight: 800;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.summary-top-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px rgba(44, 76, 116, 0.12);
+}
+
+.summary-top-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.summary-hero,
+.summary-inline-metrics,
+.summary-analysis {
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(188, 211, 242, 0.58);
+  box-shadow: 0 16px 36px rgba(45, 86, 132, 0.08);
+}
+
+.summary-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 116px;
+  padding: 16px 22px;
+  margin-bottom: 12px;
+}
+
+.summary-grade {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.summary-grade-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  color: #1477f2;
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.98) 56%, transparent 58%),
+    conic-gradient(#2b7cff 0 76deg, #dceaff 76deg 360deg);
+  box-shadow: inset 0 0 0 8px rgba(218, 232, 255, 0.72);
+}
+
+.summary-grade-ring::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: inherit;
+  border: 1px solid rgba(43, 124, 255, 0.1);
+}
+
+.summary-grade-ring span {
+  position: relative;
+  z-index: 1;
+  font-size: 38px;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: -0.06em;
+}
+
+.summary-grade > strong {
+  font-size: clamp(36px, 3.8vw, 54px);
+  line-height: 1;
+  font-weight: 900;
+  color: #1677ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-grade > em {
+  align-self: center;
+  margin-left: -10px;
+  font-size: clamp(18px, 1.8vw, 28px);
+  font-style: normal;
+  font-weight: 900;
+  color: #132338;
 }
 
 .summary-score-meta {
-  min-height: 40px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
 }
 
 .summary-score-chip {
@@ -2396,69 +2741,163 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   border-radius: 999px;
-  padding: 7px 14px;
+  padding: 8px 14px;
   font-size: 13px;
   line-height: 1.2;
-  color: color-mix(in srgb, var(--color-base-content) 84%, transparent);
-  background: color-mix(in srgb, var(--color-primary) 14%, var(--color-base-100));
-  border: 1px solid color-mix(in srgb, var(--color-primary) 28%, var(--color-base-300));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #17304a;
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum' 1;
 }
 
+.summary-score-chip svg {
+  width: 19px;
+  height: 19px;
+}
+
+.summary-score-chip--success {
+  color: #087a4b;
+  background: #eafaf2;
+  border: 1px solid #bcebd4;
+}
+
+.summary-score-chip--warning {
+  color: #a65700;
+  background: #fff5e8;
+  border: 1px solid #f7d9ad;
+}
+
+.summary-score-chip--danger {
+  color: #d52222;
+  background: #fff0f0;
+  border: 1px solid #ffc7c7;
+}
+
 .summary-score-chip em {
   font-style: normal;
-  font-weight: 600;
-  color: color-mix(in srgb, var(--color-base-content) 70%, transparent);
+  font-weight: 800;
 }
 
 .summary-score-chip strong {
-  font-weight: 800;
-  font-size: 15px;
-  color: color-mix(in srgb, var(--color-base-content) 92%, transparent);
+  font-weight: 900;
+  font-size: 14px;
+}
+
+.summary-inline-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 0;
+  margin-bottom: 12px;
+  padding: 20px 16px;
 }
 
 .summary-inline-metric {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
-  text-align: center;
-  border-left: none;
-  padding-left: 0;
+  gap: 12px;
+  text-align: left;
+  border-left: 1px solid rgba(183, 199, 220, 0.5);
+  padding: 0 20px;
   min-width: 0;
-  min-height: 56px;
+  min-height: 54px;
 }
 
 .summary-inline-metric:first-child {
   border-left: none;
 }
 
+.summary-inline-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.summary-inline-icon svg {
+  width: 23px;
+  height: 23px;
+}
+
+.summary-inline-icon--time {
+  color: #1677ff;
+  background: #eaf4ff;
+}
+
+.summary-inline-icon--check {
+  color: #10b981;
+  background: #eafaf2;
+}
+
+.summary-inline-icon--streak {
+  color: #7c3aed;
+  background: #f1ebff;
+}
+
+.summary-inline-icon--avg {
+  color: #f59e0b;
+  background: #fff5df;
+}
+
 .summary-inline-metric__label {
-  font-size: 11px;
-  color: color-mix(in srgb, var(--color-base-content) 60%, transparent);
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
   line-height: 1.2;
 }
 
 .summary-inline-metric__value {
-  margin-top: 2px;
+  margin-top: 4px;
   display: block;
-  font-size: 19px;
-  font-weight: 800;
+  font-size: 21px;
+  font-weight: 900;
   line-height: 1.15;
   min-height: 1.25em;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum' 1;
-  letter-spacing: -0.01em;
-  color: color-mix(in srgb, var(--color-base-content) 96%, transparent);
+  letter-spacing: -0.04em;
+  color: #122238;
+}
+
+.summary-analysis {
+  padding: 18px 20px 20px;
+}
+
+.summary-analysis h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.2;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  color: #132338;
+}
+
+.summary-analysis h3 span {
+  width: 4px;
+  height: 19px;
+  border-radius: 999px;
+  background: #1677ff;
+}
+
+.summary-ring-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  justify-content: center;
+  gap: 14px;
+  margin-top: 14px;
 }
 
 .summary-ring-item {
-  flex: 0 0 auto;
-  width: 108px;
-  min-width: 108px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .summary-ring-item__value {
@@ -2470,8 +2909,8 @@ onBeforeUnmount(() => {
   position: relative;
   display: grid;
   place-items: center;
-  width: 4.8rem;
-  height: 4.8rem;
+  width: 5.7rem;
+  height: 5.7rem;
 }
 
 .summary-ring-svg {
@@ -2483,45 +2922,117 @@ onBeforeUnmount(() => {
 .summary-ring-track,
 .summary-ring-value {
   fill: none;
-  stroke-width: 9.5;
+  stroke-width: 8.5;
 }
 
 .summary-ring-track {
-  stroke: var(--ring-track, color-mix(in srgb, var(--color-base-content) 20%, transparent));
+  stroke: var(--ring-track, rgba(210, 223, 241, 0.92));
 }
 
 .summary-ring-value {
-  stroke-linecap: butt;
+  stroke-linecap: round;
   transition: stroke-dashoffset 0.28s ease;
 }
 
 .summary-ring-svg-wrap > .summary-ring-item__value {
   position: absolute;
   z-index: 1;
+  font-size: 15px;
+  line-height: 1;
+  font-weight: 900;
+  color: #122238;
 }
 
-.summary-ring-grid {
+.summary-ring-item p {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: #687a90;
+  text-align: center;
+}
+
+.summary-actions {
   display: flex;
-  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 18px;
+}
+
+.summary-action-btn {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  gap: 14px;
-  overflow-x: auto;
-  padding: 2px 4px;
-}
-
-.summary-ring-grid::-webkit-scrollbar {
-  height: 6px;
-}
-
-.summary-ring-grid::-webkit-scrollbar-thumb {
+  gap: 10px;
+  min-width: 112px;
+  min-height: 40px;
+  padding: 0 20px;
+  border: 1px solid rgba(181, 197, 219, 0.62);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--color-base-content) 16%, transparent);
+  color: #152235;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 10px 22px rgba(44, 76, 116, 0.09);
+  font-size: 14px;
+  font-weight: 900;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+}
+
+.summary-action-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 26px rgba(44, 76, 116, 0.13);
+}
+
+.summary-action-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.summary-action-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.summary-action-btn--primary {
+  color: #fff;
+  border-color: #1677ff;
+  background: linear-gradient(180deg, #2f83ff, #126ff0);
+  box-shadow: 0 14px 28px rgba(22, 119, 255, 0.24);
 }
 
 @media (max-width: 1024px) {
+  .summary-modal {
+    padding: 18px;
+  }
+
+  .summary-head,
+  .summary-hero {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .summary-score-meta {
+    justify-content: flex-start;
+  }
+
+  .summary-inline-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 0;
+  }
+
   .summary-inline-metric {
     border-left: none;
-    padding-left: 0;
+    justify-content: flex-start;
+  }
+
+  .summary-ring-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .summary-actions {
+    justify-content: stretch;
+  }
+
+  .summary-action-btn {
+    flex: 1 1 auto;
   }
 }
 

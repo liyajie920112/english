@@ -9,6 +9,7 @@ import SettingsView from '../views/SettingsView.vue';
 import PlazaView from '../views/PlazaView.vue';
 import AuthView from '../views/AuthView.vue';
 import ReviewBookView from '../views/ReviewBookView.vue';
+import ProfileView from '../views/ProfileView.vue';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -29,6 +30,7 @@ const router = createRouter({
     { path: '/plaza/course/:coursePublicId', name: 'course-plaza', component: PlazaCourseView },
     { path: '/practice/:chapterPublicId', name: 'practice', component: PracticeView },
     { path: '/settings', name: 'settings', component: SettingsView },
+    { path: '/profile', name: 'profile', component: ProfileView },
     { path: '/review-book', name: 'review-book', component: ReviewBookView },
     { path: '/plaza', name: 'plaza', component: PlazaView },
   ],

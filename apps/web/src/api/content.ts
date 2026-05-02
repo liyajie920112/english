@@ -84,18 +84,22 @@ export async function getMyChapterProgress(coursePublicId?: string) {
 export async function reportChapterCompletion(
   chapterPublicId: string,
   practiceMode: import('./types').PracticeMode,
-  durationSeconds: number,
+  totalPracticeSeconds: number,
   currentSentenceIndex?: number,
   currentPracticeItemIndex?: number,
   segmented?: boolean,
+  completedSentencePublicIds?: string[],
+  completedSentencePublicId?: string,
 ) {
   const { data } = await http.post('/me/chapter-progress/complete', {
     chapterPublicId,
     practiceMode,
     segmented,
-    durationSeconds,
+    totalPracticeSeconds,
     currentSentenceIndex,
     currentPracticeItemIndex,
+    completedSentencePublicIds,
+    completedSentencePublicId,
   });
   return data;
 }
@@ -103,18 +107,22 @@ export async function reportChapterCompletion(
 export async function touchChapterProgress(
   chapterPublicId: string,
   practiceMode: import('./types').PracticeMode,
-  durationSeconds: number,
+  totalPracticeSeconds: number,
   currentSentenceIndex?: number,
   currentPracticeItemIndex?: number,
   segmented?: boolean,
+  completedSentencePublicIds?: string[],
+  completedSentencePublicId?: string,
 ) {
   const { data } = await http.post('/me/chapter-progress/touch', {
     chapterPublicId,
     practiceMode,
     segmented,
-    durationSeconds,
+    totalPracticeSeconds,
     currentSentenceIndex,
     currentPracticeItemIndex,
+    completedSentencePublicIds,
+    completedSentencePublicId,
   });
   return data;
 }

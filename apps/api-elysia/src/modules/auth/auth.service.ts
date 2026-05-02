@@ -82,6 +82,23 @@ function isEmailAccount(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
+function maskPhoneAccount(phone: string) {
+  return `${phone.slice(0, 3)}****${phone.slice(-4)}`;
+}
+
+function maskEmailAccount(email: string) {
+  const [name, domain] = email.split('@');
+  if (!name || !domain) return '***';
+  const visiblePrefix = name.slice(0, Math.min(2, name.length));
+  return `${visiblePrefix}***@${domain}`;
+}
+
+function maskAccount(account: string) {
+  if (isPhoneAccount(account)) return maskPhoneAccount(account);
+  if (isEmailAccount(account)) return maskEmailAccount(account);
+  return account;
+}
+
 type AccountType = 'phone' | 'email';
 
 function publicUser(user: {
@@ -120,12 +137,13 @@ function publicUser(user: {
   // 兼容历史数据：邮箱曾落在 phoneEncrypted，读取时兜底。
   const legacyEmail = !email && decryptedPhone && isEmailAccount(decryptedPhone) ? decryptedPhone : null;
   const account = phone || email || legacyEmail;
+  const maskedAccount = account ? maskAccount(account) : null;
 
   return {
     ...safeUser,
-    email: email || legacyEmail,
-    phone: account || null,
-    account: account || null,
+    email: email || legacyEmail ? maskAccount(email || legacyEmail || '') : null,
+    phone: maskedAccount,
+    account: maskedAccount,
     ttsVoice: normalizeUserTtsVoiceCode(safeUser.ttsVoice),
   };
 }

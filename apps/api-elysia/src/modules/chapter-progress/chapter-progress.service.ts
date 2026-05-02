@@ -11,7 +11,16 @@ import {
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 
+type ProgressTrackKey = 'translate' | 'translate_segmented' | 'dictation' | 'dictation_segmented' | 'listening';
+type CompletedSentencesByTrack = Partial<Record<ProgressTrackKey, string[]>>;
+
 export class ChapterProgressService {
+  private modeTrackKey(practiceMode: PracticeMode, segmented?: boolean): ProgressTrackKey {
+    if (practiceMode === 'translate') return segmented ? 'translate_segmented' : 'translate';
+    if (practiceMode === 'dictation') return segmented ? 'dictation_segmented' : 'dictation';
+    return 'listening';
+  }
+
   private modeCheckpointField(practiceMode: PracticeMode, segmented?: boolean) {
     if (practiceMode === 'translate') {
       return segmented ? ('translateSegmentedPracticeItemIndex' as const) : ('translatePracticeItemIndex' as const);
@@ -20,6 +29,42 @@ export class ChapterProgressService {
       return segmented ? ('dictationSegmentedPracticeItemIndex' as const) : ('dictationPracticeItemIndex' as const);
     }
     return 'listeningPracticeItemIndex' as const;
+  }
+
+  private normalizeCompletedSentencesByTrack(value: unknown): CompletedSentencesByTrack {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    const source = value as Record<string, unknown>;
+    return (['translate', 'translate_segmented', 'dictation', 'dictation_segmented', 'listening'] as ProgressTrackKey[]).reduce(
+      (result, key) => {
+        const items = source[key];
+        if (Array.isArray(items)) {
+          result[key] = Array.from(new Set(items.filter((item): item is string => typeof item === 'string' && item.length > 0)));
+        }
+        return result;
+      },
+      {} as CompletedSentencesByTrack,
+    );
+  }
+
+  private mergeCompletedSentences(
+    current: unknown,
+    dto: Pick<TouchChapterPracticeInput, 'practiceMode' | 'segmented' | 'completedSentencePublicId' | 'completedSentencePublicIds'>,
+  ) {
+    const next = this.normalizeCompletedSentencesByTrack(current);
+    const trackKey = this.modeTrackKey(dto.practiceMode, dto.segmented);
+    const merged = new Set(next[trackKey] || []);
+    if (dto.completedSentencePublicId) merged.add(dto.completedSentencePublicId);
+    for (const sentencePublicId of dto.completedSentencePublicIds || []) {
+      merged.add(sentencePublicId);
+    }
+    next[trackKey] = Array.from(merged);
+    return next;
+  }
+
+  private clearCompletedSentencesForTrack(current: unknown, practiceMode: PracticeMode, segmented?: boolean) {
+    const next = this.normalizeCompletedSentencesByTrack(current);
+    next[this.modeTrackKey(practiceMode, segmented)] = [];
+    return next;
   }
 
   async findByUser(userId: number, query: ChapterProgressQuery) {
@@ -57,6 +102,7 @@ export class ChapterProgressService {
         dictationPracticeItemIndex: true,
         dictationSegmentedPracticeItemIndex: true,
         listeningPracticeItemIndex: true,
+        completedSentencesByTrack: true,
         lastPracticedAt: true,
       },
     });
@@ -96,6 +142,7 @@ export class ChapterProgressService {
         dictationPracticeItemIndex: true,
         dictationSegmentedPracticeItemIndex: true,
         listeningPracticeItemIndex: true,
+        completedSentencesByTrack: true,
         lastPracticedAt: true,
         chapter: {
           select: { publicId: true },
@@ -129,6 +176,13 @@ export class ChapterProgressService {
 
     const now = new Date();
     const checkpointField = this.modeCheckpointField(dto.practiceMode, dto.segmented);
+    const existingProgress = await prisma.userChapterProgress.findUnique({
+      where: { userId_chapterId: { userId, chapterId: dto.chapterId } },
+      select: { completedSentencesByTrack: true, totalPracticeSeconds: true },
+    });
+    const completedSentencesByTrack = this.mergeCompletedSentences(existingProgress?.completedSentencesByTrack, dto);
+    const totalPracticeSeconds =
+      dto.totalPracticeSeconds ?? (existingProgress?.totalPracticeSeconds ?? 0) + (dto.durationSeconds ?? 0);
     await prisma.$transaction([
       prisma.userLearnedCourse.upsert({
         where: { userId_courseId: { userId, courseId: chapter.courseId } },
@@ -139,17 +193,18 @@ export class ChapterProgressService {
         where: { userId_chapterId: { userId, chapterId: dto.chapterId } },
         update: {
           completionCount: { increment: 1 },
-          totalPracticeSeconds: { increment: dto.durationSeconds ?? 0 },
+          totalPracticeSeconds,
           currentSentenceIndex: 0,
           currentPracticeItemIndex: 0,
           [checkpointField]: 0,
+          completedSentencesByTrack,
           lastPracticedAt: now,
         },
         create: {
           userId,
           chapterId: dto.chapterId,
           completionCount: 1,
-          totalPracticeSeconds: dto.durationSeconds ?? 0,
+          totalPracticeSeconds,
           currentSentenceIndex: 0,
           currentPracticeItemIndex: 0,
           translatePracticeItemIndex: 0,
@@ -157,6 +212,7 @@ export class ChapterProgressService {
           dictationPracticeItemIndex: 0,
           dictationSegmentedPracticeItemIndex: 0,
           listeningPracticeItemIndex: 0,
+          completedSentencesByTrack,
           lastPracticedAt: now,
         },
       }),
@@ -179,6 +235,13 @@ export class ChapterProgressService {
 
     const now = new Date();
     const checkpointField = this.modeCheckpointField(dto.practiceMode, dto.segmented);
+    const existingProgress = await prisma.userChapterProgress.findUnique({
+      where: { userId_chapterId: { userId, chapterId: dto.chapterId } },
+      select: { completedSentencesByTrack: true, totalPracticeSeconds: true },
+    });
+    const completedSentencesByTrack = this.mergeCompletedSentences(existingProgress?.completedSentencesByTrack, dto);
+    const totalPracticeSeconds =
+      dto.totalPracticeSeconds ?? (existingProgress?.totalPracticeSeconds ?? 0) + (dto.durationSeconds ?? 0);
     await prisma.$transaction([
       prisma.userLearnedCourse.upsert({
         where: { userId_courseId: { userId, courseId: chapter.courseId } },
@@ -188,17 +251,18 @@ export class ChapterProgressService {
       prisma.userChapterProgress.upsert({
         where: { userId_chapterId: { userId, chapterId: dto.chapterId } },
         update: {
-          totalPracticeSeconds: { increment: dto.durationSeconds ?? 0 },
+          totalPracticeSeconds,
           currentSentenceIndex: dto.currentSentenceIndex ?? 0,
           currentPracticeItemIndex: dto.currentPracticeItemIndex ?? 0,
           [checkpointField]: dto.currentPracticeItemIndex ?? 0,
+          completedSentencesByTrack,
           lastPracticedAt: now,
         },
         create: {
           userId,
           chapterId: dto.chapterId,
           completionCount: 0,
-          totalPracticeSeconds: dto.durationSeconds ?? 0,
+          totalPracticeSeconds,
           currentSentenceIndex: dto.currentSentenceIndex ?? 0,
           currentPracticeItemIndex: dto.currentPracticeItemIndex ?? 0,
           translatePracticeItemIndex: dto.practiceMode === 'translate' && !dto.segmented ? (dto.currentPracticeItemIndex ?? 0) : 0,
@@ -208,6 +272,7 @@ export class ChapterProgressService {
           dictationSegmentedPracticeItemIndex:
             dto.practiceMode === 'dictation' && dto.segmented ? (dto.currentPracticeItemIndex ?? 0) : 0,
           listeningPracticeItemIndex: dto.practiceMode === 'listening' ? (dto.currentPracticeItemIndex ?? 0) : 0,
+          completedSentencesByTrack,
           lastPracticedAt: now,
         },
       }),
@@ -235,12 +300,23 @@ export class ChapterProgressService {
     if (!chapter) throw new HttpError(404, '章节不存在');
 
     const checkpointField = this.modeCheckpointField(dto.practiceMode, dto.segmented);
+    const existingProgress = await prisma.userChapterProgress.findUnique({
+      where: { userId_chapterId: { userId, chapterId: dto.chapterId } },
+      select: { completedSentencesByTrack: true },
+    });
+    const completedSentencesByTrack = this.clearCompletedSentencesForTrack(
+      existingProgress?.completedSentencesByTrack,
+      dto.practiceMode,
+      dto.segmented,
+    );
     await prisma.userChapterProgress.upsert({
       where: { userId_chapterId: { userId, chapterId: dto.chapterId } },
       update: {
+        totalPracticeSeconds: 0,
         currentSentenceIndex: 0,
         currentPracticeItemIndex: 0,
         [checkpointField]: 0,
+        completedSentencesByTrack,
       },
       create: {
         userId,
@@ -254,6 +330,7 @@ export class ChapterProgressService {
         dictationPracticeItemIndex: 0,
         dictationSegmentedPracticeItemIndex: 0,
         listeningPracticeItemIndex: 0,
+        completedSentencesByTrack,
       },
     });
 

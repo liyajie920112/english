@@ -378,6 +378,9 @@ defineExpose({
 
 <template>
   <section :class="['answer-showcase', `style-${displayStyle}`, { preview: props.variant === 'preview', inline: props.variant === 'inline' }]">
+    <div v-if="props.chineseText && !showPreviewGrammar" class="answer-bottom answer-bottom--top">
+      <p class="answer-chinese">{{ props.chineseText }}</p>
+    </div>
     <div class="answer-words">
       <template v-if="showPreviewGrammar">
         <div v-for="group in previewGrammarGroups" :key="group.id" class="answer-preview-block" :style="group.style">
@@ -463,9 +466,6 @@ defineExpose({
         Switch to Text
       </span>
       <span class="answer-preview-footer__right">⌘ + A 或 ESC</span>
-    </div>
-    <div v-if="props.chineseText && !showPreviewGrammar" class="answer-bottom">
-      <p class="answer-chinese">{{ props.chineseText }}</p>
     </div>
   </section>
 </template>
@@ -979,6 +979,11 @@ defineExpose({
   align-items: center;
   gap: 8px;
   padding-top: 2px;
+}
+
+.answer-bottom--top {
+  padding-top: 0;
+  padding-bottom: 10px;
 }
 
 .answer-chinese {

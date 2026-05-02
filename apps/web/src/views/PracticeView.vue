@@ -27,7 +27,7 @@ import WordInputRow from '../components/WordInputRow.vue';
 import PracticeAnswerCard from '../components/PracticeAnswerCard.vue';
 import { useAuth } from '../composables/useAuth';
 import { useFontPreference } from '../composables/useFontPreference';
-import { usePracticeSettings, type PracticeAnswerDisplayStyle } from '../composables/usePracticeSettings';
+import { usePracticeSettings, type PracticeAnswerDisplayStyle, type PracticePageTheme } from '../composables/usePracticeSettings';
 import { usePronunciationPreference } from '../composables/usePronunciationPreference';
 import { getTtsAudioUrl } from '../composables/useTtsCache';
 import { resolvePosName, resolvePosUnderlineColor, resolveTagName } from '../config/linguistics';
@@ -121,6 +121,16 @@ const ttsPlaybackOptions = computed(() => ({
   volume: pronunciation.value.ttsVolume,
 }));
 const answerDisplayStyle = computed(() => practiceSettings.value.answerDisplayStyle);
+const practicePageTheme = computed(() => practiceSettings.value.theme);
+const practiceThemeClass = computed(() => {
+  const classMap: Record<PracticePageTheme, string> = {
+    light: 'practice-theme-light',
+    dark: 'practice-theme-dark',
+    lightEyeCare: 'practice-theme-light-eye',
+    darkEyeCare: 'practice-theme-dark-eye',
+  };
+  return classMap[practicePageTheme.value];
+});
 const autoPlayCount = computed(() => practiceSettings.value.autoPlayCount);
 const correctReplayCount = computed(() => practiceSettings.value.correctReplayCount);
 const pronunciationOptions = [
@@ -135,6 +145,12 @@ const answerDisplayStyleOptions: Array<{ label: string; value: PracticeAnswerDis
   { label: '精简', value: 'compact', description: '只看英文和中文' },
   { label: '标准', value: 'standard', description: '显示音标和词性' },
   { label: '详细', value: 'detailed', description: '显示逐词和语法' },
+];
+const practiceThemeOptions: Array<{ label: string; value: PracticePageTheme; description: string }> = [
+  { label: '亮色模式', value: 'light', description: '清爽明亮' },
+  { label: '暗黑模式', value: 'dark', description: '夜间专注' },
+  { label: '亮色护眼', value: 'lightEyeCare', description: '柔和暖底' },
+  { label: '暗黑护眼', value: 'darkEyeCare', description: '低亮暖暗' },
 ];
 const playCountOptions = [0, 1, 2, 3];
 const lastPracticeModeStorageKey = 'english.practice.lastMode.v1';
@@ -603,6 +619,15 @@ const currentSourceSentenceIndex = computed(() => {
   return index >= 0 ? index : 0;
 });
 const visibleReadyPromptItems = computed(() => practiceItems.value);
+function isReadyPromptItemCompleted(item: PracticeItem) {
+  return completedSentencePublicIds.value.has(item.sentencePublicId);
+}
+function isReadyPromptItemCurrent(index: number) {
+  if (!audioUnlocked.value && canResumeFromCheckpoint.value && !hasCompletedAllSentences.value) {
+    return index === resumePracticeItemIndex.value;
+  }
+  return index === practiceItemIndex.value;
+}
 const shouldAutoShowReadyPrompt = computed(() => !!currentSentence.value && !audioUnlocked.value);
 const readyPromptVisible = computed(() => (practiceDataReady.value && shouldAutoShowReadyPrompt.value) || learningContentVisible.value);
 const readyPromptHasProgress = computed(() => canResumeFromCheckpoint.value);
@@ -1289,6 +1314,10 @@ function setAnswerDisplayStyle(value: PracticeAnswerDisplayStyle) {
   setPracticeSettings({ answerDisplayStyle: value });
 }
 
+function setPracticePageTheme(value: PracticePageTheme) {
+  setPracticeSettings({ theme: value });
+}
+
 function setAutoPlayCount(value: number) {
   setPracticeSettings({ autoPlayCount: value });
 }
@@ -1944,7 +1973,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="practice-screen">
+  <main class="practice-screen" :class="practiceThemeClass">
     <header class="flex h-[48px] items-center justify-between border-b border-base-300/80 px-3 md:h-[52px] md:px-5">
       <div class="flex min-w-0 items-center gap-3">
         <button class="btn btn-ghost btn-sm -ml-1 rounded-md shadow-none hover:bg-base-200/70 md:-ml-1.5" type="button" @click="openExitPrompt">
@@ -2024,7 +2053,7 @@ onBeforeUnmount(() => {
 
               <div class="practice-settings-grid">
                 <div class="practice-settings-block">
-                  <p class="practice-settings-label">显示风格</p>
+                  <p class="practice-settings-label">答案显示风格</p>
                   <div class="practice-settings-segment">
                     <button
                       v-for="item in answerDisplayStyleOptions"
@@ -2036,6 +2065,22 @@ onBeforeUnmount(() => {
                       <span>{{ item.label }}</span>
                       <small>{{ item.description }}</small>
                     </button>
+                  </div>
+
+                  <div class="practice-settings-subblock">
+                    <p class="practice-settings-label">练习页面主题</p>
+                    <div class="practice-settings-theme-grid">
+                      <button
+                        v-for="item in practiceThemeOptions"
+                        :key="item.value"
+                        type="button"
+                        :class="['practice-settings-choice practice-settings-theme-choice', practicePageTheme === item.value ? 'is-active' : '']"
+                        @click="setPracticePageTheme(item.value)"
+                      >
+                        <span>{{ item.label }}</span>
+                        <small>{{ item.description }}</small>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -2304,6 +2349,8 @@ onBeforeUnmount(() => {
           :chinese-text="answerCardChineseText"
           :overall-phonetic="overallPhonetic"
           :phonetic-mode="phoneticMode"
+          :sentence-text="answerCardSentenceText"
+          :grammar-units="answerCardGrammarUnits"
           @replay="replaySentence"
         />
       </div>
@@ -2476,14 +2523,30 @@ onBeforeUnmount(() => {
           <div
             v-for="(item, index) in visibleReadyPromptItems"
             :key="item.key"
-            class="rounded-md px-3 py-2 text-sm leading-6 text-base-content/76"
-            :class="
-              index === resumePracticeItemIndex && canResumeFromCheckpoint && !hasCompletedAllSentences
-                ? 'bg-primary/8 font-semibold text-primary'
-                : 'bg-base-100'
-            "
+            class="flex items-center rounded-md bg-base-100 px-3 py-2 text-sm leading-6 text-base-content/76"
           >
-            <span class="mr-2 text-xs font-semibold text-base-content/38">{{ index + 1 }}.</span>
+            <span class="mr-1 inline-flex w-4 items-center justify-center">
+              <Icon
+                v-if="isReadyPromptItemCurrent(index)"
+                icon="mdi:arrow-right"
+                class="text-base text-primary"
+              />
+              <Icon
+                v-else-if="isReadyPromptItemCompleted(item)"
+                icon="mdi:check"
+                class="text-base text-[#14a38b]"
+              />
+              <Icon
+                v-else
+                icon="mdi:circle-outline"
+                class="text-[0.72rem] text-base-content/22"
+              />
+            </span>
+            <span
+              class="mr-2 inline-flex w-6 items-center justify-end text-xs font-semibold text-base-content/62"
+            >
+              <span>{{ index + 1 }}.</span>
+            </span>
             <span>{{ item.answerText }}</span>
           </div>
         </div>
@@ -2695,13 +2758,116 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .practice-screen {
+  --practice-page-bg: var(--color-base-200);
+  --practice-page-radial: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  --practice-header-bg: color-mix(in srgb, var(--color-base-100) 72%, transparent);
+  --practice-border: color-mix(in srgb, var(--color-base-content) 12%, transparent);
   height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   background:
-    radial-gradient(circle at top left, color-mix(in srgb, var(--color-primary) 10%, transparent), transparent 22%),
-    linear-gradient(180deg, var(--color-base-200), var(--color-base-200));
+    radial-gradient(circle at top left, var(--practice-page-radial), transparent 22%),
+    linear-gradient(180deg, var(--practice-page-bg), var(--practice-page-bg));
+  color: var(--color-base-content);
+}
+
+.practice-screen > header {
+  border-color: var(--practice-border);
+  background: var(--practice-header-bg);
+}
+
+.practice-theme-light {
+  --practice-page-bg: var(--color-base-200);
+}
+
+.practice-theme-dark {
+  --color-base-100: #18202c;
+  --color-base-200: #101722;
+  --color-base-300: #263244;
+  --color-base-content: #edf4ff;
+  --color-primary: #4f9cff;
+  --color-primary-content: #ffffff;
+  --practice-page-bg: #101722;
+  --practice-page-radial: rgba(79, 156, 255, 0.18);
+  --practice-header-bg: rgba(24, 32, 44, 0.78);
+  --practice-border: rgba(210, 224, 244, 0.14);
+}
+
+.practice-theme-light-eye {
+  --color-base-100: #fbf8ee;
+  --color-base-200: #f3efdf;
+  --color-base-300: #ded6bd;
+  --color-base-content: #343329;
+  --color-primary: #2f7d67;
+  --color-primary-content: #ffffff;
+  --practice-page-bg: #f3efdf;
+  --practice-page-radial: rgba(96, 155, 126, 0.2);
+  --practice-header-bg: rgba(251, 248, 238, 0.78);
+  --practice-border: rgba(81, 76, 55, 0.14);
+}
+
+.practice-theme-dark-eye {
+  --color-base-100: #1e2a24;
+  --color-base-200: #141d19;
+  --color-base-300: #314138;
+  --color-base-content: #eef1e5;
+  --color-primary: #76c8a5;
+  --color-primary-content: #0f1915;
+  --practice-page-bg: #141d19;
+  --practice-page-radial: rgba(118, 200, 165, 0.16);
+  --practice-header-bg: rgba(30, 42, 36, 0.78);
+  --practice-border: rgba(229, 236, 218, 0.14);
+}
+
+.practice-theme-light :deep(.answer-showcase:not(.inline)),
+.practice-theme-light-eye :deep(.answer-showcase:not(.inline)) {
+  background:
+    radial-gradient(circle at 12% 10%, color-mix(in srgb, var(--color-primary) 12%, transparent), transparent 28%),
+    linear-gradient(180deg, color-mix(in srgb, var(--color-base-100) 94%, white 6%) 0%, var(--color-base-100) 100%);
+  border-color: color-mix(in srgb, var(--color-base-content) 10%, transparent);
+}
+
+.practice-theme-dark :deep(.answer-showcase:not(.inline)),
+.practice-theme-dark-eye :deep(.answer-showcase:not(.inline)) {
+  background:
+    radial-gradient(circle at 12% 10%, color-mix(in srgb, var(--color-primary) 16%, transparent), transparent 28%),
+    linear-gradient(180deg, color-mix(in srgb, var(--color-base-100) 96%, #000 4%) 0%, var(--color-base-100) 100%);
+  border-color: color-mix(in srgb, var(--color-base-content) 16%, transparent);
+  box-shadow:
+    0 24px 54px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.practice-theme-light :deep(.answer-phonetic),
+.practice-theme-light :deep(.answer-pos),
+.practice-theme-light :deep(.answer-replay-btn),
+.practice-theme-light :deep(.answer-replay-inline-btn),
+.practice-theme-light-eye :deep(.answer-phonetic),
+.practice-theme-light-eye :deep(.answer-pos),
+.practice-theme-light-eye :deep(.answer-replay-btn),
+.practice-theme-light-eye :deep(.answer-replay-inline-btn),
+.practice-theme-dark :deep(.answer-phonetic),
+.practice-theme-dark :deep(.answer-pos),
+.practice-theme-dark :deep(.answer-replay-btn),
+.practice-theme-dark :deep(.answer-replay-inline-btn),
+.practice-theme-dark-eye :deep(.answer-phonetic),
+.practice-theme-dark-eye :deep(.answer-pos),
+.practice-theme-dark-eye :deep(.answer-replay-btn),
+.practice-theme-dark-eye :deep(.answer-replay-inline-btn) {
+  background: color-mix(in srgb, var(--color-base-100) 84%, transparent);
+  border-color: color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  color: color-mix(in srgb, var(--color-base-content) 72%, transparent);
+}
+
+.practice-theme-dark :deep(.answer-word-line),
+.practice-theme-dark-eye :deep(.answer-word-line) {
+  color: color-mix(in srgb, var(--color-base-content) 94%, white 6%);
+}
+
+.practice-theme-dark :deep(.answer-chinese),
+.practice-theme-dark-eye :deep(.answer-chinese) {
+  color: var(--color-primary);
 }
 
 .answer-preview-float {
@@ -2805,11 +2971,27 @@ onBeforeUnmount(() => {
   color: color-mix(in srgb, var(--color-base-content) 48%, transparent);
 }
 
+.practice-settings-subblock {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--color-base-content) 8%, transparent);
+}
+
 .practice-settings-segment,
 .practice-settings-counts {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.practice-settings-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.practice-settings-theme-choice {
+  flex: none;
 }
 
 .practice-settings-choice,
@@ -3472,12 +3654,6 @@ onBeforeUnmount(() => {
   .summary-action-btn {
     flex: 1 1 auto;
   }
-}
-
-:global(:root[data-theme="dark"]) .practice-screen {
-  background:
-    radial-gradient(circle at top left, color-mix(in srgb, var(--color-primary) 14%, transparent), transparent 24%),
-    linear-gradient(180deg, var(--color-base-200), var(--color-base-200));
 }
 
 :global(:root[data-theme="dark"]) .start-overlay {

@@ -2,6 +2,7 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export type AppFontFamily = 'system' | 'anonymouspro';
 export type TtsVoiceCode = 'us_female' | 'us_male' | 'us_child' | 'uk_female' | 'uk_male' | 'uk_child';
 export type PracticeAnswerDisplayStyle = 'compact' | 'standard' | 'detailed';
+export type PracticePageTheme = 'light' | 'dark' | 'lightEyeCare' | 'darkEyeCare';
 
 export interface WebAppearanceSettings {
   themeMode: ThemeMode;
@@ -16,6 +17,7 @@ export interface WebPronunciationSettings {
 
 export interface WebPracticeSettings {
   answerDisplayStyle: PracticeAnswerDisplayStyle;
+  theme: PracticePageTheme;
   autoPlayCount: number;
   correctReplayCount: number;
   segmented: boolean;
@@ -49,6 +51,7 @@ const DEFAULT_SETTINGS: WebSettings = {
   },
   practice: {
     answerDisplayStyle: 'standard',
+    theme: 'light',
     autoPlayCount: 1,
     correctReplayCount: 1,
     segmented: false,
@@ -76,6 +79,10 @@ function isTtsVoiceCode(value: unknown): value is TtsVoiceCode {
 
 function isPracticeAnswerDisplayStyle(value: unknown): value is PracticeAnswerDisplayStyle {
   return value === 'compact' || value === 'standard' || value === 'detailed';
+}
+
+function isPracticePageTheme(value: unknown): value is PracticePageTheme {
+  return value === 'light' || value === 'dark' || value === 'lightEyeCare' || value === 'darkEyeCare';
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -110,12 +117,13 @@ function normalizeSettings(input: unknown): WebSettings {
   const answerDisplayStyle = isPracticeAnswerDisplayStyle(practiceInput.answerDisplayStyle)
     ? practiceInput.answerDisplayStyle
     : DEFAULT_SETTINGS.practice.answerDisplayStyle;
+  const theme = isPracticePageTheme(practiceInput.theme) ? practiceInput.theme : DEFAULT_SETTINGS.practice.theme;
   const segmented = typeof practiceInput.segmented === 'boolean' ? practiceInput.segmented : DEFAULT_SETTINGS.practice.segmented;
 
   return {
     appearance: { themeMode, fontFamily },
     pronunciation: { ttsVoice, ttsRate, ttsVolume },
-    practice: { answerDisplayStyle, autoPlayCount, correctReplayCount, segmented },
+    practice: { answerDisplayStyle, theme, autoPlayCount, correctReplayCount, segmented },
   };
 }
 

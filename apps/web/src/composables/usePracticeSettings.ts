@@ -3,11 +3,13 @@ import {
   readWebSettings,
   writeWebSettings,
   type PracticeAnswerDisplayStyle,
+  type PracticePageTheme,
   type WebPracticeSettings,
 } from './webSettingsStorage';
 
 const practiceSettings = ref<WebPracticeSettings>({
   answerDisplayStyle: 'standard',
+  theme: 'light',
   autoPlayCount: 1,
   correctReplayCount: 1,
   segmented: false,
@@ -39,6 +41,6 @@ export function usePracticeSettings() {
   };
 }
 
-export type { PracticeAnswerDisplayStyle, WebPracticeSettings };
+export type { PracticeAnswerDisplayStyle, PracticePageTheme, WebPracticeSettings };
 
 export { initPracticeSettings };

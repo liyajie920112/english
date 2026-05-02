@@ -47,6 +47,14 @@ interface GrammarRange {
   length: number;
 }
 
+interface PreviewGrammarGroup {
+  id: string;
+  roleName: string;
+  text: string;
+  chineseText: string;
+  style?: CSSProperties;
+}
+
 const props = defineProps<{
   items: AnswerCardItem[];
   chineseText: string;
@@ -64,8 +72,12 @@ const emit = defineEmits<{
 
 const replayButtonRef = ref<HTMLButtonElement | null>(null);
 const activeGrammarGroupId = ref<string | null>(null);
+const showPreviewGrammar = computed(() => props.variant === 'preview' && !!props.grammarUnits?.length);
 const answerGroups = computed<AnswerGroup[]>(() =>
   buildAnswerGroups(displayItems.value, props.sentenceText || '', displayGrammarUnits.value),
+);
+const previewGrammarGroups = computed<PreviewGrammarGroup[]>(() =>
+  buildPreviewGrammarGroups(props.sentenceText || '', props.grammarUnits || [], displayItems.value),
 );
 const displayStyle = computed(() => (props.variant === 'preview' ? 'compact' : props.displayStyle || 'standard'));
 const displayItems = computed(() => {
@@ -283,6 +295,7 @@ function grammarStyle(role: GrammarUnit['role']): CSSProperties {
     '--grammar-bg': style.background,
     '--grammar-border': style.border,
     '--grammar-text': style.text,
+    '--grammar-accent': style.accent,
   } as CSSProperties;
 }
 
@@ -308,6 +321,56 @@ function toggleGrammarGroup(id: string) {
   activeGrammarGroupId.value = activeGrammarGroupId.value === id ? null : id;
 }
 
+function buildPreviewGrammarGroups(sentenceText: string, grammarUnits: GrammarUnit[], items: AnswerCardItem[]) {
+  const cleanSentence = sentenceText.trim();
+  if (!cleanSentence || !grammarUnits.length) {
+    return [
+      {
+        id: 'preview-fallback',
+        roleName: '整句',
+        text: items.map((item) => `${item.word}${item.punctuation || ''}`).join(' ').trim(),
+        chineseText: props.chineseText || '',
+      },
+    ];
+  }
+
+  const sentenceCanonical = normalizeGrammarMatchKey(cleanSentence);
+  const ranges = buildGrammarRanges(cleanSentence, grammarUnits)
+    .filter((range) => {
+      const unitText = normalizeGrammarMatchKey(range.unit.text || '');
+      if (!unitText || unitText === sentenceCanonical) return false;
+      return !['sentence', 'clause', 'other'].includes(range.unit.role);
+    })
+    .sort((a, b) => a.start - b.start || b.length - a.length || a.unit.order - b.unit.order);
+
+  const selected: GrammarRange[] = [];
+  let cursor = 0;
+  for (const range of ranges) {
+    if (range.start < cursor) continue;
+    selected.push(range);
+    cursor = range.end;
+  }
+
+  if (!selected.length) {
+    return [
+      {
+        id: 'preview-fallback-sentence',
+        roleName: '整句',
+        text: cleanSentence,
+        chineseText: props.chineseText || '',
+      },
+    ];
+  }
+
+  return selected.map((range, idx) => ({
+    id: range.unit.id || `preview-grammar-${idx}`,
+    roleName: resolveGrammarRoleName(range.unit.role) || '语法',
+    text: cleanSentence.slice(range.start, range.end).trim() || range.unit.text || '',
+    chineseText: (range.unit.chineseText || '').trim(),
+    style: grammarStyle(range.unit.role),
+  }));
+}
+
 defineExpose({
   getReplayAnchorRect,
 });
@@ -316,6 +379,15 @@ defineExpose({
 <template>
   <section :class="['answer-showcase', `style-${displayStyle}`, { preview: props.variant === 'preview', inline: props.variant === 'inline' }]">
     <div class="answer-words">
+      <template v-if="showPreviewGrammar">
+        <div v-for="group in previewGrammarGroups" :key="group.id" class="answer-preview-block" :style="group.style">
+          <span class="answer-preview-role">{{ group.roleName }}</span>
+          <p class="answer-preview-en">{{ group.text }}</p>
+          <span class="answer-preview-underline" />
+          <p class="answer-preview-translation">{{ group.chineseText }}</p>
+        </div>
+      </template>
+      <template v-else>
       <div
         v-for="group in answerGroups"
         :key="group.id"
@@ -373,7 +445,9 @@ defineExpose({
           <span v-if="group.description">{{ group.description }}</span>
         </span>
       </div>
+      </template>
       <button
+        v-if="!showPreviewGrammar"
         ref="replayButtonRef"
         type="button"
         class="answer-replay-inline-btn"
@@ -383,7 +457,14 @@ defineExpose({
         <Icon icon="solar:volume-loud-linear" class="text-[14px]" />
       </button>
     </div>
-    <div v-if="props.chineseText" class="answer-bottom">
+    <div v-if="showPreviewGrammar" class="answer-preview-footer">
+      <span class="answer-preview-footer__left">
+        <Icon icon="solar:hamburger-menu-linear" />
+        Switch to Text
+      </span>
+      <span class="answer-preview-footer__right">⌘ + A 或 ESC</span>
+    </div>
+    <div v-if="props.chineseText && !showPreviewGrammar" class="answer-bottom">
       <p class="answer-chinese">{{ props.chineseText }}</p>
     </div>
   </section>
@@ -407,9 +488,12 @@ defineExpose({
 }
 
 .answer-showcase.preview {
-  border-radius: 18px;
-  padding: 12px 14px 11px;
-  gap: 8px;
+  border-radius: 26px;
+  padding: 16px 18px 12px;
+  gap: 12px;
+  background: #ffffff;
+  border-color: #e7ecf4;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
 }
 
 .answer-showcase.inline {
@@ -432,6 +516,96 @@ defineExpose({
   max-width: 100%;
   margin-inline: auto;
   padding-right: 34px;
+}
+
+.answer-showcase.preview .answer-words {
+  justify-content: center;
+  align-items: flex-end;
+  flex-wrap: nowrap;
+  width: 100%;
+  gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-right: 0;
+}
+
+.answer-preview-block {
+  display: inline-grid;
+  justify-items: center;
+  align-content: start;
+  gap: 8px;
+  min-width: max-content;
+  flex: 0 0 auto;
+}
+
+.answer-preview-role {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  min-height: 23px;
+  padding: 0 9px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  background: var(--grammar-accent);
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--grammar-accent) 26%, transparent);
+  white-space: nowrap;
+}
+
+.answer-preview-en {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.answer-preview-underline {
+  width: 100%;
+  min-width: 62px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--grammar-accent);
+}
+
+.answer-preview-translation {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #4b5563;
+  white-space: nowrap;
+}
+
+.answer-preview-footer {
+  border-top: 1px solid #e5e7eb;
+  padding-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #94a3b8;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.answer-preview-footer__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.answer-preview-footer__left svg {
+  width: 16px;
+  height: 16px;
+}
+
+.answer-preview-footer__right {
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
 }
 
 .answer-grammar-group {

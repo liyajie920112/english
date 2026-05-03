@@ -60,8 +60,20 @@ export async function getLearnedCourses() {
 }
 
 export async function getLearnedCoursesOverview() {
-  const { data } = await http.get<LearnedCourseOverview[]>('/me/learned-courses/overview');
-  return data;
+  const first = await http
+    .get<PaginatedResult<LearnedCourseOverview>>('/me/learned-courses/overview', { params: { page: 1, pageSize: 20 } })
+    .then((res) => res.data);
+  if (first.totalPages <= 1) return first.items;
+  const rest = await Promise.all(
+    Array.from({ length: first.totalPages - 1 }, (_, index) =>
+      http
+        .get<PaginatedResult<LearnedCourseOverview>>('/me/learned-courses/overview', {
+          params: { page: index + 2, pageSize: first.pageSize || 20 },
+        })
+        .then((res) => res.data),
+    ),
+  );
+  return [first, ...rest].flatMap((page) => page.items);
 }
 
 export async function addLearnedCourse(coursePublicId: string) {

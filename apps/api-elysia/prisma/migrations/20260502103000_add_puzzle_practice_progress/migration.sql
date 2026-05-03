@@ -1,0 +1,2 @@
+ALTER TABLE "UserChapterProgress"
+ADD COLUMN IF NOT EXISTS "puzzlePracticeItemIndex" INTEGER NOT NULL DEFAULT 0;

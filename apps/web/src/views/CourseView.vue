@@ -65,6 +65,16 @@ const recentPracticeChapter = computed(() => {
   if (!recentPracticeChapterPublicId.value) return null;
   return orderedChapters.value.find((chapter) => chapter.publicId === recentPracticeChapterPublicId.value) || null;
 });
+const recentPracticeMode = computed<PracticeMode>(() => {
+  const chapterPublicId = recentPracticeChapterPublicId.value;
+  if (!chapterPublicId) return 'translate';
+  return resolveDefaultPracticeMode(chapterPublicId);
+});
+const recentPracticeModeLabel = computed(() => {
+  if (recentPracticeMode.value === 'puzzle') return '拼图';
+  if (recentPracticeMode.value === 'listening') return '学习';
+  return '听写';
+});
 const recentChapterSentenceTotal = computed(
   () => recentPracticeChapter.value?.sentenceCount ?? recentPracticeChapter.value?.sentences?.length ?? 0,
 );
@@ -105,6 +115,7 @@ function getProgressByChapter(chapterPublicId: string) {
 
 function modeCheckpoint(progress: ChapterProgress | null | undefined, mode: PracticeMode) {
   if (!progress) return 0;
+  if (mode === 'puzzle') return progress.puzzlePracticeItemIndex || 0;
   if (mode === 'listening') return progress.listeningPracticeItemIndex || 0;
   if (mode === 'dictation') {
     return Math.max(progress.dictationPracticeItemIndex || 0, progress.dictationSegmentedPracticeItemIndex || 0);
@@ -118,7 +129,7 @@ function readLastPracticeMode(chapterPublicId: string): PracticeMode | null {
     const raw = window.localStorage.getItem(lastPracticeModeStorageKey);
     const map = raw ? JSON.parse(raw) : {};
     const value = map[chapterPublicId];
-    return value === 'translate' || value === 'listening' || value === 'dictation' ? value : null;
+    return value === 'translate' || value === 'listening' || value === 'dictation' || value === 'puzzle' ? value : null;
   } catch {
     return null;
   }
@@ -241,7 +252,6 @@ function formatRecentPracticeTime(value: string | null) {
           </div>
 
           <div class="course-meta-row">
-            <span class="level-badge">初级</span>
             <span class="meta-item">
               <Icon icon="solar:users-group-rounded-linear" />
               {{ Math.max(1328, totalSentenceCount * 37 + 1280).toLocaleString('zh-CN') }} 人在学
@@ -321,7 +331,7 @@ function formatRecentPracticeTime(value: string | null) {
           <div class="recent-main">
             <div class="recent-line-one">
               <strong>{{ recentPracticeChapter.title }}</strong>
-              <span>听写</span>
+              <span>{{ recentPracticeModeLabel }}</span>
             </div>
             <div class="recent-line-two">
               <span>{{ recentChapterProgressPercent }}%</span>
@@ -505,15 +515,6 @@ function formatRecentPracticeTime(value: string | null) {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-}
-
-.level-badge {
-  border-radius: 8px;
-  background: color-mix(in srgb, #22c55e 12%, var(--color-base-100));
-  color: #15945a;
-  padding: 5px 12px;
-  font-size: 13px;
-  font-weight: 700;
 }
 
 .meta-item {

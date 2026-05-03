@@ -17,7 +17,9 @@ function storageKey(chapterPublicId: string) {
 }
 
 function normalizeMode(value: unknown): PracticeMode | undefined {
-  return value === 'translate' || value === 'dictation' || value === 'listening' ? value : undefined;
+  return value === 'translate' || value === 'dictation' || value === 'listening' || value === 'puzzle'
+    ? value
+    : undefined;
 }
 
 function normalizeStart(value: unknown): PracticeLaunchOptions['start'] {

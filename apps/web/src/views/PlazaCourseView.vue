@@ -29,7 +29,7 @@ const removeConfirmVisible = ref(false);
 const shareCopied = ref(false);
 const startPromptVisible = ref(false);
 const pendingChapterPublicId = ref<string | null>(null);
-const pendingPracticeMode = ref<'translate' | 'dictation' | 'listening'>('translate');
+const pendingPracticeMode = ref<'translate' | 'dictation' | 'listening' | 'puzzle'>('translate');
 
 const chapterCount = computed(() => course.value?.chapters?.length || 0);
 const headerBreadcrumb = computed(() => ({
@@ -103,6 +103,7 @@ async function resetAndRestart(chapterPublicId: string) {
   if (pendingChapterProgress.value) {
     if (pendingPracticeMode.value === 'translate') pendingChapterProgress.value.translatePracticeItemIndex = 0;
     else if (pendingPracticeMode.value === 'dictation') pendingChapterProgress.value.dictationPracticeItemIndex = 0;
+    else if (pendingPracticeMode.value === 'puzzle') pendingChapterProgress.value.puzzlePracticeItemIndex = 0;
     else pendingChapterProgress.value.listeningPracticeItemIndex = 0;
   }
   goPractice(chapterPublicId, 'restart');
@@ -275,8 +276,6 @@ function onPrimaryAction() {
             <h1 class="plaza-course-title">{{ course?.title || '课程详情' }}</h1>
 
             <div class="plaza-course-meta">
-              <span class="plaza-level-badge">初级</span>
-              <span class="plaza-meta-split"></span>
               <span class="plaza-meta-item">
                 <Icon icon="solar:users-group-rounded-linear" />
                 {{ learnerCount }} 人在学
@@ -483,19 +482,6 @@ function onPrimaryAction() {
   border-radius: 12px;
   background: #f4f7fd;
   padding: 10px 14px;
-}
-
-.plaza-level-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 28px;
-  border-radius: 8px;
-  background: #e9f8ef;
-  border: 1px solid #bae7ca;
-  color: #228a52;
-  padding: 0 12px;
-  font-size: 14px;
-  font-weight: 600;
 }
 
 .plaza-meta-split {

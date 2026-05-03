@@ -11,13 +11,19 @@ import {
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 
-type ProgressTrackKey = 'translate' | 'translate_segmented' | 'dictation' | 'dictation_segmented' | 'listening';
+type ProgressTrackKey = 'translate' | 'translate_segmented' | 'dictation' | 'dictation_segmented' | 'listening' | 'puzzle';
 type CompletedSentencesByTrack = Partial<Record<ProgressTrackKey, string[]>>;
 
 export class ChapterProgressService {
+  private isMissingPuzzleColumnError(error: unknown) {
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    return message.includes('puzzlePracticeItemIndex') && message.includes('does not exist');
+  }
+
   private modeTrackKey(practiceMode: PracticeMode, segmented?: boolean): ProgressTrackKey {
     if (practiceMode === 'translate') return segmented ? 'translate_segmented' : 'translate';
     if (practiceMode === 'dictation') return segmented ? 'dictation_segmented' : 'dictation';
+    if (practiceMode === 'puzzle') return 'puzzle';
     return 'listening';
   }
 
@@ -28,13 +34,16 @@ export class ChapterProgressService {
     if (practiceMode === 'dictation') {
       return segmented ? ('dictationSegmentedPracticeItemIndex' as const) : ('dictationPracticeItemIndex' as const);
     }
+    if (practiceMode === 'puzzle') {
+      return 'puzzlePracticeItemIndex' as const;
+    }
     return 'listeningPracticeItemIndex' as const;
   }
 
   private normalizeCompletedSentencesByTrack(value: unknown): CompletedSentencesByTrack {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
     const source = value as Record<string, unknown>;
-    return (['translate', 'translate_segmented', 'dictation', 'dictation_segmented', 'listening'] as ProgressTrackKey[]).reduce(
+    return (['translate', 'translate_segmented', 'dictation', 'dictation_segmented', 'listening', 'puzzle'] as ProgressTrackKey[]).reduce(
       (result, key) => {
         const items = source[key];
         if (Array.isArray(items)) {
@@ -68,92 +77,155 @@ export class ChapterProgressService {
   }
 
   async findByUser(userId: number, query: ChapterProgressQuery) {
-    return prisma.userChapterProgress.findMany({
-      where: {
-        userId,
-        ...(query.courseId
-          ? {
-              chapter: {
-                courseId: query.courseId,
+    const where = {
+      userId,
+      ...(query.courseId
+        ? {
+            chapter: {
+              courseId: query.courseId,
+              deletedAt: null,
+              course: {
                 deletedAt: null,
-                course: {
-                  deletedAt: null,
-                },
               },
-            }
-          : {
-              chapter: {
+            },
+          }
+        : {
+            chapter: {
+              deletedAt: null,
+              course: {
                 deletedAt: null,
-                course: {
-                  deletedAt: null,
-                },
               },
-            }),
-      },
-      orderBy: [{ lastPracticedAt: 'desc' }, { chapterId: 'asc' }],
-      select: {
-        chapterId: true,
-        completionCount: true,
-        totalPracticeSeconds: true,
-        currentSentenceIndex: true,
-        currentPracticeItemIndex: true,
-        translatePracticeItemIndex: true,
-        translateSegmentedPracticeItemIndex: true,
-        dictationPracticeItemIndex: true,
-        dictationSegmentedPracticeItemIndex: true,
-        listeningPracticeItemIndex: true,
-        completedSentencesByTrack: true,
-        lastPracticedAt: true,
-      },
-    });
+            },
+          }),
+    } as const;
+
+    try {
+      return await prisma.userChapterProgress.findMany({
+        where,
+        orderBy: [{ lastPracticedAt: 'desc' }, { chapterId: 'asc' }],
+        select: {
+          chapterId: true,
+          completionCount: true,
+          totalPracticeSeconds: true,
+          currentSentenceIndex: true,
+          currentPracticeItemIndex: true,
+          translatePracticeItemIndex: true,
+          translateSegmentedPracticeItemIndex: true,
+          dictationPracticeItemIndex: true,
+          dictationSegmentedPracticeItemIndex: true,
+          listeningPracticeItemIndex: true,
+          puzzlePracticeItemIndex: true,
+          completedSentencesByTrack: true,
+          lastPracticedAt: true,
+        },
+      });
+    } catch (error) {
+      if (!this.isMissingPuzzleColumnError(error)) throw error;
+      const rows = await prisma.userChapterProgress.findMany({
+        where,
+        orderBy: [{ lastPracticedAt: 'desc' }, { chapterId: 'asc' }],
+        select: {
+          chapterId: true,
+          completionCount: true,
+          totalPracticeSeconds: true,
+          currentSentenceIndex: true,
+          currentPracticeItemIndex: true,
+          translatePracticeItemIndex: true,
+          translateSegmentedPracticeItemIndex: true,
+          dictationPracticeItemIndex: true,
+          dictationSegmentedPracticeItemIndex: true,
+          listeningPracticeItemIndex: true,
+          completedSentencesByTrack: true,
+          lastPracticedAt: true,
+        },
+      });
+      return rows.map((row) => ({ ...row, puzzlePracticeItemIndex: 0 }));
+    }
   }
 
   async findByUserPublic(userId: number, query: { coursePublicId?: string }) {
-    const rows = await prisma.userChapterProgress.findMany({
-      where: {
-        userId,
-        ...(query.coursePublicId
-          ? {
-              chapter: {
-                course: {
-                  publicId: query.coursePublicId,
-                  deletedAt: null,
-                },
+    const where = {
+      userId,
+      ...(query.coursePublicId
+        ? {
+            chapter: {
+              course: {
+                publicId: query.coursePublicId,
                 deletedAt: null,
               },
-            }
-          : {
-              chapter: {
+              deletedAt: null,
+            },
+          }
+        : {
+            chapter: {
+              deletedAt: null,
+              course: {
                 deletedAt: null,
-                course: {
-                  deletedAt: null,
-                },
               },
-            }),
-      },
-      orderBy: [{ lastPracticedAt: 'desc' }, { chapterId: 'asc' }],
-      select: {
-        completionCount: true,
-        totalPracticeSeconds: true,
-        currentSentenceIndex: true,
-        currentPracticeItemIndex: true,
-        translatePracticeItemIndex: true,
-        translateSegmentedPracticeItemIndex: true,
-        dictationPracticeItemIndex: true,
-        dictationSegmentedPracticeItemIndex: true,
-        listeningPracticeItemIndex: true,
-        completedSentencesByTrack: true,
-        lastPracticedAt: true,
-        chapter: {
-          select: { publicId: true },
-        },
-      },
-    });
+            },
+          }),
+    } as const;
 
-    return rows.map(({ chapter, ...row }) => ({
-      chapterPublicId: chapter.publicId,
-      ...row,
-    }));
+    let rows: Array<Record<string, unknown>>;
+
+    try {
+      rows = (await prisma.userChapterProgress.findMany({
+        where,
+        orderBy: [{ lastPracticedAt: 'desc' }, { chapterId: 'asc' }],
+        select: {
+          completionCount: true,
+          totalPracticeSeconds: true,
+          currentSentenceIndex: true,
+          currentPracticeItemIndex: true,
+          translatePracticeItemIndex: true,
+          translateSegmentedPracticeItemIndex: true,
+          dictationPracticeItemIndex: true,
+          dictationSegmentedPracticeItemIndex: true,
+          listeningPracticeItemIndex: true,
+          puzzlePracticeItemIndex: true,
+          completedSentencesByTrack: true,
+          lastPracticedAt: true,
+          chapter: {
+            select: { publicId: true },
+          },
+        },
+      })) as Array<Record<string, unknown>>;
+    } catch (error) {
+      if (!this.isMissingPuzzleColumnError(error)) throw error;
+      const fallbackRows = await prisma.userChapterProgress.findMany({
+        where,
+        orderBy: [{ lastPracticedAt: 'desc' }, { chapterId: 'asc' }],
+        select: {
+          completionCount: true,
+          totalPracticeSeconds: true,
+          currentSentenceIndex: true,
+          currentPracticeItemIndex: true,
+          translatePracticeItemIndex: true,
+          translateSegmentedPracticeItemIndex: true,
+          dictationPracticeItemIndex: true,
+          dictationSegmentedPracticeItemIndex: true,
+          listeningPracticeItemIndex: true,
+          completedSentencesByTrack: true,
+          lastPracticedAt: true,
+          chapter: {
+            select: { publicId: true },
+          },
+        },
+      }) as Array<Record<string, unknown>>;
+      rows = fallbackRows.map((row) => ({ ...row, puzzlePracticeItemIndex: 0 }));
+    }
+
+    return rows
+      .map((entry) => {
+        const chapter = entry.chapter as { publicId?: string | null } | undefined;
+        if (!chapter?.publicId) return null;
+        const { chapter: _chapter, ...row } = entry;
+        return {
+          chapterPublicId: chapter.publicId,
+          ...row,
+        };
+      })
+      .filter(Boolean);
   }
 
   async completeByPublicId(userId: number, dto: CompleteChapterPracticeByPublicIdInput) {
@@ -212,6 +284,7 @@ export class ChapterProgressService {
           dictationPracticeItemIndex: 0,
           dictationSegmentedPracticeItemIndex: 0,
           listeningPracticeItemIndex: 0,
+          puzzlePracticeItemIndex: 0,
           completedSentencesByTrack,
           lastPracticedAt: now,
         },
@@ -272,6 +345,7 @@ export class ChapterProgressService {
           dictationSegmentedPracticeItemIndex:
             dto.practiceMode === 'dictation' && dto.segmented ? (dto.currentPracticeItemIndex ?? 0) : 0,
           listeningPracticeItemIndex: dto.practiceMode === 'listening' ? (dto.currentPracticeItemIndex ?? 0) : 0,
+          puzzlePracticeItemIndex: dto.practiceMode === 'puzzle' ? (dto.currentPracticeItemIndex ?? 0) : 0,
           completedSentencesByTrack,
           lastPracticedAt: now,
         },
@@ -330,6 +404,7 @@ export class ChapterProgressService {
         dictationPracticeItemIndex: 0,
         dictationSegmentedPracticeItemIndex: 0,
         listeningPracticeItemIndex: 0,
+        puzzlePracticeItemIndex: 0,
         completedSentencesByTrack,
       },
     });

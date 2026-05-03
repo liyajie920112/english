@@ -416,8 +416,7 @@ function openCourse(coursePublicId: string) {
                 />
               </figure>
               <div class="px-4 pb-4 pt-3">
-                <div class="mb-3 flex items-center justify-between text-[13px]">
-                  <span class="inline-flex rounded-full bg-[#e9f6ee] px-2 py-0.5 font-medium text-[#2f9b65]">初级</span>
+                <div class="mb-3 flex items-center justify-end text-[13px]">
                   <span class="inline-flex items-center gap-1 text-[#6e7f97]">
                     <Icon icon="solar:users-group-rounded-linear" />
                     {{ formatCount(getLearnerCount(course, idx)) }}人已加入

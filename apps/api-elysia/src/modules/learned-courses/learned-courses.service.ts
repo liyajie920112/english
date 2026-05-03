@@ -5,52 +5,61 @@ import { StorageService } from '../storage/storage.service';
 export class LearnedCoursesService {
   private readonly storageService = new StorageService();
 
-  async findOverviewByUser(userId: number) {
+  async findOverviewByUser(userId: number, query?: { page?: number; pageSize?: number }) {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
     const tomorrowStart = new Date(todayStart);
     tomorrowStart.setDate(tomorrowStart.getDate() + 1);
+    const page = query?.page ?? 1;
+    const pageSize = query?.pageSize ?? 20;
 
-    const courses = await prisma.course.findMany({
-      where: {
-        deletedAt: null,
-        learnedByUsers: {
-          some: { userId },
-        },
+    const where = {
+      deletedAt: null,
+      learnedByUsers: {
+        some: { userId },
       },
-      orderBy: { id: 'asc' },
-      select: {
-        id: true,
-        publicId: true,
-        title: true,
-        description: true,
-        coverKey: true,
-        category: { select: { publicId: true } },
-        chapters: {
-          where: { deletedAt: null },
-          orderBy: [{ order: 'asc' }, { id: 'asc' }],
-          select: {
-            id: true,
-            publicId: true,
-            title: true,
-            order: true,
-            _count: { select: { sentences: true } },
-            userProgresses: {
-              where: { userId },
-              select: {
-                chapterId: true,
-                completionCount: true,
-                totalPracticeSeconds: true,
-                currentSentenceIndex: true,
-                lastPracticedAt: true,
+    } as const;
+
+    const [total, courses] = await prisma.$transaction([
+      prisma.course.count({ where }),
+      prisma.course.findMany({
+        where,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          publicId: true,
+          title: true,
+          description: true,
+          coverKey: true,
+          category: { select: { publicId: true } },
+          chapters: {
+            where: { deletedAt: null },
+            orderBy: [{ order: 'asc' }, { id: 'asc' }],
+            select: {
+              id: true,
+              publicId: true,
+              title: true,
+              order: true,
+              _count: { select: { sentences: true } },
+              userProgresses: {
+                where: { userId },
+                select: {
+                  chapterId: true,
+                  completionCount: true,
+                  totalPracticeSeconds: true,
+                  currentSentenceIndex: true,
+                  lastPracticedAt: true,
+                },
               },
             },
           },
         },
-      },
-    });
+      }),
+    ]);
 
-    return Promise.all(
+    const items = await Promise.all(
       courses.map(async (course) => {
         const chapters = course.chapters.map(({ _count, userProgresses, ...chapter }) => ({
           ...chapter,
@@ -117,6 +126,13 @@ export class LearnedCoursesService {
         };
       }),
     );
+    return {
+      items,
+      total,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    };
   }
 
   async findByUser(userId: number) {

@@ -243,12 +243,19 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
+        <div class="border-t border-base-300/70 p-2">
+          <button
+            type="button"
+            class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-error shadow-none hover:bg-error/10"
+            @click="requestLogout"
+          >
+            <Icon icon="solar:logout-2-linear" class="text-lg" />
+            <span>退出登录</span>
+          </button>
+        </div>
+
         <div class="border-t border-base-300/70 px-3.5 py-3">
-          <div class="flex items-center justify-between gap-3">
-            <p class="text-xs font-semibold text-base-content/42">主题切换</p>
-            <span class="text-xs font-bold text-primary">{{ themeItems.find((item) => item.value === themeMode)?.label }}</span>
-          </div>
-          <div class="mt-3 flex items-center gap-2 rounded-xl bg-base-200/55 p-1.5">
+          <div class="flex items-center gap-2 rounded-xl bg-base-200/55 p-1.5">
             <button
               v-for="item in themeItems"
               :key="item.value"
@@ -262,17 +269,6 @@ onBeforeUnmount(() => {
               <Icon :icon="item.icon" />
             </button>
           </div>
-        </div>
-
-        <div class="border-t border-base-300/70 p-2">
-          <button
-            type="button"
-            class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-error shadow-none hover:bg-error/10"
-            @click="requestLogout"
-          >
-            <Icon icon="solar:logout-2-linear" class="text-lg" />
-            <span>退出登录</span>
-          </button>
         </div>
       </div>
 
@@ -396,12 +392,17 @@ onBeforeUnmount(() => {
                 <span>设置</span>
               </button>
 
+              <button
+                type="button"
+                class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-error transition hover:bg-error/10"
+                @click="requestLogout"
+              >
+                <Icon icon="solar:logout-2-linear" class="text-lg" />
+                <span>退出登录</span>
+              </button>
+
               <div class="my-2 border-t border-base-300/70 pt-2">
-                <div class="flex items-center justify-between gap-3 px-2.5">
-                  <p class="text-xs font-semibold text-base-content/42">主题切换</p>
-                  <span class="text-xs font-bold text-primary">{{ themeItems.find((item) => item.value === themeMode)?.label }}</span>
-                </div>
-                <div class="mt-2 flex items-center gap-2 rounded-xl bg-base-200/55 p-1.5">
+                <div class="flex items-center gap-2 rounded-xl bg-base-200/55 p-1.5">
                   <button
                     v-for="item in themeItems"
                     :key="item.value"
@@ -416,15 +417,6 @@ onBeforeUnmount(() => {
                   </button>
                 </div>
               </div>
-
-              <button
-                type="button"
-                class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-error transition hover:bg-error/10"
-                @click="requestLogout"
-              >
-                <Icon icon="solar:logout-2-linear" class="text-lg" />
-                <span>退出登录</span>
-              </button>
             </div>
           </Transition>
 

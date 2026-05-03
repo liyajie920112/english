@@ -118,6 +118,7 @@ model UserChapterProgress {
   dictationPracticeItemIndex Int @default(0)
   dictationSegmentedPracticeItemIndex Int @default(0)
   listeningPracticeItemIndex Int @default(0)
+  puzzlePracticeItemIndex Int @default(0)
   completedSentencesByTrack Json     @default("{}")
   lastPracticedAt       DateTime @default(now())
   currentLearningStep   String   @default("perceive")

@@ -25,6 +25,7 @@ import type {
 } from '../api/types';
 import WordInputRow from '../components/WordInputRow.vue';
 import PracticeAnswerCard from '../components/PracticeAnswerCard.vue';
+import PracticePuzzleRow from '../components/PracticePuzzleRow.vue';
 import { useAuth } from '../composables/useAuth';
 import { useFontPreference } from '../composables/useFontPreference';
 import { usePracticeSettings, type PracticeAnswerDisplayStyle, type PracticePageTheme } from '../composables/usePracticeSettings';
@@ -50,7 +51,7 @@ const source = computed(() => (practiceLaunch.value.source === 'mine' ? 'mine' :
 const startMode = computed<'restart' | 'resume'>(() => (practiceLaunch.value.start === 'resume' ? 'resume' : 'restart'));
 const practiceMode = computed<PracticeMode>(() => {
   const value = practiceLaunch.value.mode;
-  return value === 'dictation' || value === 'listening' || value === 'translate' ? value : 'translate';
+  return value === 'dictation' || value === 'listening' || value === 'translate' || value === 'puzzle' ? value : 'translate';
 });
 const segmentedPracticeEnabled = computed(() => practiceLaunch.value.segmented ?? practiceSettings.value.segmented);
 const sentences = ref<Sentence[]>([]);
@@ -91,12 +92,14 @@ const audioUnlocked = ref(false);
 const lessonChapters = ref<Chapter[]>([]);
 const navCoursePublicId = ref('');
 const chapterCompletionReported = ref(false);
+const puzzleError = ref(false);
 const answerCardRef = ref<InstanceType<typeof PracticeAnswerCard> | null>(null);
 const chapterProgress = ref<ChapterProgress | null>(null);
 const reviewRecordedSentenceIds = ref<Set<string>>(new Set());
 let audioPlayer: HTMLAudioElement | null = null;
 let currentTtsObjectUrl: string | null = null;
 let timer: number | undefined;
+let puzzleRevealTimer: number | undefined;
 let lastPersistedElapsedSeconds = 0;
 let lastPersistedCheckpointKey = '';
 let isPersistingProgress = false;
@@ -131,6 +134,28 @@ const practiceThemeClass = computed(() => {
   };
   return classMap[practicePageTheme.value];
 });
+const rootThemeSnapshot = {
+  theme: '',
+  mode: '',
+};
+function resolveRootThemeForPractice(theme: PracticePageTheme): 'light' | 'dark' {
+  return theme === 'dark' || theme === 'darkEyeCare' ? 'dark' : 'light';
+}
+function applyPracticeScopedRootTheme() {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const resolved = resolveRootThemeForPractice(practicePageTheme.value);
+  root.setAttribute('data-theme', resolved);
+  root.setAttribute('data-theme-mode', resolved);
+}
+function restoreRootThemeFromSnapshot() {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (rootThemeSnapshot.theme) root.setAttribute('data-theme', rootThemeSnapshot.theme);
+  else root.removeAttribute('data-theme');
+  if (rootThemeSnapshot.mode) root.setAttribute('data-theme-mode', rootThemeSnapshot.mode);
+  else root.removeAttribute('data-theme-mode');
+}
 const autoPlayCount = computed(() => practiceSettings.value.autoPlayCount);
 const correctReplayCount = computed(() => practiceSettings.value.correctReplayCount);
 const pronunciationOptions = [
@@ -154,15 +179,28 @@ const practiceThemeOptions: Array<{ label: string; value: PracticePageTheme; des
 ];
 const playCountOptions = [0, 1, 2, 3];
 const lastPracticeModeStorageKey = 'english.practice.lastMode.v1';
+function readLastPracticeMode(chapterId: string): PracticeMode | undefined {
+  if (typeof window === 'undefined' || !chapterId) return undefined;
+  try {
+    const raw = window.localStorage.getItem(lastPracticeModeStorageKey);
+    if (!raw) return undefined;
+    const map = JSON.parse(raw) as Record<string, unknown>;
+    const mode = map[chapterId];
+    return mode === 'translate' || mode === 'dictation' || mode === 'listening' || mode === 'puzzle' ? mode : undefined;
+  } catch {
+    return undefined;
+  }
+}
 function syncPracticeLaunchFromStorage() {
   const stored = readPracticeLaunch(chapterPublicId.value);
   const legacy = readPracticeLaunchFromQuery(route.query);
   const nextLaunch = stored || legacy;
+  const fallbackMode = readLastPracticeMode(chapterPublicId.value);
   practiceLaunch.value = {
     coursePublicId: nextLaunch.coursePublicId,
     source: nextLaunch.source,
     start: nextLaunch.start,
-    mode: nextLaunch.mode,
+    mode: nextLaunch.mode ?? fallbackMode,
     segmented: nextLaunch.segmented,
   };
   if (!stored && Object.values(nextLaunch).some((value) => value !== undefined && value !== false)) {
@@ -211,13 +249,14 @@ const practiceModeMenuItems: PracticeModeMenuItem[] = [
   {
     key: 'puzzle',
     label: '拼图',
-    description: '即将上线',
-    icon: 'solar:puzzle-linear',
-    disabled: true,
+    description: '点击词块拼出完整句子',
+    icon: 'solar:widget-5-linear',
+    mode: 'puzzle' as PracticeMode,
   },
 ] as const;
 const currentPracticeModeMenuItem = computed(() => {
   if (practiceMode.value === 'listening') return practiceModeMenuItems[1];
+  if (practiceMode.value === 'puzzle') return practiceModeMenuItems[2];
   return practiceModeMenuItems[0];
 });
 function practiceModeLabel(mode: PracticeMode | null | undefined) {
@@ -269,7 +308,8 @@ function canonicalizePracticeText(value: string) {
 
 const practiceItems = computed<PracticeItem[]>(() => {
   const items: PracticeItem[] = [];
-  const segmentedEnabled = segmentedPracticeEnabled.value && practiceMode.value !== 'listening';
+  const segmentedEnabled =
+    segmentedPracticeEnabled.value && (practiceMode.value === 'translate' || practiceMode.value === 'dictation');
 
   for (const sentence of sentences.value) {
     const normalizedUnits = (sentence.learningUnits || [])
@@ -545,6 +585,32 @@ const words = computed(() =>
         .filter(Boolean)
     : [],
 );
+const isPuzzleMode = computed(() => practiceMode.value === 'puzzle');
+function normalizePuzzleToken(raw: string) {
+  const normalizedQuote = raw.replace(/[’‘]/g, "'");
+  const stripped = normalizedQuote.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, '');
+  return stripped.trim();
+}
+const puzzleTokens = computed(() =>
+  currentPracticeItem.value
+    ? currentPracticeItem.value.answerText
+        .split(/\s+/)
+        .map((text) => normalizePuzzleToken(text))
+        .filter(Boolean)
+        .map((text, index) => ({ id: index, text }))
+    : [],
+);
+const puzzleAvailableTokenIds = ref<number[]>([]);
+const puzzleSelectedTokenIds = ref<number[]>([]);
+const puzzleShuffledTokenIds = ref<number[]>([]);
+const puzzleSelectedTokens = computed(() => {
+  const map = new Map(puzzleTokens.value.map((item) => [item.id, item]));
+  return puzzleSelectedTokenIds.value.map((id) => map.get(id)).filter(Boolean) as Array<{ id: number; text: string }>;
+});
+const puzzleAvailableTokens = computed(() => {
+  const map = new Map(puzzleTokens.value.map((item) => [item.id, item]));
+  return puzzleAvailableTokenIds.value.map((id) => map.get(id)).filter(Boolean) as Array<{ id: number; text: string }>;
+});
 const currentChapterPos = computed(() => lessonChapters.value.findIndex((chapter) => chapter.publicId === chapterPublicId.value));
 const prevChapterPublicId = computed(() => {
   const pos = currentChapterPos.value;
@@ -569,12 +635,16 @@ function modeCheckpointIndexFor(
   if (currentMode === 'dictation') {
     return progress.dictationPracticeItemIndex || 0;
   }
+  if (currentMode === 'puzzle') {
+    return progress.puzzlePracticeItemIndex || 0;
+  }
   return progress.listeningPracticeItemIndex || 0;
 }
 
 function progressTrackKeyFor(currentMode: PracticeMode, _segmented: boolean): PracticeProgressTrackKey {
   if (currentMode === 'translate') return 'translate';
   if (currentMode === 'dictation') return 'dictation';
+  if (currentMode === 'puzzle') return 'puzzle';
   return 'listening';
 }
 
@@ -604,7 +674,7 @@ const firstUnfinishedPracticeItemIndex = computed(() => {
 });
 const resumePracticeItemIndex = computed(() => {
   if (!chapterProgress.value || !practiceItems.value.length) return 0;
-  if (segmentedPracticeEnabled.value && practiceMode.value !== 'listening') {
+  if (segmentedPracticeEnabled.value && (practiceMode.value === 'translate' || practiceMode.value === 'dictation')) {
     return firstUnfinishedPracticeItemIndex.value;
   }
   if (completedSentenceTotal.value > 0) return firstUnfinishedPracticeItemIndex.value;
@@ -650,7 +720,7 @@ const readyPromptProgressText = computed(() => {
   if (!readyPromptHasProgress.value) return '';
   const total = sentences.value.length;
   if (hasCompletedAllSentences.value) return `本章节已完成 ${total}/${total} 句，可以重新练习巩固一遍。`;
-  if (segmentedPracticeEnabled.value && practiceMode.value !== 'listening') {
+  if (segmentedPracticeEnabled.value && (practiceMode.value === 'translate' || practiceMode.value === 'dictation')) {
     return `你已完成 ${completedSentenceTotal.value}/${total} 句，继续后将从第 ${firstUnfinishedSentenceIndex.value + 1} 句第 1 段开始。`;
   }
   if (completedSentenceTotal.value > 0) {
@@ -663,7 +733,10 @@ const readyPromptPrimaryLabel = computed(() => {
   return readyPromptHasProgress.value ? '继续练习' : '开始练习';
 });
 const segmentedStatusMeta = computed(() => {
-  if (!segmentedPracticeEnabled.value || practiceMode.value === 'listening') {
+  if (
+    !segmentedPracticeEnabled.value ||
+    (practiceMode.value !== 'translate' && practiceMode.value !== 'dictation')
+  ) {
     return { visible: false, current: 0, total: 0, canSkip: false };
   }
   const currentItem = currentPracticeItem.value;
@@ -684,7 +757,7 @@ const ignoreCaseEnabled = computed(() => currentUser.value?.ignoreCase ?? true);
 const ignorePersonNamesEnabled = computed(() => currentUser.value?.ignorePersonNames ?? false);
 const autoShowAnswerAfter = computed(() => currentUser.value?.autoShowAnswerAfter ?? 3);
 const autoAddReviewAfter = computed(() => currentUser.value?.autoAddReviewAfter ?? null);
-const shouldShowChineseHint = computed(() => practiceMode.value === 'translate');
+const shouldShowChineseHint = computed(() => practiceMode.value === 'translate' || practiceMode.value === 'puzzle');
 const isListeningMode = computed(() => practiceMode.value === 'listening');
 
 function normalizeWord(value: string) {
@@ -789,6 +862,10 @@ function mergeChapterProgressCheckpoint(currentPracticeItemIndex: number, curren
       practiceMode.value === 'dictation'
         ? currentPracticeItemIndex
         : current.dictationPracticeItemIndex,
+    puzzlePracticeItemIndex:
+      practiceMode.value === 'puzzle'
+        ? currentPracticeItemIndex
+        : current.puzzlePracticeItemIndex,
     listeningPracticeItemIndex:
       practiceMode.value === 'listening' ? currentPracticeItemIndex : current.listeningPracticeItemIndex,
     completedSentencesByTrack: {
@@ -1025,8 +1102,8 @@ function enterListeningModeItem() {
   markCurrentItemCompleted();
 }
 
-async function maybeReportChapterCompletionForListening() {
-  if (!isListeningMode.value) return;
+async function maybeReportChapterCompletionForPassiveMode() {
+  if (!isListeningMode.value && !isPuzzleMode.value) return;
   await reportChapterCompletionIfReady();
 }
 
@@ -1035,6 +1112,102 @@ function firstEditableWordIndex() {
     if (!isIgnoredPersonNameWord(words.value[index])) return index;
   }
   return 0;
+}
+
+function shuffleTokenIds(ids: number[]) {
+  const next = [...ids];
+  for (let i = next.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [next[i], next[j]] = [next[j], next[i]];
+  }
+  return next;
+}
+
+function initPuzzleState() {
+  const ids = puzzleTokens.value.map((item) => item.id);
+  puzzleShuffledTokenIds.value = shuffleTokenIds(ids);
+  puzzleAvailableTokenIds.value = [...puzzleShuffledTokenIds.value];
+  puzzleSelectedTokenIds.value = [];
+  puzzleError.value = false;
+}
+
+function choosePuzzleToken(tokenId: number) {
+  if (!audioUnlocked.value || showAnswer.value || !isPuzzleMode.value) return;
+  if (!puzzleAvailableTokenIds.value.includes(tokenId)) return;
+  if (puzzleSelectedTokenIds.value.includes(tokenId)) return;
+  playKeyTapFx();
+  puzzleSelectedTokenIds.value = [...puzzleSelectedTokenIds.value, tokenId];
+  puzzleError.value = false;
+  if (puzzleSelectedTokenIds.value.length === puzzleTokens.value.length) {
+    queueMicrotask(() => {
+      submitPuzzleAnswer();
+    });
+  }
+}
+
+function unchoosePuzzleToken(tokenId: number) {
+  if (!audioUnlocked.value || showAnswer.value || !isPuzzleMode.value) return;
+  if (!puzzleSelectedTokenIds.value.includes(tokenId)) return;
+  puzzleSelectedTokenIds.value = puzzleSelectedTokenIds.value.filter((id) => id !== tokenId);
+  puzzleError.value = false;
+}
+
+function undoPuzzleStep() {
+  if (!audioUnlocked.value || showAnswer.value || !isPuzzleMode.value) return;
+  const lastId = puzzleSelectedTokenIds.value[puzzleSelectedTokenIds.value.length - 1];
+  if (lastId === undefined) return;
+  puzzleSelectedTokenIds.value = puzzleSelectedTokenIds.value.slice(0, -1);
+  puzzleAvailableTokenIds.value = [lastId, ...puzzleAvailableTokenIds.value];
+}
+
+function clearPuzzleSelection() {
+  if (!audioUnlocked.value || showAnswer.value || !isPuzzleMode.value) return;
+  puzzleSelectedTokenIds.value = [];
+  puzzleAvailableTokenIds.value = [...puzzleShuffledTokenIds.value];
+  puzzleError.value = false;
+}
+
+function submitPuzzleAnswer() {
+  if (!audioUnlocked.value || showAnswer.value || !isPuzzleMode.value) return;
+  if (puzzleSelectedTokenIds.value.length !== puzzleTokens.value.length) return;
+  totalChecks.value += 1;
+  sentenceTryMap.value[practiceItemIndex.value] = (sentenceTryMap.value[practiceItemIndex.value] || 0) + 1;
+  const selectedText = puzzleSelectedTokens.value.map((item) => item.text).join(' ');
+  const targetText = currentPracticeItem.value?.answerText || '';
+  if (canonicalizePracticeText(selectedText) !== canonicalizePracticeText(targetText)) {
+    puzzleError.value = true;
+    wrongShakeNonce.value += 1;
+    currentStreak.value = 0;
+    playErrorFx();
+    return;
+  }
+
+  puzzleError.value = false;
+  const solvedIndex = practiceItemIndex.value;
+  if (puzzleRevealTimer) {
+    window.clearTimeout(puzzleRevealTimer);
+    puzzleRevealTimer = undefined;
+  }
+  puzzleRevealTimer = window.setTimeout(() => {
+    puzzleRevealTimer = undefined;
+    if (!isPuzzleMode.value || showAnswer.value || practiceItemIndex.value !== solvedIndex) return;
+    showAnswer.value = true;
+    answerPreviewVisible.value = false;
+    answerRevealedAt.value = Date.now();
+    if (!solvedCurrentSentence.value) {
+      if ((sentenceTryMap.value[practiceItemIndex.value] || 0) === 1) {
+        const nextFirstHitSet = new Set(firstHitSentenceIndexes.value);
+        nextFirstHitSet.add(practiceItemIndex.value);
+        firstHitSentenceIndexes.value = nextFirstHitSet;
+      }
+      markCurrentItemCompleted();
+      playSuccessFx();
+      playCorrectAnswerOnce();
+      if (shouldPersistOnCurrentItemCompletion()) {
+        void reportChapterCompletionIfReady();
+      }
+    }
+  }, 800);
 }
 
 function findNextEditableWordIndex(startIndex: number, direction: 'prev' | 'next') {
@@ -1049,6 +1222,10 @@ function findNextEditableWordIndex(startIndex: number, direction: 'prev' | 'next
 }
 
 function resetForSentence() {
+  if (puzzleRevealTimer) {
+    window.clearTimeout(puzzleRevealTimer);
+    puzzleRevealTimer = undefined;
+  }
   inputWords.value = words.value.map((word, index) => (isIgnoredPersonNameWord(word) ? word : ''));
   activeWordIndex.value = firstEditableWordIndex();
   wrongWordIndexes.value = [];
@@ -1057,6 +1234,10 @@ function resetForSentence() {
   forcedRevealMistakes.value = false;
   answerPreviewVisible.value = false;
   solvedCurrentSentence.value = false;
+  puzzleError.value = false;
+  if (isPuzzleMode.value) {
+    initPuzzleState();
+  }
   nextTick(() => rowRef.value?.focusWord(activeWordIndex.value));
 }
 
@@ -1280,7 +1461,27 @@ function handlePageActive() {
 }
 
 async function persistExitPracticeProgress() {
-  // 练习时长只在答对提交句子时保存；退出未完成项不累计时长。
+  if (!audioUnlocked.value) return;
+  if (!chapterPublicId.value) return;
+  if (summaryVisible.value) return;
+  if (completedSentencePublicIds.value.size <= 0) return;
+  const snapshot = getCheckpointSnapshot();
+  if (!snapshot) return;
+  try {
+    await touchChapterProgress(
+      chapterPublicId.value,
+      practiceMode.value,
+      lastPersistedElapsedSeconds,
+      snapshot.nextSentenceIndex,
+      snapshot.nextPracticeItemIndex,
+      false,
+      Array.from(completedSentencePublicIds.value),
+    );
+    lastPersistedCheckpointKey = snapshot.checkpointKey;
+    mergeChapterProgressCheckpoint(snapshot.nextPracticeItemIndex, snapshot.nextSentenceIndex);
+  } catch {
+    // ignore exit persistence failure
+  }
 }
 
 async function leaveToHome() {
@@ -1416,6 +1617,8 @@ async function startFromReadyPrompt(mode: 'restart' | 'resume') {
         chapterProgress.value.translatePracticeItemIndex = 0;
       } else if (practiceMode.value === 'dictation') {
         chapterProgress.value.dictationPracticeItemIndex = 0;
+      } else if (practiceMode.value === 'puzzle') {
+        chapterProgress.value.puzzlePracticeItemIndex = 0;
       } else {
         chapterProgress.value.listeningPracticeItemIndex = 0;
       }
@@ -1445,13 +1648,15 @@ async function confirmPracticeModeSwitch() {
   const nextMode = pendingSwitchMode.value;
   if (!nextMode) return;
 
-  const nextSegmented = nextMode === 'listening' ? false : segmentedPracticeEnabled.value;
+  const nextSegmented = nextMode === 'listening' || nextMode === 'puzzle' ? false : segmentedPracticeEnabled.value;
   await resetChapterProgress(chapterPublicId.value, nextMode, false).catch(() => undefined);
   if (chapterProgress.value) {
     if (nextMode === 'translate') {
       chapterProgress.value.translatePracticeItemIndex = 0;
     } else if (nextMode === 'dictation') {
       chapterProgress.value.dictationPracticeItemIndex = 0;
+    } else if (nextMode === 'puzzle') {
+      chapterProgress.value.puzzlePracticeItemIndex = 0;
     } else {
       chapterProgress.value.listeningPracticeItemIndex = 0;
     }
@@ -1541,8 +1746,9 @@ async function confirmResetProgress() {
       chapterProgress.value.translatePracticeItemIndex = 0;
     } else if (practiceMode.value === 'dictation') {
       chapterProgress.value.dictationPracticeItemIndex = 0;
-    }
-    else chapterProgress.value.listeningPracticeItemIndex = 0;
+    } else if (practiceMode.value === 'puzzle') {
+      chapterProgress.value.puzzlePracticeItemIndex = 0;
+    } else chapterProgress.value.listeningPracticeItemIndex = 0;
   }
 
   resetPromptVisible.value = false;
@@ -1587,7 +1793,9 @@ function skipSegmentedPartsForCurrentSentence() {
 }
 
 function shouldPersistOnCurrentItemCompletion() {
-  if (!segmentedPracticeEnabled.value || practiceMode.value === 'listening') return true;
+  if (practiceMode.value === 'listening') return false;
+  if (practiceMode.value === 'puzzle') return true;
+  if (!segmentedPracticeEnabled.value) return true;
   return isSentenceCompletionPracticeItem(practiceItemIndex.value);
 }
 
@@ -1797,14 +2005,14 @@ function handleActivateWord(index: number) {
 function nextSentence() {
   if (summaryVisible.value) return;
   if (showAnswer.value && practiceItemIndex.value === practiceItems.value.length - 1 && practiceItems.value.length > 0) {
-    void maybeReportChapterCompletionForListening().finally(() => {
+    void maybeReportChapterCompletionForPassiveMode().finally(() => {
       summaryVisible.value = true;
       summaryShownAt.value = Date.now();
     });
     return;
   }
   if (practiceItemIndex.value < practiceItems.value.length - 1) {
-    if (isListeningMode.value && solvedCurrentSentence.value) {
+    if ((isListeningMode.value || isPuzzleMode.value) && solvedCurrentSentence.value) {
       void reportChapterCompletionIfReady();
     }
     if (!solvedCurrentSentence.value) {
@@ -1911,6 +2119,19 @@ function onGlobalKeydown(event: KeyboardEvent) {
     return;
   }
 
+  if (isPuzzleMode.value && !showAnswer.value) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      submitPuzzleAnswer();
+      return;
+    }
+    if (event.key === 'Backspace') {
+      event.preventDefault();
+      undoPuzzleStep();
+      return;
+    }
+  }
+
   if (!showAnswer.value) return;
 
   const isNextKey =
@@ -1948,8 +2169,13 @@ watch(audioUnlocked, (ready) => {
   nextTick(() => rowRef.value?.focusWord(focusIndex));
 });
 
+syncPracticeLaunchFromStorage();
+
 onMounted(async () => {
   if (!chapterPublicId.value) return;
+  rootThemeSnapshot.theme = document.documentElement.getAttribute('data-theme') || '';
+  rootThemeSnapshot.mode = document.documentElement.getAttribute('data-theme-mode') || '';
+  applyPracticeScopedRootTheme();
   completedSentenceIndexes.value = new Set();
   firstHitSentenceIndexes.value = new Set();
   sentenceTryMap.value = {};
@@ -1977,11 +2203,9 @@ onMounted(async () => {
     prefersReducedMotion.value = event.matches;
   };
   reducedMotionMediaQuery.addEventListener('change', handleReducedMotionChange);
-  syncPracticeLaunchFromStorage();
   if (Object.keys(route.query).length) {
     void router.replace({ name: 'practice', params: { chapterPublicId: chapterPublicId.value } });
   }
-  await loadPracticeChapterData(chapterPublicId.value);
   nextTick(() => rowRef.value?.focusWord(activeWordIndex.value));
   setTimeout(() => rowRef.value?.focusWord(activeWordIndex.value), 0);
   setTimeout(() => rowRef.value?.focusWord(activeWordIndex.value), 120);
@@ -2003,7 +2227,8 @@ onMounted(async () => {
 
 watch(
   () => [chapterPublicId.value, practiceMode.value, startMode.value, segmentedPracticeEnabled.value] as const,
-  async ([nextChapterPublicId, nextMode, nextStart, nextSegmented], [prevChapterPublicId, prevMode, prevStart, prevSegmented]) => {
+  async ([nextChapterPublicId, nextMode, nextStart, nextSegmented], previousTuple) => {
+    const [prevChapterPublicId, prevMode, prevStart, prevSegmented] = previousTuple ?? ['', undefined, undefined, undefined];
     if (!nextChapterPublicId) return;
     if (nextChapterPublicId !== prevChapterPublicId) {
       syncPracticeLaunchFromStorage();
@@ -2019,6 +2244,7 @@ watch(
     chapterCompletionReported.value = false;
     await loadPracticeChapterData(nextChapterPublicId);
   },
+  { immediate: true },
 );
 
 watch(
@@ -2027,6 +2253,10 @@ watch(
   { immediate: true },
 );
 
+watch(practicePageTheme, () => {
+  applyPracticeScopedRootTheme();
+});
+
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
   window.removeEventListener('pointerdown', onGlobalPointerdown);
@@ -2034,6 +2264,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('focus', handlePageActive);
   document.removeEventListener('visibilitychange', handlePageInactive);
   if (timer) window.clearInterval(timer);
+  if (puzzleRevealTimer) window.clearTimeout(puzzleRevealTimer);
   if (reducedMotionMediaQuery && handleReducedMotionChange) {
     reducedMotionMediaQuery.removeEventListener('change', handleReducedMotionChange);
   }
@@ -2044,6 +2275,7 @@ onBeforeUnmount(() => {
   finishFx.pause();
   revokeCurrentTtsObjectUrl();
   typingFxPool.length = 0;
+  restoreRootThemeFromSnapshot();
 });
 </script>
 
@@ -2080,15 +2312,15 @@ onBeforeUnmount(() => {
           </button>
           <ul
             tabindex="0"
-            class="dropdown-content menu z-[120] mt-2 w-48 rounded-xl border border-base-300 bg-base-100 p-2 shadow-xl"
+            class="dropdown-content menu z-[120] mt-2 w-48 overflow-hidden rounded-xl border border-base-300 bg-base-100 p-2 shadow-xl"
           >
             <li v-for="item in practiceModeMenuItems" :key="item.key">
               <button
                 type="button"
-                class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left"
+                class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left"
                 :class="[
                   item.disabled ? 'pointer-events-none opacity-45' : '',
-                  item.mode === practiceMode ? 'bg-primary/10 text-primary' : 'text-base-content hover:bg-base-200/70',
+                  item.mode === practiceMode ? 'bg-primary/12 text-primary' : 'text-base-content hover:bg-base-200/70',
                 ]"
                 :disabled="item.disabled"
                 @click="item.mode && requestPracticeModeSwitch(item.mode)"
@@ -2098,7 +2330,6 @@ onBeforeUnmount(() => {
                   <span class="block text-sm font-bold">{{ item.label }}</span>
                   <span class="block truncate text-xs opacity-65">{{ item.description }}</span>
                 </span>
-                <Icon v-if="item.mode === practiceMode" icon="solar:check-circle-bold" class="text-base" />
               </button>
             </li>
           </ul>
@@ -2450,8 +2681,20 @@ onBeforeUnmount(() => {
       >
         {{ displayChineseHint }}
       </p>
+      <PracticePuzzleRow
+        v-if="!showAnswer && isPuzzleMode"
+        :available-tokens="puzzleAvailableTokens"
+        :selected-tokens="puzzleSelectedTokens"
+        :selected-token-ids="puzzleSelectedTokenIds"
+        :enabled="audioUnlocked"
+        :has-error="puzzleError"
+        :error-nonce="wrongShakeNonce"
+        @choose="choosePuzzleToken"
+        @unchoose="unchoosePuzzleToken"
+        @clear="clearPuzzleSelection"
+      />
       <WordInputRow
-        v-if="(!showAnswer || showCorrectionRow) && !isListeningMode"
+        v-if="(!showAnswer || showCorrectionRow) && !isListeningMode && !isPuzzleMode"
         ref="rowRef"
         v-model="inputWords"
         :words="words"
@@ -2543,7 +2786,7 @@ onBeforeUnmount(() => {
         </button>
 
         <button
-          v-if="!isListeningMode"
+          v-if="!isListeningMode && !isPuzzleMode"
           type="button"
           class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary"
           @click="checkWord(activeWordIndex)"

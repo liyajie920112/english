@@ -61,12 +61,22 @@ const practiceModeOptions: Array<{
     accentClass: 'text-[#2a9d99]',
     softClass: 'bg-[#ebfbf8]',
   },
+  {
+    label: '拼图模式',
+    value: 'puzzle',
+    summary: '点击词块拼出完整句子。',
+    detail: '适合通过重组词序强化语块记忆和句子结构。',
+    icon: 'solar:puzzle-linear',
+    accentClass: 'text-[#6b5cff]',
+    softClass: 'bg-[#f1efff]',
+  },
 ];
 
 function modeProgressIndex(progress: ChapterProgress | null | undefined, practiceMode: PracticeMode) {
   if (!progress) return 0;
   if (practiceMode === 'translate') return progress.translatePracticeItemIndex || 0;
   if (practiceMode === 'dictation') return progress.dictationPracticeItemIndex || 0;
+  if (practiceMode === 'puzzle') return progress.puzzlePracticeItemIndex || 0;
   return progress.listeningPracticeItemIndex || 0;
 }
 
@@ -75,6 +85,7 @@ function defaultMode(progress: ChapterProgress | null | undefined, initialMode: 
   if (modeProgressIndex(progress, 'translate') > 0) return 'translate';
   if (modeProgressIndex(progress, 'dictation') > 0) return 'dictation';
   if (modeProgressIndex(progress, 'listening') > 0) return 'listening';
+  if (modeProgressIndex(progress, 'puzzle') > 0) return 'puzzle';
   return initialMode;
 }
 
@@ -85,7 +96,8 @@ const pendingHasAnyProgress = computed(() => {
   return (
     modeProgressIndex(props.progress, 'translate') > 0 ||
     modeProgressIndex(props.progress, 'dictation') > 0 ||
-    modeProgressIndex(props.progress, 'listening') > 0
+    modeProgressIndex(props.progress, 'listening') > 0 ||
+    modeProgressIndex(props.progress, 'puzzle') > 0
   );
 });
 const selectedPracticeModeOption = computed(

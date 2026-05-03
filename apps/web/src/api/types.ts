@@ -1,4 +1,4 @@
-export type PracticeMode = 'translate' | 'dictation' | 'listening';
+export type PracticeMode = 'translate' | 'dictation' | 'listening' | 'puzzle';
 export type LearningUnitStage = 'word' | 'phrase' | 'sentence';
 
 export interface SentenceWordMeta {
@@ -141,6 +141,7 @@ export interface ChapterProgress {
   dictationPracticeItemIndex: number;
   dictationSegmentedPracticeItemIndex: number;
   listeningPracticeItemIndex: number;
+  puzzlePracticeItemIndex: number;
   completedSentencesByTrack?: Partial<Record<PracticeProgressTrackKey, string[]>>;
   lastPracticedAt: string;
 }
@@ -150,7 +151,8 @@ export type PracticeProgressTrackKey =
   | 'translate_segmented'
   | 'dictation'
   | 'dictation_segmented'
-  | 'listening';
+  | 'listening'
+  | 'puzzle';
 
 export interface CourseCategoryTreeNode {
   publicId: string;

@@ -278,7 +278,7 @@ const optionalPracticeThreshold = (label: string) =>
       .optional(),
   );
 
-export const practiceModeSchema = z.enum(['translate', 'dictation', 'listening'], {
+export const practiceModeSchema = z.enum(['translate', 'dictation', 'listening', 'puzzle'], {
   error: '练习模式取值不合法',
 });
 

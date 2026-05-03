@@ -14,18 +14,10 @@ const categoryTree = ref<CourseCategoryTreeNode[]>([]);
 const loading = ref(true);
 const keyword = ref('');
 const activeCategoryPublicId = ref<string | null>(null);
-const activeLevel = ref('all');
 const activeSort = ref<'joined' | 'recent' | 'progress'>('joined');
 const removeConfirmVisible = ref(false);
 const removeTargetCourse = ref<LearnedCourseOverview | null>(null);
 const removing = ref(false);
-
-const levelOptions = [
-  { key: 'all', label: '全部' },
-  { key: 'beginner', label: '初级' },
-  { key: 'intermediate', label: '中级' },
-  { key: 'advanced', label: '高级' },
-];
 
 const sortOptions = [
   { key: 'joined' as const, label: '加入时间' },
@@ -222,24 +214,6 @@ const continueChapter = computed(() => continueCourse.value?.continueChapter || 
             </div>
           </div>
 
-          <div class="filter-row">
-            <div class="filter-label">
-              <Icon icon="solar:chart-2-linear" />
-              等级
-            </div>
-            <div class="segmented-control compact">
-              <button
-                v-for="item in levelOptions"
-                :key="item.key"
-                type="button"
-                :class="{ active: activeLevel === item.key }"
-                @click="activeLevel = item.key"
-              >
-                {{ item.label }}
-              </button>
-            </div>
-          </div>
-
           <div class="filter-row filter-row-full">
             <div class="filter-label">
               <Icon icon="solar:sort-vertical-linear" />
@@ -345,7 +319,6 @@ const continueChapter = computed(() => continueCourse.value?.continueChapter || 
                 <div class="course-divider"></div>
                 <div class="course-title-row">
                   <h2>{{ course.title }}</h2>
-                  <span class="course-level-pill">初级</span>
                 </div>
               </div>
             </article>
@@ -801,8 +774,8 @@ const continueChapter = computed(() => continueCourse.value?.continueChapter || 
 
 .course-grid-section {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
 }
 
 .mine-course-card {
@@ -891,16 +864,6 @@ const continueChapter = computed(() => continueCourse.value?.continueChapter || 
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-}
-
-.course-level-pill {
-  flex: 0 0 auto;
-  border-radius: 8px;
-  background: color-mix(in srgb, #22c55e 12%, var(--color-base-100));
-  color: #15945a;
-  padding: 5px 9px;
-  font-size: 13px;
-  font-weight: 600;
 }
 
 .remove-course-btn {
@@ -997,8 +960,7 @@ const continueChapter = computed(() => continueCourse.value?.continueChapter || 
     padding: 16px 18px 20px;
   }
 
-  .course-card-meta,
-  .course-level-pill {
+  .course-card-meta {
     font-size: 13px;
   }
 

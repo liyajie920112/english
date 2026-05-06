@@ -67,7 +67,7 @@ function openEdit(item: Chapter) {
         <p>{{ chapter.description || '暂无章节描述' }}</p>
         <div>
           <NButton size="small" secondary @click="openEdit(chapter)">编辑</NButton>
-          <NButton size="small" type="primary" :disabled="!chapter.publicId" @click="$router.push(`/studio/courses/${coursePublicId}/chapters/${chapter.publicId}`)">句子工作台</NButton>
+          <NButton size="small" type="primary" :disabled="!chapter.publicId" @click="$router.push(`/studio/courses/${coursePublicId}/chapters/${chapter.publicId}`)">进入</NButton>
         </div>
       </article>
     </div>

@@ -4,6 +4,9 @@ import { computed } from 'vue';
 import type { LearningUnit } from '@/api/types';
 
 const rows = defineModel<LearningUnit[]>({ required: true });
+const emits = defineEmits<{
+  aiSplit: [];
+}>();
 
 const stageOptions = [
   { label: '单词', value: 'word' },
@@ -74,6 +77,10 @@ function moveRow(index: number, direction: -1 | 1) {
         <p>按用户练习顺序编辑单词、短语和完整句。保存时会按当前顺序生成 order。</p>
       </div>
       <div class="head-actions">
+        <NButton type="primary" secondary @click="emits('aiSplit')">
+          <template #icon><Icon icon="lucide:sparkles" /></template>
+          AI拆分并补全
+        </NButton>
         <NButton secondary @click="addRow('word')">加单词</NButton>
         <NButton secondary @click="addRow('phrase')">加短语</NButton>
         <NButton type="primary" secondary @click="addRow('sentence')">加整句</NButton>
@@ -126,6 +133,10 @@ function moveRow(index: number, direction: -1 | 1) {
       <Icon icon="lucide:blocks" width="24" />
       <p>暂无练习单元。可以先点击「AI生成当前句子」，也可以手动添加单词、短语或完整句。</p>
       <div class="head-actions">
+        <NButton type="primary" secondary @click="emits('aiSplit')">
+          <template #icon><Icon icon="lucide:sparkles" /></template>
+          AI拆分并补全
+        </NButton>
         <NButton secondary @click="addRow('word')">加单词</NButton>
         <NButton type="primary" secondary @click="addRow('phrase')">加短语</NButton>
         <NButton secondary @click="addRow('sentence')">加整句</NButton>

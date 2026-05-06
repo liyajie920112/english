@@ -2665,6 +2665,7 @@ onBeforeUnmount(() => {
           :phonetic-mode="phoneticMode"
           :sentence-text="answerCardSentenceText"
           :grammar-units="answerCardGrammarUnits"
+          :display-style="answerDisplayStyle"
           @replay="replaySentence"
         />
       </div>
@@ -3183,7 +3184,8 @@ onBeforeUnmount(() => {
   top: 16px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(680px, calc(100vw - 32px));
+  width: fit-content;
+  max-width: min(75vw, calc(100vw - 32px));
   z-index: 44;
 }
 

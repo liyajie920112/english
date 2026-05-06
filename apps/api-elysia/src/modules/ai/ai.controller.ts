@@ -9,6 +9,7 @@ import {
   generateBySentenceBodySchema,
   generateCourseCoverBodySchema,
   generateWordMetaBodySchema,
+  regenerateWordMetaByWordBodySchema,
 } from './ai.service';
 
 export function aiController(service: AiService) {
@@ -17,6 +18,10 @@ export function aiController(service: AiService) {
       .post('/word-meta', ({ body }) => {
         const parsed = parseOrThrow(generateWordMetaBodySchema, body);
         return service.generateWordMeta(parsed.englishText);
+      })
+      .post('/word-meta-by-word', ({ body }) => {
+        const parsed = parseOrThrow(regenerateWordMetaByWordBodySchema, body);
+        return service.regenerateWordMetaByWord(parsed.word);
       })
       .post('/word-meta/batch', ({ body }) => {
         const parsed = parseOrThrow(batchGenerateWordMetaBodySchema, body);

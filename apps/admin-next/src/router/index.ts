@@ -32,7 +32,7 @@ const router = createRouter({
           path: 'studio/courses/:coursePublicId/chapters/:chapterPublicId',
           name: 'studio-chapter',
           component: () => import('@/pages/studio/StudioChapterEditorPage.vue'),
-          meta: { title: '句子工作台', wide: true },
+          meta: { title: '句子工作台', wide: true, hideTopTitle: true },
         },
       ],
     },

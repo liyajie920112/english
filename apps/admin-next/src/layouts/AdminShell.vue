@@ -20,6 +20,7 @@ const navItems = [
 
 const title = computed(() => String(route.meta.title || '管理后台'));
 const isWide = computed(() => Boolean(route.meta.wide));
+const hideTopTitle = computed(() => Boolean(route.meta.hideTopTitle));
 const activePath = computed(() => (route.path.startsWith('/studio') ? '/studio' : route.path));
 const breadcrumbs = computed(() => ['小鸟英语后台', title.value]);
 
@@ -77,7 +78,7 @@ async function logout() {
               {{ crumb }}<b v-if="index < breadcrumbs.length - 1">/</b>
             </span>
           </div>
-          <h1>{{ title }}</h1>
+          <h1 v-if="!hideTopTitle">{{ title }}</h1>
         </div>
       </header>
 

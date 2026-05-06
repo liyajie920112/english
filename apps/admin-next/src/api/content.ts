@@ -103,6 +103,10 @@ export const aiApi = {
         summary: { total: number; success: number; failed: number };
       }>('/ai/word-meta/batch', { items }, { timeout: 15 * 60 * 1000 })
     ).data,
+  regenerateWordMetaByWord: async (word: string) =>
+    (
+      await http.post<SentenceWordMeta & { notice?: string; pipeline?: string }>('/ai/word-meta-by-word', { word }, { timeout: 6 * 60 * 1000 })
+    ).data,
   batchSplitLearningUnits: async (englishTexts: string[]) =>
     (
       await http.post<{

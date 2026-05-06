@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
+import { useMessage } from 'naive-ui';
 import { ENT_TYPE_OPTIONS, POS_OPTIONS, TAG_OPTIONS, resolveEntTypeName, resolvePosName, resolveTagName } from '@/config/linguistics';
+import { aiApi } from '@/api/content';
+import { resolveApiError } from '@/api/http';
 import type { SentenceWordMeta } from '@/api/types';
 
 const rows = defineModel<SentenceWordMeta[]>({ required: true });
+const message = useMessage();
+const regeneratingIndexes = ref<number[]>([]);
 
 const hasRows = computed(() => rows.value.length > 0);
 
@@ -32,6 +37,53 @@ function duplicateRow(index: number) {
   next.splice(index + 1, 0, { ...rows.value[index] });
   rows.value = next;
 }
+
+function hasIndexLoading(index: number) {
+  return regeneratingIndexes.value.includes(index);
+}
+
+function normalizePos(value?: string | null) {
+  if (!value) return null;
+  return POS_OPTIONS.some((item) => item.value === value) ? value : null;
+}
+
+function normalizeTag(value?: string | null) {
+  if (!value) return null;
+  return TAG_OPTIONS.some((item) => item.value === value) ? value : null;
+}
+
+function normalizeEntType(value?: string | null) {
+  if (!value) return null;
+  return ENT_TYPE_OPTIONS.some((item) => item.value === value) ? value : null;
+}
+
+async function regenerateRowByAi(index: number) {
+  const row = rows.value[index];
+  const word = String(row?.word || '').trim();
+  if (!word) {
+    message.warning('请先输入单词内容');
+    return;
+  }
+  if (hasIndexLoading(index)) return;
+  regeneratingIndexes.value = [...regeneratingIndexes.value, index];
+  try {
+    const target = await aiApi.regenerateWordMetaByWord(word);
+    rows.value[index] = {
+      ...rows.value[index],
+      meaning: target.meaning || '',
+      usPhonetic: target.usPhonetic || '',
+      ukPhonetic: target.ukPhonetic || '',
+      pos: normalizePos(target.pos),
+      tag: normalizeTag(target.tag),
+      entType: normalizeEntType(target.entType),
+    };
+    message.success(`已重新生成「${word}」信息`);
+  } catch (error) {
+    message.error(resolveApiError(error));
+  } finally {
+    regeneratingIndexes.value = regeneratingIndexes.value.filter((item) => item !== index);
+  }
+}
 </script>
 
 <template>
@@ -48,7 +100,7 @@ function duplicateRow(index: number) {
     </header>
 
     <div v-if="hasRows" class="word-row-list">
-      <article v-for="(item, index) in rows" :key="`${item.word || 'word'}-${index}`" class="word-row">
+      <article v-for="(item, index) in rows" :key="`word-row-${index}`" class="word-row">
         <div class="row-index">{{ index + 1 }}</div>
         <div class="word-main-grid">
           <NFormItem label="单词">
@@ -81,6 +133,9 @@ function duplicateRow(index: number) {
           <span v-if="resolveEntTypeName(item.entType)">{{ resolveEntTypeName(item.entType) }}</span>
         </div>
         <div class="row-actions">
+          <NButton quaternary circle size="small" :loading="hasIndexLoading(index)" @click="regenerateRowByAi(index)">
+            <template #icon><Icon icon="lucide:sparkles" /></template>
+          </NButton>
           <NButton quaternary circle size="small" @click="duplicateRow(index)"><template #icon><Icon icon="lucide:copy" /></template></NButton>
           <NButton quaternary circle size="small" type="error" @click="removeRow(index)"><template #icon><Icon icon="lucide:trash-2" /></template></NButton>
         </div>

@@ -72,14 +72,14 @@ const emit = defineEmits<{
 
 const replayButtonRef = ref<HTMLButtonElement | null>(null);
 const activeGrammarGroupId = ref<string | null>(null);
-const showPreviewGrammar = computed(() => props.variant === 'preview' && !!props.grammarUnits?.length);
+const showPreviewGrammar = computed(() => false);
 const answerGroups = computed<AnswerGroup[]>(() =>
   buildAnswerGroups(displayItems.value, props.sentenceText || '', displayGrammarUnits.value),
 );
 const previewGrammarGroups = computed<PreviewGrammarGroup[]>(() =>
   buildPreviewGrammarGroups(props.sentenceText || '', props.grammarUnits || [], displayItems.value),
 );
-const displayStyle = computed(() => (props.variant === 'preview' ? 'compact' : props.displayStyle || 'standard'));
+const displayStyle = computed(() => props.displayStyle || 'standard');
 const displayItems = computed(() => {
   if (displayStyle.value === 'compact') {
     return props.items.map((item) => ({ ...item, phonetic: '', pos: '', meaning: '' }));
@@ -488,6 +488,8 @@ defineExpose({
 }
 
 .answer-showcase.preview {
+  width: fit-content;
+  max-width: 100%;
   border-radius: 26px;
   padding: 16px 18px 12px;
   gap: 12px;
@@ -521,21 +523,21 @@ defineExpose({
 .answer-showcase.preview .answer-words {
   justify-content: center;
   align-items: flex-end;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   width: 100%;
-  gap: 12px;
-  overflow-x: auto;
-  overflow-y: hidden;
+  gap: 12px 10px;
+  overflow: visible;
   padding-right: 0;
 }
 
 .answer-preview-block {
-  display: inline-grid;
+  display: grid;
   justify-items: center;
   align-content: start;
   gap: 8px;
-  min-width: max-content;
-  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 220px;
 }
 
 .answer-preview-role {
@@ -558,10 +560,12 @@ defineExpose({
   margin: 0;
   font-size: 24px;
   font-weight: 800;
-  line-height: 1;
+  line-height: 1.18;
   letter-spacing: -0.03em;
   color: #0f172a;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  text-align: center;
 }
 
 .answer-preview-underline {
@@ -576,9 +580,11 @@ defineExpose({
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  line-height: 1.15;
+  line-height: 1.4;
   color: #4b5563;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  text-align: center;
 }
 
 .answer-preview-footer {
@@ -1104,6 +1110,10 @@ defineExpose({
 }
 
 @media (max-width: 900px) {
+  .answer-showcase.preview {
+    width: 100%;
+  }
+
   .answer-showcase {
     padding: 12px 12px 11px;
     border-radius: 18px;

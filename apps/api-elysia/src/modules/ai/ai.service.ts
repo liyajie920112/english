@@ -114,6 +114,14 @@ export const generateWordMetaBodySchema = z.object({
     .max(500),
 });
 
+export const regenerateWordMetaByWordBodySchema = z.object({
+  word: z
+    .string()
+    .trim()
+    .min(1, { message: '单词不能为空' })
+    .max(120, { message: '单词长度不能超过120个字符' }),
+});
+
 export const batchSplitLearningUnitsBodySchema = z.object({
   englishTexts: z
     .array(
@@ -652,6 +660,88 @@ export class AiService {
         2,
       ),
     ].join('\n');
+  }
+
+  private createWordMetaByWordSystemPrompt() {
+    return [
+      '你是英语单词信息生成助手。',
+      '任务：根据输入的单词，返回该单词的教学信息。',
+      '必须只返回 JSON 对象，不要 markdown，不要解释。',
+      '返回格式固定为：{"word":"","meaning":"","pos":"","tag":"","entType":"","usPhonetic":"","ukPhonetic":""}。',
+      'meaning 必须是简体中文释义，不能返回英文释义。',
+      `pos 只能使用这些代码：${Object.keys(SPACY_POS_NAME_MAP).join(', ')}。`,
+      `tag 只能使用这些代码：${Object.keys(SPACY_TAG_NAME_MAP).join(', ')}。`,
+      `entType 只能使用这些代码或空字符串：${Object.keys(SPACY_ENT_TYPE_NAME_MAP).join(', ')}。`,
+      '如果不确定 entType，请返回空字符串。',
+    ].join('\n');
+  }
+
+  private createWordMetaByWordUserPrompt(word: string) {
+    return `请为下面这个英文单词生成信息：\n单词：${word}`;
+  }
+
+  private parseWordMetaByWordResult(content: string, sourceWord: string): WordMetaItem {
+    const cleaned = content.trim();
+    const unwrapped = cleaned
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(unwrapped);
+    } catch {
+      throw new HttpError(502, 'AI返回格式错误，无法解析JSON');
+    }
+
+    if (!isRecord(parsed)) {
+      throw new HttpError(502, 'AI返回格式错误，预期为对象');
+    }
+
+    const word = trimString(parsed.word) || sourceWord;
+    const pos = this.normalizePosCode(parsed.pos);
+    const tag = this.normalizeTagCode(parsed.tag);
+    const entType = this.normalizeEntTypeCode(parsed.entType);
+
+    return {
+      word,
+      meaning: trimString(parsed.meaning) || undefined,
+      pos,
+      tag,
+      entType,
+      usPhonetic: trimString(parsed.usPhonetic) || undefined,
+      ukPhonetic: trimString(parsed.ukPhonetic) || undefined,
+    };
+  }
+
+  private hasChineseText(value?: string) {
+    if (!value) return false;
+    return /[\u4e00-\u9fff]/.test(value);
+  }
+
+  private async regenerateChineseMeaning(word: string, fallbackMeaning?: string) {
+    const content = await this.requestModelJson(
+      [
+        '你是英语单词释义助手。',
+        '请把英文单词转换为简体中文释义。',
+        '只返回 JSON 对象，格式：{"meaning":""}。',
+        'meaning 必须是中文，不要返回英文。',
+      ].join('\n'),
+      `单词：${word}\n当前释义（可能不合格）：${fallbackMeaning || ''}`,
+      {
+        timeoutMs: Math.max(1000, env.openaiTimeoutMs ?? 360000),
+        temperature: 0.2,
+        maxTokens: 256,
+      },
+    );
+    const cleaned = content.trim().replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```$/i, '').trim();
+    try {
+      const parsed = JSON.parse(cleaned) as { meaning?: unknown };
+      return trimString(parsed?.meaning);
+    } catch {
+      return '';
+    }
   }
 
   private createBatchSplitSystemPrompt() {
@@ -1982,6 +2072,42 @@ export class AiService {
         pipeline: 'fallback_ai_only' as const,
       };
     }
+  }
+
+  async regenerateWordMetaByWord(word: string) {
+    const input = word.trim();
+    if (!input) {
+      throw new HttpError(400, '单词不能为空');
+    }
+
+    const content = await this.requestModelJson(
+      this.createWordMetaByWordSystemPrompt(),
+      this.createWordMetaByWordUserPrompt(input),
+      {
+        timeoutMs: Math.max(1000, env.openaiTimeoutMs ?? 360000),
+        temperature: 0.3,
+        maxTokens: 1024,
+      },
+    );
+    const matched = this.parseWordMetaByWordResult(content, input);
+    let meaning = matched.meaning || '';
+    if (!this.hasChineseText(meaning)) {
+      const regeneratedMeaning = await this.regenerateChineseMeaning(input, meaning);
+      if (this.hasChineseText(regeneratedMeaning)) {
+        meaning = regeneratedMeaning;
+      }
+    }
+
+    return {
+      word: input,
+      meaning,
+      usPhonetic: matched.usPhonetic || '',
+      ukPhonetic: matched.ukPhonetic || '',
+      pos: matched.pos || null,
+      tag: matched.tag || null,
+      entType: matched.entType || null,
+      pipeline: 'ai_word_only',
+    };
   }
 
   async generateWordMetaForSentence(sentenceId: number, save = true) {

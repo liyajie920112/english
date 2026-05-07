@@ -4,6 +4,7 @@ import {
   SPACY_ENT_TYPE_NAME_MAP,
   SPACY_POS_NAME_MAP,
   SPACY_TAG_NAME_MAP,
+  TTS_VOICE_CODE_MAP,
   grammarUnitSchema,
   learningUnitSchema,
   z,
@@ -12,8 +13,10 @@ import type { Prisma } from '@prisma/client';
 import OpenAI from 'openai';
 import { env } from '../../lib/env';
 import { HttpError } from '../../lib/http';
+import { isPublicId } from '../../lib/public-id';
 import { prisma } from '../../lib/prisma';
 import { StorageService } from '../storage/storage.service';
+import { TtsService } from '../tts/tts.service';
 
 type SpacyPosCode = keyof typeof SPACY_POS_NAME_MAP;
 type SpacyTagCode = keyof typeof SPACY_TAG_NAME_MAP;
@@ -120,6 +123,11 @@ export const regenerateWordMetaByWordBodySchema = z.object({
     .trim()
     .min(1, { message: '单词不能为空' })
     .max(120, { message: '单词长度不能超过120个字符' }),
+});
+
+export const prewarmChapterTtsBodySchema = z.object({
+  chapterPublicId: z.string().trim().min(1, { message: 'chapterPublicId不能为空' }),
+  includeLearningUnits: z.boolean().optional(),
 });
 
 export const batchSplitLearningUnitsBodySchema = z.object({
@@ -242,6 +250,7 @@ function normalizeSurfaceText(value: string) {
 
 export class AiService {
   private readonly storageService = new StorageService();
+  private readonly ttsService = new TtsService();
 
   private normalizeLearningUnitTextKey(value: string) {
     const normalized = normalizeSurfaceText(normalizeApostropheVariants(value))
@@ -253,6 +262,11 @@ export class AiService {
       .map((chunk) => chunk.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, ''))
       .filter(Boolean)
       .join(' ');
+  }
+
+  private getDefaultTtsVoiceCode() {
+    const byVoiceName = Object.entries(TTS_VOICE_CODE_MAP).find(([, name]) => name === env.edgeTtsDefaultUsVoice)?.[0];
+    return byVoiceName || 'us_female';
   }
 
   private isCliticToken(tokenText: string) {
@@ -2243,5 +2257,101 @@ export class AiService {
         notice: `封面已生成，但上传 COS 失败：${message}`,
       };
     }
+  }
+
+  async prewarmChapterTts(input: z.infer<typeof prewarmChapterTtsBodySchema>) {
+    if (!isPublicId('chapter', input.chapterPublicId)) {
+      throw new HttpError(404, '章节不存在');
+    }
+    if (!this.storageService.isConfigured()) {
+      throw new HttpError(400, 'COS 未配置，无法执行TTS预热');
+    }
+
+    const includeLearningUnits = input.includeLearningUnits ?? true;
+    const chapter = await prisma.chapter.findFirst({
+      where: {
+        publicId: input.chapterPublicId,
+        deletedAt: null,
+        course: { deletedAt: null },
+      },
+      select: {
+        id: true,
+        publicId: true,
+        title: true,
+        sentences: {
+          where: { deletedAt: null },
+          select: {
+            id: true,
+            publicId: true,
+            order: true,
+            englishText: true,
+            learningUnits: true,
+          },
+          orderBy: { order: 'asc' },
+        },
+      },
+    });
+
+    if (!chapter) {
+      throw new HttpError(404, '章节不存在');
+    }
+
+    const texts: string[] = [];
+    for (const sentence of chapter.sentences) {
+      const sentenceText = trimString(sentence.englishText);
+      if (sentenceText) texts.push(sentenceText);
+      if (!includeLearningUnits) continue;
+
+      const units = Array.isArray(sentence.learningUnits) ? sentence.learningUnits : [];
+      for (const unit of units) {
+        if (!isRecord(unit)) continue;
+        const stage = trimString(unit.stage).toLowerCase();
+        if (stage === 'sentence') continue;
+        const text = trimString(unit.text);
+        if (text) texts.push(text);
+      }
+    }
+
+    const dedupedMap = new Map<string, string>();
+    for (const text of texts) {
+      const key = this.normalizeLearningUnitTextKey(text);
+      if (!key || dedupedMap.has(key)) continue;
+      dedupedMap.set(key, text);
+    }
+    const dedupedTexts = Array.from(dedupedMap.values());
+    const startedAt = Date.now();
+    const voice = this.getDefaultTtsVoiceCode();
+    let success = 0;
+    const failedDetails: Array<{ text: string; error: string }> = [];
+
+    await this.runWithConcurrency(dedupedTexts, 3, async (text) => {
+      try {
+        await this.ttsService.fetchAudioUrl({
+          text,
+          voice,
+          accent: 'us',
+        });
+        success += 1;
+      } catch (error) {
+        failedDetails.push({
+          text: text.length > 120 ? `${text.slice(0, 117)}...` : text,
+          error: error instanceof Error ? error.message : 'unknown error',
+        });
+      }
+    });
+
+    return {
+      chapterPublicId: chapter.publicId,
+      chapterTitle: chapter.title,
+      includeLearningUnits,
+      voice,
+      summary: {
+        total: dedupedTexts.length,
+        success,
+        failed: failedDetails.length,
+        durationMs: Date.now() - startedAt,
+      },
+      failedDetails,
+    };
   }
 }

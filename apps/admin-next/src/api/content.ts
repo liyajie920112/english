@@ -107,21 +107,26 @@ export const aiApi = {
     (
       await http.post<SentenceWordMeta & { notice?: string; pipeline?: string }>('/ai/word-meta-by-word', { word }, { timeout: 6 * 60 * 1000 })
     ).data,
-  prewarmTtsByChapter: async (chapterPublicId: string, includeLearningUnits = true) =>
+  prewarmTtsByChapter: async (
+    chapterPublicId: string,
+    includeLearningUnits = true,
+    selectedItems?: Array<{ key: string; text: string }>,
+  ) =>
     (
       await http.post<{
         chapterPublicId: string;
         chapterTitle: string;
         includeLearningUnits: boolean;
         voice: string;
+        items: Array<{ key: string; text: string; success: boolean; error?: string }>;
         summary: {
           total: number;
           success: number;
           failed: number;
           durationMs: number;
         };
-        failedDetails: Array<{ text: string; error: string }>;
-      }>('/ai/tts/prewarm', { chapterPublicId, includeLearningUnits }, { timeout: 15 * 60 * 1000 })
+        failedDetails: Array<{ key: string; text: string; error: string }>;
+      }>('/ai/tts/prewarm', { chapterPublicId, includeLearningUnits, selectedItems }, { timeout: 15 * 60 * 1000 })
     ).data,
   batchSplitLearningUnits: async (englishTexts: string[]) =>
     (

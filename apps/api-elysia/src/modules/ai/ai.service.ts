@@ -128,6 +128,15 @@ export const regenerateWordMetaByWordBodySchema = z.object({
 export const prewarmChapterTtsBodySchema = z.object({
   chapterPublicId: z.string().trim().min(1, { message: 'chapterPublicId不能为空' }),
   includeLearningUnits: z.boolean().optional(),
+  selectedItems: z
+    .array(
+      z.object({
+        key: z.string().trim().min(1).max(120),
+        text: z.string().trim().min(1).max(500),
+      }),
+    )
+    .max(3000)
+    .optional(),
 });
 
 export const batchSplitLearningUnitsBodySchema = z.object({
@@ -2296,10 +2305,12 @@ export class AiService {
       throw new HttpError(404, '章节不存在');
     }
 
-    const texts: string[] = [];
+    const textItems: Array<{ key: string; text: string }> = [];
     for (const sentence of chapter.sentences) {
       const sentenceText = trimString(sentence.englishText);
-      if (sentenceText) texts.push(sentenceText);
+      if (sentenceText) {
+        textItems.push({ key: `s:${sentence.publicId}`, text: sentenceText });
+      }
       if (!includeLearningUnits) continue;
 
       const units = Array.isArray(sentence.learningUnits) ? sentence.learningUnits : [];
@@ -2308,46 +2319,90 @@ export class AiService {
         const stage = trimString(unit.stage).toLowerCase();
         if (stage === 'sentence') continue;
         const text = trimString(unit.text);
-        if (text) texts.push(text);
+        if (text) {
+          const unitId = trimString(unit.id) || `idx-${sentence.order}`;
+          textItems.push({ key: `u:${sentence.publicId}:${unitId}`, text });
+        }
       }
     }
 
-    const dedupedMap = new Map<string, string>();
-    for (const text of texts) {
-      const key = this.normalizeLearningUnitTextKey(text);
-      if (!key || dedupedMap.has(key)) continue;
-      dedupedMap.set(key, text);
+    const dedupedMap = new Map<string, { key: string; text: string }>();
+    for (const item of textItems) {
+      const normalized = this.normalizeLearningUnitTextKey(item.text);
+      if (!normalized || dedupedMap.has(normalized)) continue;
+      dedupedMap.set(normalized, item);
     }
-    const dedupedTexts = Array.from(dedupedMap.values());
+    const allItems = Array.from(dedupedMap.values());
+
+    const selectedKeySet = new Set((input.selectedItems || []).map((item) => trimString(item.key)).filter(Boolean));
+    const selectedTextMap = new Map(
+      (input.selectedItems || [])
+        .map((item) => ({ key: trimString(item.key), text: trimString(item.text) }))
+        .filter((item) => item.key && item.text)
+        .map((item) => [item.key, item.text] as const),
+    );
+    const selectedTextKeySet = new Set(
+      (input.selectedItems || [])
+        .map((item) => this.normalizeLearningUnitTextKey(trimString(item.text)))
+        .filter(Boolean),
+    );
+
+    const targetItems = selectedKeySet.size || selectedTextKeySet.size
+      ? allItems.filter((item) => {
+        if (selectedKeySet.has(item.key)) return true;
+        const normalized = this.normalizeLearningUnitTextKey(item.text);
+        return !!normalized && selectedTextKeySet.has(normalized);
+      })
+      : allItems;
+
+    if (selectedKeySet.size && !targetItems.length) {
+      throw new HttpError(400, '未匹配到可预热的文本，请刷新后重试');
+    }
+
     const startedAt = Date.now();
     const voice = this.getDefaultTtsVoiceCode();
-    let success = 0;
-    const failedDetails: Array<{ text: string; error: string }> = [];
+    const itemResults: Array<{ key: string; text: string; success: boolean; error?: string }> = [];
 
-    await this.runWithConcurrency(dedupedTexts, 3, async (text) => {
+    await this.runWithConcurrency(targetItems, 3, async (item) => {
       try {
         await this.ttsService.fetchAudioUrl({
-          text,
+          text: item.text,
           voice,
           accent: 'us',
         });
-        success += 1;
+        itemResults.push({
+          key: item.key,
+          text: selectedTextMap.get(item.key) || item.text,
+          success: true,
+        });
       } catch (error) {
-        failedDetails.push({
-          text: text.length > 120 ? `${text.slice(0, 117)}...` : text,
+        itemResults.push({
+          key: item.key,
+          text: selectedTextMap.get(item.key) || item.text,
+          success: false,
           error: error instanceof Error ? error.message : 'unknown error',
         });
       }
     });
+
+    const successCount = itemResults.filter((item) => item.success).length;
+    const failedDetails = itemResults
+      .filter((item) => !item.success)
+      .map((item) => ({
+        key: item.key,
+        text: item.text.length > 120 ? `${item.text.slice(0, 117)}...` : item.text,
+        error: item.error || 'unknown error',
+      }));
 
     return {
       chapterPublicId: chapter.publicId,
       chapterTitle: chapter.title,
       includeLearningUnits,
       voice,
+      items: itemResults,
       summary: {
-        total: dedupedTexts.length,
-        success,
+        total: targetItems.length,
+        success: successCount,
         failed: failedDetails.length,
         durationMs: Date.now() - startedAt,
       },

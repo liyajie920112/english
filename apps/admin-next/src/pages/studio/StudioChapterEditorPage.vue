@@ -35,6 +35,8 @@ const batchSplitTexts = ref<string[]>([]);
 const batchSplitting = ref(false);
 const selectedBatchGroupIndexes = ref<number[]>([]);
 const selectedSentenceGroupIndexes = ref<number[]>([]);
+const ttsPrewarmVisible = ref(false);
+const ttsSelectedKeys = ref<string[]>([]);
 
 const editor = reactive<EditorState>({
   englishText: '',
@@ -108,6 +110,54 @@ const batchGroups = computed(() => {
   }
   return groups;
 });
+const ttsPrewarmRows = computed(() => {
+  const rows: Array<{
+    key: string;
+    type: 'sentence' | 'unit';
+    sentenceText: string;
+    text: string;
+    stage?: string;
+    checked: boolean;
+  }> = [];
+  const seen = new Set<string>();
+  for (const sentence of sortedSentences.value) {
+    const sentenceKeySeed = sentence.publicId || `sid-${sentence.id}`;
+    const sentenceText = String(sentence.englishText || '').trim();
+    if (sentenceText) {
+      const key = `s:${sentenceKeySeed}`;
+      rows.push({
+        key,
+        type: 'sentence',
+        sentenceText,
+        text: sentenceText,
+        stage: 'sentence',
+        checked: ttsSelectedKeys.value.includes(key),
+      });
+      seen.add(key);
+    }
+    const units = Array.isArray(sentence.learningUnits) ? sentence.learningUnits : [];
+    for (const unit of units) {
+      const stage = String(unit.stage || '').toLowerCase();
+      if (!stage || stage === 'sentence') continue;
+      const text = String(unit.text || '').trim();
+      if (!text) continue;
+      const unitId = String(unit.id || '').trim() || `idx-${rows.length + 1}`;
+      const key = `u:${sentenceKeySeed}:${unitId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push({
+        key,
+        type: 'unit',
+        sentenceText,
+        text,
+        stage,
+        checked: ttsSelectedKeys.value.includes(key),
+      });
+    }
+  }
+  return rows;
+});
+const ttsSelectedCount = computed(() => ttsSelectedKeys.value.length);
 
 function cloneWordMeta(value?: SentenceWordMeta[] | null) {
   return (value || []).map((item) => ({ ...item }));
@@ -287,6 +337,27 @@ function toggleSelectAllBatchGroups() {
   selectedBatchGroupIndexes.value = batchGroups.value.map((group) => group.index);
 }
 
+function openTtsPrewarmModal() {
+  ttsSelectedKeys.value = ttsPrewarmRows.value.map((item) => item.key);
+  ttsPrewarmVisible.value = true;
+}
+
+function toggleTtsItem(key: string) {
+  if (ttsSelectedKeys.value.includes(key)) {
+    ttsSelectedKeys.value = ttsSelectedKeys.value.filter((item) => item !== key);
+    return;
+  }
+  ttsSelectedKeys.value = [...ttsSelectedKeys.value, key];
+}
+
+function toggleSelectAllTtsItems() {
+  if (ttsSelectedKeys.value.length === ttsPrewarmRows.value.length) {
+    ttsSelectedKeys.value = [];
+    return;
+  }
+  ttsSelectedKeys.value = ttsPrewarmRows.value.map((item) => item.key);
+}
+
 const saveMutation = useMutation({
   mutationFn: () => {
     const currentChapterId = requireChapterId();
@@ -440,11 +511,28 @@ const ttsPrewarmMutation = useMutation({
     if (!chapterPublicId.value) {
       throw new Error('章节标识缺失，无法执行TTS预热');
     }
-    return aiApi.prewarmTtsByChapter(chapterPublicId.value, true);
+    if (!ttsSelectedKeys.value.length) {
+      throw new Error('请先勾选要生成的句子或练习单元');
+    }
+    const selectedItems = ttsPrewarmRows.value
+      .filter((item) => ttsSelectedKeys.value.includes(item.key))
+      .map((item) => ({ key: item.key, text: item.text }));
+    return aiApi.prewarmTtsByChapter(chapterPublicId.value, true, selectedItems);
   },
   onSuccess: (result) => {
     const durationSec = Math.max(0, Math.round((result.summary.durationMs || 0) / 1000));
     message.success(`TTS预热完成：成功 ${result.summary.success}/${result.summary.total}，耗时 ${durationSec}s`);
+    const successItems = result.items.filter((item) => item.success);
+    if (successItems.length) {
+      const successKeySet = new Set(successItems.map((item) => item.key));
+      const successTextSet = new Set(successItems.map((item) => normalizeText(item.text)));
+      ttsSelectedKeys.value = ttsSelectedKeys.value.filter((selectedKey) => {
+        if (successKeySet.has(selectedKey)) return false;
+        const row = ttsPrewarmRows.value.find((item) => item.key === selectedKey);
+        if (!row) return true;
+        return !successTextSet.has(normalizeText(row.text));
+      });
+    }
     if (result.summary.failed > 0) {
       const sample = result.failedDetails.slice(0, 2).map((item) => item.text).join('；');
       message.warning(`有 ${result.summary.failed} 条失败${sample ? `，例如：${sample}` : ''}`);
@@ -546,7 +634,7 @@ watch(batchInput, () => {
       </div>
       <div class="hero-actions">
         <NButton secondary :disabled="!canEditChapterSentences" @click="batchVisible = true"><template #icon><Icon icon="lucide:list-plus" /></template>批量录入</NButton>
-        <NButton secondary :disabled="!canEditChapterSentences" :loading="ttsPrewarmMutation.isPending.value" @click="ttsPrewarmMutation.mutate()"><template #icon><Icon icon="lucide:audio-lines" /></template>批量生成TTS</NButton>
+        <NButton secondary :disabled="!canEditChapterSentences" @click="openTtsPrewarmModal"><template #icon><Icon icon="lucide:audio-lines" /></template>批量生成TTS</NButton>
         <NButton type="primary" :disabled="!canEditChapterSentences" :loading="aiBatchMutation.isPending.value" @click="aiBatchMutation.mutate()"><template #icon><Icon icon="lucide:sparkles" /></template>批量 AI 补全（已选 {{ selectedSentenceGroupIndexes.length }} 组）</NButton>
       </div>
     </header>
@@ -679,6 +767,44 @@ watch(batchInput, () => {
       </div>
       <template #footer><div class="modal-actions"><NButton @click="batchVisible = false">取消</NButton><NButton type="primary" :disabled="!canEditChapterSentences || !batchLines.length" @click="saveBatch">确认录入</NButton></div></template>
     </NModal>
+
+    <NModal v-model:show="ttsPrewarmVisible" preset="card" title="批量生成TTS" class="batch-modal">
+      <div class="batch-group-toolbar">
+        <div class="batch-group-toolbar-left">
+          <span class="batch-group-label">默认全选，可取消不需要生成的项</span>
+          <NButton text size="small" @click="toggleSelectAllTtsItems">
+            {{ ttsSelectedCount === ttsPrewarmRows.length ? '清空勾选' : '全选' }}
+          </NButton>
+        </div>
+        <span class="batch-group-count">已选 {{ ttsSelectedCount }} / {{ ttsPrewarmRows.length }}</span>
+      </div>
+      <div class="split-preview tts-select-list">
+        <article
+          v-for="item in ttsPrewarmRows"
+          :key="item.key"
+          class="tts-select-row"
+          :class="{ checked: ttsSelectedKeys.includes(item.key) }"
+          @click="toggleTtsItem(item.key)"
+        >
+          <NCheckbox :checked="ttsSelectedKeys.includes(item.key)" @click.stop @update:checked="() => toggleTtsItem(item.key)" />
+          <div class="tts-select-content">
+            <div class="tts-select-head">
+              <span class="tts-select-type">{{ item.type === 'sentence' ? '整句' : `练习单元 · ${item.stage}` }}</span>
+              <small>{{ item.sentenceText }}</small>
+            </div>
+            <p>{{ item.text }}</p>
+          </div>
+        </article>
+      </div>
+      <template #footer>
+        <div class="modal-actions">
+          <NButton @click="ttsPrewarmVisible = false">关闭</NButton>
+          <NButton type="primary" :disabled="!ttsSelectedCount" :loading="ttsPrewarmMutation.isPending.value" @click="ttsPrewarmMutation.mutate()">
+            生成选中项TTS
+          </NButton>
+        </div>
+      </template>
+    </NModal>
   </section>
 </template>
 
@@ -735,5 +861,24 @@ watch(batchInput, () => {
 .pipe-chip { border-radius: 999px; background: #f2f9ff; color: var(--admin-blue); font-size: 12px; padding: 4px 8px; }
 .pipe-empty { display: block; color: var(--admin-muted); margin-top: 8px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.tts-select-list { height: min(56vh, 540px); }
+.tts-select-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  border: 1px solid var(--admin-border);
+  border-radius: 10px;
+  background: #fff;
+  padding: 10px;
+  cursor: pointer;
+}
+.tts-select-row + .tts-select-row { margin-top: 8px; }
+.tts-select-row.checked { border-color: color-mix(in srgb, var(--admin-blue) 42%, var(--admin-border)); background: #f8fbff; }
+.tts-select-content { min-width: 0; }
+.tts-select-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tts-select-type { color: var(--admin-blue); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.tts-select-head small { color: var(--admin-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tts-select-content p { margin: 4px 0 0; line-height: 1.45; word-break: break-word; }
 @media (max-width: 1180px) { .workspace, .tab-grid, .batch-layout { grid-template-columns: 1fr; } .batch-center { justify-content: center; } }
 </style>

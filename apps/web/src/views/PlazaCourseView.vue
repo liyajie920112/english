@@ -273,7 +273,13 @@ function onPrimaryAction() {
           </div>
 
           <div class="plaza-course-main">
-            <h1 class="plaza-course-title">{{ course?.title || '课程详情' }}</h1>
+            <div class="plaza-course-title-row">
+              <h1 class="plaza-course-title">{{ course?.title || '课程详情' }}</h1>
+              <span v-if="isLearnedCourse" class="plaza-learned-badge">
+                <Icon icon="solar:check-circle-linear" />
+                已加入学习
+              </span>
+            </div>
 
             <div class="plaza-course-meta">
               <span class="plaza-meta-item">
@@ -464,6 +470,13 @@ function onPrimaryAction() {
   min-width: 0;
 }
 
+.plaza-course-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
 .plaza-course-title {
   margin: 0;
   color: #1f2a3d;
@@ -471,6 +484,26 @@ function onPrimaryAction() {
   font-weight: 800;
   line-height: 1.2;
   letter-spacing: -0.02em;
+}
+
+.plaza-learned-badge {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(31, 167, 116, 0.18);
+  border-radius: 999px;
+  background: #edf9f3;
+  color: #20845f;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.plaza-learned-badge :deep(svg) {
+  font-size: 16px;
 }
 
 .plaza-course-meta {
@@ -703,6 +736,12 @@ function onPrimaryAction() {
 
 :global(:root[data-theme='dark'] .plaza-course-title) {
   color: var(--color-base-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-learned-badge) {
+  border-color: color-mix(in srgb, #52d89a 26%, transparent);
+  background: color-mix(in srgb, #37c785 14%, var(--color-base-200));
+  color: #7ee0b0;
 }
 
 :global(:root[data-theme='dark'] .plaza-course-meta) {

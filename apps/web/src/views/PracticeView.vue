@@ -1488,7 +1488,7 @@ async function leaveToHome() {
   await persistExitPracticeProgress();
   exitPromptVisible.value = false;
   pausePromptVisible.value = false;
-  router.push({ name: 'HomeView' });
+  router.replace({ name: 'HomeView' });
 }
 
 async function leaveToChapterList() {
@@ -1496,13 +1496,13 @@ async function leaveToChapterList() {
   exitPromptVisible.value = false;
   pausePromptVisible.value = false;
   if (navCoursePublicId.value) {
-    router.push({
+    router.replace({
       name: source.value === 'mine' ? 'course-mine' : 'course-plaza',
       params: { coursePublicId: navCoursePublicId.value },
     });
     return;
   }
-  router.push({ name: source.value === 'mine' ? 'mine' : 'plaza' });
+  router.replace({ name: source.value === 'mine' ? 'mine' : 'plaza' });
 }
 
 function goCourseListFromSummary() {

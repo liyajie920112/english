@@ -84,4 +84,5 @@ export const env = {
   sentryEnvironment: process.env.SENTRY_ENVIRONMENT?.trim() || '',
   appRelease: process.env.APP_RELEASE?.trim() || '',
   adminPhones: parsedAdminPhones.length ? parsedAdminPhones : ['17600000000'],
+  freeDailyQuotaSeconds: Number(process.env.FREE_DAILY_QUOTA_SECONDS || 1800),
 };

@@ -43,7 +43,7 @@ import {
 
 const route = useRoute();
 const router = useRouter();
-const { currentUser } = useAuth();
+const { currentUser, appConfig } = useAuth();
 const { fontFamily, setFontFamily } = useFontPreference();
 const { practiceSettings, setPracticeSettings } = usePracticeSettings();
 const { pronunciation, setPronunciationPreference } = usePronunciationPreference();
@@ -169,6 +169,7 @@ function restoreRootThemeFromSnapshot() {
 }
 const autoPlayCount = computed(() => practiceSettings.value.autoPlayCount);
 const correctReplayCount = computed(() => practiceSettings.value.correctReplayCount);
+const freeDailyQuotaMinutes = computed(() => Math.max(0, Math.floor((appConfig.value?.freeDailyQuotaSeconds ?? 1800) / 60)));
 const pronunciationOptions = [
   { label: '美式女声', value: 'us_female', accent: '美式' },
   { label: '美式男声', value: 'us_male', accent: '美式' },
@@ -2551,6 +2552,11 @@ onBeforeUnmount(() => {
                     </button>
                   </div>
                   <p class="practice-settings-note">答对后再次朗读巩固。</p>
+                </div>
+
+                <div class="practice-settings-block">
+                  <p class="practice-settings-label">练习配额</p>
+                  <p class="practice-settings-note">免费用户每日 {{ freeDailyQuotaMinutes }} 分钟，VIP 不限时。</p>
                 </div>
 
                 <div class="practice-settings-block practice-settings-row">

@@ -637,6 +637,13 @@ export const updateProfileSchema = z
   })
   .strict();
 
+export const meAppConfigSchema = z
+  .object({
+    freeDailyQuotaSeconds: z.number().int().min(0),
+    dailyQuotaEnabled: z.boolean(),
+  })
+  .strict();
+
 export const createCourseSchema = z.object({
   title: requiredString('课程标题', 120),
   description: optionalTrimmedString('课程描述', 500),
@@ -830,6 +837,7 @@ export type PhoneRegisterInput = z.infer<typeof phoneRegisterSchema>;
 export type VerifyResetCodeInput = z.infer<typeof verifyResetCodeSchema>;
 export type ResetPasswordByCodeInput = z.infer<typeof resetPasswordByCodeSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+export type MeAppConfig = z.infer<typeof meAppConfigSchema>;
 export type PracticeMode = z.infer<typeof practiceModeSchema>;
 export type LearningUnitStage = z.infer<typeof learningUnitStageSchema>;
 export type LearningUnit = z.infer<typeof learningUnitSchema>;

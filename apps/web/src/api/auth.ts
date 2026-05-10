@@ -10,7 +10,7 @@ import type {
   VerifyResetCodeInput,
 } from '@english/schemas';
 import { http } from './http';
-import type { AuthPayload, CheckinPanel, CheckinVipResponse, UserProfile } from './types';
+import type { AuthPayload, CheckinPanel, CheckinVipResponse, MeResponse, UserProfile } from './types';
 
 export async function login(data: LoginInput) {
   const response = await http.post<AuthPayload>('/auth/login', data);
@@ -59,7 +59,7 @@ export async function resetPasswordByCode(data: ResetPasswordByCodeInput) {
 }
 
 export async function getCurrentUser() {
-  const response = await http.get<UserProfile>('/auth/me');
+  const response = await http.get<MeResponse>('/auth/me');
   return response.data;
 }
 

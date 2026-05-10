@@ -174,6 +174,13 @@ function publicUser(user: {
 export class AuthService {
   private mailTransporter: Transporter | null = null;
 
+  private buildAppConfig() {
+    return {
+      freeDailyQuotaSeconds: Math.max(0, env.freeDailyQuotaSeconds),
+      dailyQuotaEnabled: true,
+    };
+  }
+
   private formatShanghaiDayKey(date: Date) {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Shanghai',
@@ -780,7 +787,10 @@ export class AuthService {
 
   async me(authorization?: string | null) {
     const user = await this.requireSessionUser(authorization);
-    return publicUser(user);
+    return {
+      user: publicUser(user),
+      appConfig: this.buildAppConfig(),
+    };
   }
 
   async updateMe(authorization: string | null | undefined, dto: UpdateProfileInput) {

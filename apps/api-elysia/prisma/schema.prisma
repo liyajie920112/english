@@ -34,6 +34,7 @@ model User {
   reviewSentences     UserReviewSentence[]
   sessions            UserSession[]
   checkins            UserCheckin[]
+  dailyPracticeUsages UserDailyPracticeUsage[]
 }
 
 model Course {
@@ -189,6 +190,18 @@ model UserCheckin {
 
   @@unique([userId, monthKey])
   @@index([userId, monthKey])
+}
+
+model UserDailyPracticeUsage {
+  userId          Int
+  dayKey          String
+  practiceSeconds Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, dayKey])
+  @@index([dayKey])
 }
 
 model DailyQuote {

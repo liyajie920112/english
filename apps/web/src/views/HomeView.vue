@@ -7,7 +7,7 @@ import WebShell from '../components/WebShell.vue';
 import { useAuth } from '../composables/useAuth';
 import { useRouter } from 'vue-router';
 
-const { currentUser, ensureAuthLoaded, checkinVipToday, loadCheckinPanel } = useAuth();
+const { currentUser, appConfig, ensureAuthLoaded, checkinVipToday, loadCheckinPanel } = useAuth();
 const router = useRouter();
 const courses = ref<LearnedCourseOverview[]>([]);
 const checkinModalOpen = ref(false);
@@ -95,6 +95,18 @@ const userTierLabel = computed(() => {
   if (userTier.value === 'PERMANENT_VIP') return '永久VIP';
   if (userTier.value === 'VIP') return 'VIP';
   return '免费用户';
+});
+
+const todayPracticeSeconds = computed(() =>
+  courses.value.reduce((sum, course) => sum + (course.todayPracticeSeconds || 0), 0),
+);
+const freeDailyQuotaSeconds = computed(() => Math.max(0, appConfig.value?.freeDailyQuotaSeconds ?? 1800));
+const todayPracticeMinutesText = computed(() => Math.max(0, Math.floor(todayPracticeSeconds.value / 60)));
+const quotaMinutesText = computed(() => Math.floor(freeDailyQuotaSeconds.value / 60));
+const unlimitedQuota = computed(() => userTier.value === 'VIP' || userTier.value === 'PERMANENT_VIP');
+const quotaValueText = computed(() => {
+  if (unlimitedQuota.value) return `${todayPracticeMinutesText.value} /`;
+  return `${todayPracticeMinutesText.value} / ${quotaMinutesText.value} 分钟`;
 });
 
 const greetingText = computed(() => {
@@ -291,7 +303,34 @@ function toDateKey(date: Date) {
           <span class="quota-icon"><Icon icon="solar:clock-circle-bold-duotone" /></span>
           <div class="quota-text">
             <span class="quota-label">今日配额</span>
-            <strong class="quota-value">36 / 60 分钟</strong>
+            <strong class="quota-value">
+              <template v-if="unlimitedQuota">
+                {{ quotaValueText }}
+                <span class="quota-infinity-wrap" aria-hidden="true">
+                  <svg class="quota-infinity-svg" viewBox="0 0 32 20" fill="none">
+                    <defs>
+                      <linearGradient id="quotaInfinityGradient" x1="2.5" y1="10" x2="29.5" y2="10" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#3bb5ff" />
+                        <stop offset="45%" stop-color="#6f79ff" />
+                        <stop offset="100%" stop-color="#48d597" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      id="quotaInfinityPath"
+                      d="M2.5 10C2.5 6.686 5.186 4 8.5 4C12.4 4 14.8 9.4 16 10C17.2 10.6 19.6 16 23.5 16C26.814 16 29.5 13.314 29.5 10C29.5 6.686 26.814 4 23.5 4C19.6 4 17.2 9.4 16 10C14.8 10.6 12.4 16 8.5 16C5.186 16 2.5 13.314 2.5 10Z"
+                      class="quota-infinity-path"
+                    />
+                    <circle class="quota-infinity-glint" r="2.8">
+                      <animateMotion dur="2.8s" repeatCount="indefinite" rotate="auto">
+                        <mpath href="#quotaInfinityPath" />
+                      </animateMotion>
+                    </circle>
+                  </svg>
+                </span>
+                <span>不限时</span>
+              </template>
+              <template v-else>{{ quotaValueText }}</template>
+            </strong>
           </div>
         </div>
         <button
@@ -576,11 +615,50 @@ function toDateKey(date: Date) {
 }
 
 .quota-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: #1f3f78;
   font-size: 18px;
   font-weight: 800;
   letter-spacing: 0;
   white-space: nowrap;
+}
+
+.quota-infinity-icon {
+  font-size: 18px;
+  color: #2f7cf6;
+  filter: drop-shadow(0 0 4px rgba(47, 124, 246, 0.45));
+}
+
+.quota-infinity-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 16px;
+}
+
+.quota-infinity-svg {
+  width: 24px;
+  height: 16px;
+  overflow: visible;
+}
+
+.quota-infinity-path {
+  stroke: url(#quotaInfinityGradient);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 4px rgba(111, 121, 255, 0.32));
+}
+
+.quota-infinity-glint {
+  fill: #ffd76a;
+  filter:
+    drop-shadow(0 0 6px rgba(255, 215, 106, 0.98))
+    drop-shadow(0 0 12px rgba(255, 215, 106, 0.9))
+    drop-shadow(0 0 20px rgba(74, 152, 255, 0.62));
 }
 
 .checkin-btn {
@@ -964,13 +1042,60 @@ function toDateKey(date: Date) {
   background: var(--color-base-100);
 }
 
+:global(:root[data-theme='dark'] .stats-head h3) {
+  color: color-mix(in srgb, var(--color-base-content) 92%, transparent);
+}
+
+:global(:root[data-theme='dark'] .stats-tabs) {
+  background: color-mix(in srgb, var(--color-base-100) 58%, var(--color-base-200) 42%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-base-content) 12%, transparent);
+}
+
+:global(:root[data-theme='dark'] .stats-tabs button) {
+  color: color-mix(in srgb, var(--color-base-content) 68%, transparent);
+}
+
+:global(:root[data-theme='dark'] .stats-tabs button:hover) {
+  background: color-mix(in srgb, var(--color-base-content) 10%, transparent);
+  color: color-mix(in srgb, var(--color-base-content) 88%, transparent);
+}
+
+:global(:root[data-theme='dark'] .stats-tabs button.active) {
+  background: color-mix(in srgb, var(--color-primary) 78%, #2f7cf6);
+  color: #f8fbff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 6px 14px rgba(0, 0, 0, 0.32);
+}
+
+:global(:root[data-theme='dark'] .stats-item) {
+  border-color: color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  background: color-mix(in srgb, var(--color-base-100) 72%, var(--color-base-200) 28%);
+}
+
+:global(:root[data-theme='dark'] .stats-item-icon) {
+  background: color-mix(in srgb, var(--color-primary) 18%, var(--color-base-200));
+  color: color-mix(in srgb, var(--color-primary) 82%, #eef6ff);
+}
+
+:global(:root[data-theme='dark'] .stats-item-body p) {
+  color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
+}
+
+:global(:root[data-theme='dark'] .stats-item-body strong) {
+  color: color-mix(in srgb, var(--color-base-content) 92%, transparent);
+}
+
 :global(:root[data-theme='dark'] .recent-card) {
   border-color: color-mix(in srgb, var(--color-base-content) 14%, transparent);
   background: var(--color-base-100);
 }
 
 :global(:root[data-theme='dark'] .mine-course-card) {
-  background: color-mix(in srgb, var(--color-base-100) 72%, var(--color-base-200));
+  background: color-mix(in srgb, var(--color-base-100) 45%, #263a58 55%);
+  box-shadow:
+    0 1px 2px rgba(5, 10, 18, 0.35),
+    0 10px 22px rgba(5, 10, 18, 0.28);
 }
 
 :global(:root[data-theme='dark'] .quota-label) {

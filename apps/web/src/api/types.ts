@@ -178,6 +178,16 @@ export interface UserProfile {
   ttsVolume: number;
 }
 
+export interface AppConfig {
+  freeDailyQuotaSeconds: number;
+  dailyQuotaEnabled: boolean;
+}
+
+export interface MeResponse {
+  user: UserProfile;
+  appConfig: AppConfig;
+}
+
 export interface CheckinPanel {
   signedToday: boolean;
   streakDays: number;

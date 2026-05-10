@@ -11,12 +11,17 @@ import {
   verifyResetCode,
   updateCurrentUser,
 } from '../api/auth';
-import type { CheckinPanel, UserProfile } from '../api/types';
+import type { AppConfig, CheckinPanel, UserProfile } from '../api/types';
 
 export const AUTH_TOKEN_KEY = 'english_auth_token';
 
 const token = ref<string | null>(typeof window !== 'undefined' ? window.localStorage.getItem(AUTH_TOKEN_KEY) : null);
 const currentUser = ref<UserProfile | null>(null);
+const DEFAULT_APP_CONFIG: AppConfig = {
+  freeDailyQuotaSeconds: 1800,
+  dailyQuotaEnabled: true,
+};
+const appConfig = ref<AppConfig>(DEFAULT_APP_CONFIG);
 const authLoaded = ref(false);
 let loadingPromise: Promise<void> | null = null;
 
@@ -34,6 +39,7 @@ function persistToken(nextToken: string | null) {
 export function clearAuth() {
   persistToken(null);
   currentUser.value = null;
+  appConfig.value = DEFAULT_APP_CONFIG;
   authLoaded.value = true;
 }
 
@@ -45,7 +51,9 @@ async function loadCurrentUserInternal() {
   }
 
   try {
-    currentUser.value = await getCurrentUser();
+    const payload = await getCurrentUser();
+    currentUser.value = payload.user;
+    appConfig.value = payload.appConfig || DEFAULT_APP_CONFIG;
   } catch {
     clearAuth();
     return;
@@ -69,6 +77,7 @@ export function useAuth() {
     const payload = await loginByPhonePassword({ account, password });
     persistToken(payload.token);
     currentUser.value = payload.user;
+    appConfig.value = DEFAULT_APP_CONFIG;
     authLoaded.value = true;
     return payload.user;
   }
@@ -77,6 +86,7 @@ export function useAuth() {
     const payload = await loginByPhoneCode({ account, code });
     persistToken(payload.token);
     currentUser.value = payload.user;
+    appConfig.value = DEFAULT_APP_CONFIG;
     authLoaded.value = true;
     return payload.user;
   }
@@ -90,6 +100,7 @@ export function useAuth() {
     const payload = await registerByPhone(input);
     persistToken(payload.token);
     currentUser.value = payload.user;
+    appConfig.value = DEFAULT_APP_CONFIG;
     authLoaded.value = true;
     return payload.user;
   }
@@ -152,6 +163,7 @@ export function useAuth() {
   return {
     token: computed(() => token.value),
     currentUser: computed(() => currentUser.value),
+    appConfig: computed(() => appConfig.value),
     isAuthenticated: computed(() => Boolean(token.value && currentUser.value)),
     authLoaded: computed(() => authLoaded.value),
     ensureAuthLoaded,

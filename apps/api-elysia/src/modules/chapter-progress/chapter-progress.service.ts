@@ -8,6 +8,8 @@ import {
   type TouchChapterPracticeByPublicIdInput,
   type TouchChapterPracticeInput,
 } from '@english/schemas';
+import type { Prisma } from '@prisma/client';
+import { env } from '../../lib/env';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 
@@ -15,6 +17,70 @@ type ProgressTrackKey = 'translate' | 'translate_segmented' | 'dictation' | 'dic
 type CompletedSentencesByTrack = Partial<Record<ProgressTrackKey, string[]>>;
 
 export class ChapterProgressService {
+  private getShanghaiDayKey(date: Date) {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  }
+
+  private isVipActive(user: { vipPermanent: boolean; vipExpireAt: Date | null }) {
+    return user.vipPermanent || (!!user.vipExpireAt && user.vipExpireAt > new Date());
+  }
+
+  private calcAddedPracticeSeconds(input: {
+    existingTotalPracticeSeconds: number;
+    totalPracticeSeconds?: number;
+    durationSeconds?: number;
+  }) {
+    if (typeof input.totalPracticeSeconds === 'number') {
+      return Math.max(0, input.totalPracticeSeconds - input.existingTotalPracticeSeconds);
+    }
+    if (typeof input.durationSeconds === 'number') {
+      return Math.max(0, input.durationSeconds);
+    }
+    return 0;
+  }
+
+  private async assertAndConsumeDailyQuota(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    addedPracticeSeconds: number,
+  ) {
+    if (addedPracticeSeconds <= 0) return;
+
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { vipPermanent: true, vipExpireAt: true },
+    });
+    if (!user) throw new HttpError(401, '用户不存在或登录已失效');
+    if (this.isVipActive(user)) return;
+
+    const dayKey = this.getShanghaiDayKey(new Date());
+    const usage = await tx.userDailyPracticeUsage.findUnique({
+      where: { userId_dayKey: { userId, dayKey } },
+      select: { practiceSeconds: true },
+    });
+    const usedSeconds = usage?.practiceSeconds ?? 0;
+    const nextUsedSeconds = usedSeconds + addedPracticeSeconds;
+    const quotaSeconds = Math.max(0, env.freeDailyQuotaSeconds);
+    if (nextUsedSeconds > quotaSeconds) {
+      const remainingSeconds = Math.max(0, quotaSeconds - usedSeconds);
+      throw new HttpError(
+        403,
+        `免费用户每日练习时长上限为${Math.floor(quotaSeconds / 60)}分钟，今日剩余${remainingSeconds}秒。开通VIP可解锁不限时练习与全部功能。`,
+      );
+    }
+
+    await tx.userDailyPracticeUsage.upsert({
+      where: { userId_dayKey: { userId, dayKey } },
+      update: { practiceSeconds: { increment: addedPracticeSeconds } },
+      create: { userId, dayKey, practiceSeconds: addedPracticeSeconds },
+    });
+  }
+
   private isMissingPuzzleColumnError(error: unknown) {
     const message = error instanceof Error ? error.message : String(error ?? '');
     return message.includes('puzzlePracticeItemIndex') && message.includes('does not exist');
@@ -252,16 +318,22 @@ export class ChapterProgressService {
       where: { userId_chapterId: { userId, chapterId: dto.chapterId } },
       select: { completedSentencesByTrack: true, totalPracticeSeconds: true },
     });
+    const addedPracticeSeconds = this.calcAddedPracticeSeconds({
+      existingTotalPracticeSeconds: existingProgress?.totalPracticeSeconds ?? 0,
+      totalPracticeSeconds: dto.totalPracticeSeconds,
+      durationSeconds: dto.durationSeconds,
+    });
     const completedSentencesByTrack = this.mergeCompletedSentences(existingProgress?.completedSentencesByTrack, dto);
     const totalPracticeSeconds =
       dto.totalPracticeSeconds ?? (existingProgress?.totalPracticeSeconds ?? 0) + (dto.durationSeconds ?? 0);
-    await prisma.$transaction([
-      prisma.userLearnedCourse.upsert({
+    await prisma.$transaction(async (tx) => {
+      await this.assertAndConsumeDailyQuota(tx, userId, addedPracticeSeconds);
+      await tx.userLearnedCourse.upsert({
         where: { userId_courseId: { userId, courseId: chapter.courseId } },
         update: { lastLearnedAt: now },
         create: { userId, courseId: chapter.courseId, lastLearnedAt: now },
-      }),
-      prisma.userChapterProgress.upsert({
+      });
+      await tx.userChapterProgress.upsert({
         where: { userId_chapterId: { userId, chapterId: dto.chapterId } },
         update: {
           completionCount: { increment: 1 },
@@ -288,8 +360,8 @@ export class ChapterProgressService {
           completedSentencesByTrack,
           lastPracticedAt: now,
         },
-      }),
-    ]);
+      });
+    });
 
     return { success: true };
   }
@@ -312,16 +384,22 @@ export class ChapterProgressService {
       where: { userId_chapterId: { userId, chapterId: dto.chapterId } },
       select: { completedSentencesByTrack: true, totalPracticeSeconds: true },
     });
+    const addedPracticeSeconds = this.calcAddedPracticeSeconds({
+      existingTotalPracticeSeconds: existingProgress?.totalPracticeSeconds ?? 0,
+      totalPracticeSeconds: dto.totalPracticeSeconds,
+      durationSeconds: dto.durationSeconds,
+    });
     const completedSentencesByTrack = this.mergeCompletedSentences(existingProgress?.completedSentencesByTrack, dto);
     const totalPracticeSeconds =
       dto.totalPracticeSeconds ?? (existingProgress?.totalPracticeSeconds ?? 0) + (dto.durationSeconds ?? 0);
-    await prisma.$transaction([
-      prisma.userLearnedCourse.upsert({
+    await prisma.$transaction(async (tx) => {
+      await this.assertAndConsumeDailyQuota(tx, userId, addedPracticeSeconds);
+      await tx.userLearnedCourse.upsert({
         where: { userId_courseId: { userId, courseId: chapter.courseId } },
         update: { lastLearnedAt: now },
         create: { userId, courseId: chapter.courseId, lastLearnedAt: now },
-      }),
-      prisma.userChapterProgress.upsert({
+      });
+      await tx.userChapterProgress.upsert({
         where: { userId_chapterId: { userId, chapterId: dto.chapterId } },
         update: {
           totalPracticeSeconds,
@@ -349,8 +427,8 @@ export class ChapterProgressService {
           completedSentencesByTrack,
           lastPracticedAt: now,
         },
-      }),
-    ]);
+      });
+    });
 
     return { success: true };
   }

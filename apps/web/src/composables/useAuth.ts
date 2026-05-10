@@ -2,6 +2,7 @@ import { computed, ref } from 'vue';
 import {
   getCurrentUser,
   checkinVip,
+  getCheckinPanel,
   loginByPhoneCode,
   loginByPhonePassword,
   logout,
@@ -10,7 +11,7 @@ import {
   verifyResetCode,
   updateCurrentUser,
 } from '../api/auth';
-import type { UserProfile } from '../api/types';
+import type { CheckinPanel, UserProfile } from '../api/types';
 
 export const AUTH_TOKEN_KEY = 'english_auth_token';
 
@@ -144,6 +145,10 @@ export function useAuth() {
     return result;
   }
 
+  async function loadCheckinPanel(year?: number, month?: number): Promise<CheckinPanel> {
+    return getCheckinPanel(year, month);
+  }
+
   return {
     token: computed(() => token.value),
     currentUser: computed(() => currentUser.value),
@@ -158,6 +163,7 @@ export function useAuth() {
     resetPasswordForAccount,
     saveProfile,
     checkinVipToday,
+    loadCheckinPanel,
     logoutUser,
     clearAuth,
   };

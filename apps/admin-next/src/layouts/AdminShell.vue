@@ -13,6 +13,7 @@ const auth = useAuthStore();
 const navItems = [
   { to: '/dashboard', label: '仪表盘', icon: 'lucide:layout-dashboard' },
   { to: '/courses', label: '课程管理', icon: 'lucide:book-open' },
+  { to: '/daily-quotes', label: '每日金句', icon: 'lucide:sparkles' },
   { to: '/categories', label: '分类管理', icon: 'lucide:folder-tree' },
   { to: '/users', label: '用户管理', icon: 'lucide:users' },
   { to: '/studio', label: '课程一体化', icon: 'lucide:blocks' },

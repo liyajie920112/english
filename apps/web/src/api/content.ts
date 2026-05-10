@@ -10,6 +10,7 @@ import type {
   Sentence,
   SentenceFeedbackPayload,
   CourseRequestPayload,
+  DailyQuote,
 } from './types';
 
 export async function getCoursePage(params?: { page?: number; pageSize?: number; keyword?: string; categoryPublicId?: string | null }) {
@@ -167,5 +168,10 @@ export async function submitCourseRequest(payload: CourseRequestPayload) {
 
 export async function submitSentenceFeedback(payload: SentenceFeedbackPayload) {
   const { data } = await http.post<{ success: boolean }>('/sentence-feedback', payload);
+  return data;
+}
+
+export async function getTodayDailyQuote() {
+  const { data } = await http.get<DailyQuote>('/daily-quote/today');
   return data;
 }

@@ -566,47 +566,53 @@ onBeforeUnmount(() => {
 .user-tier-badge {
   display: inline-flex;
   align-items: center;
+  height: 22px;
   border-radius: 999px;
-  padding: 2px 8px;
+  padding: 0 10px;
   font-size: 11px;
-  line-height: 1.2;
-  font-weight: 700;
-  border: 1px solid transparent;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: 0;
+  border: 1px solid #d8e1ef;
 }
 
 .tier-free {
-  color: #6b7280;
-  background: #f3f4f6;
-  border-color: #e5e7eb;
+  border: 1px solid #d8e1ef;
+  background: linear-gradient(145deg, #f7f9fd, #eff4fb);
+  color: #5b6b84;
 }
 
 .tier-vip {
-  color: #1d4ed8;
-  background: #e8f0ff;
-  border-color: #c8dcff;
+  border: 1px solid #f3d08c;
+  background: linear-gradient(140deg, #fff7de, #ffe6b3);
+  color: #8e5b10;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
 .tier-permanent {
-  color: #92400e;
-  background: #fff4de;
-  border-color: #f6ddb1;
+  border: 1px solid #e8a74a;
+  background: linear-gradient(140deg, #ffe8b0, #ffc86b);
+  color: #6d3f05;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 4px 10px rgba(232, 167, 74, 0.28);
 }
 
 :global(:root[data-theme='dark'] .tier-free) {
-  color: #d1d5db;
-  background: color-mix(in srgb, #4b5563 40%, transparent);
-  border-color: color-mix(in srgb, #9ca3af 36%, transparent);
+  border-color: color-mix(in srgb, #7ea6e8 45%, transparent);
+  background: color-mix(in srgb, #7ea6e8 18%, var(--color-base-200));
+  color: #b9cff6;
 }
 
 :global(:root[data-theme='dark'] .tier-vip) {
-  color: #bfdbfe;
-  background: color-mix(in srgb, #1d4ed8 40%, transparent);
-  border-color: color-mix(in srgb, #60a5fa 34%, transparent);
+  border-color: color-mix(in srgb, #ffcf71 55%, transparent);
+  background: color-mix(in srgb, #ffcf71 20%, var(--color-base-200));
+  color: #ffd98f;
 }
 
 :global(:root[data-theme='dark'] .tier-permanent) {
-  color: #fde68a;
-  background: color-mix(in srgb, #92400e 38%, transparent);
-  border-color: color-mix(in srgb, #f59e0b 34%, transparent);
+  border-color: color-mix(in srgb, #ffbe58 62%, transparent);
+  background: color-mix(in srgb, #ffbe58 24%, var(--color-base-200));
+  color: #ffd58a;
 }
 </style>

@@ -178,10 +178,19 @@ export interface UserProfile {
   ttsVolume: number;
 }
 
+export interface CheckinPanel {
+  signedToday: boolean;
+  streakDays: number;
+  monthSignedDateKeys: string[];
+  vipExpireAt: string | null;
+  vipPermanent: boolean;
+}
+
 export interface CheckinVipResponse {
   success: boolean;
   alreadyCheckedIn: boolean;
   user: UserProfile;
+  checkinPanel: CheckinPanel;
 }
 
 export interface AuthPayload {
@@ -223,4 +232,16 @@ export interface SentenceFeedbackPayload {
   sentenceChinese: string;
   practiceMode: PracticeMode;
   message: string;
+}
+
+export interface DailyQuote {
+  id: number;
+  quoteDate: string;
+  englishText: string;
+  chineseText: string;
+  author: string | null;
+  source: 'manual' | 'ai';
+  status: 'active' | 'archived';
+  createdAt: string;
+  updatedAt: string;
 }

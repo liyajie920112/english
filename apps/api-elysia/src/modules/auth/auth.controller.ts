@@ -47,6 +47,12 @@ export function authController(service: AuthService) {
       .patch('/me', ({ headers, body }) =>
         service.updateMe(headers.authorization, parseOrThrow<UpdateProfileInput>(updateProfileSchema, body)),
       )
+      .get('/checkin-panel', ({ headers, query }) =>
+        service.getCheckinPanel(headers.authorization, {
+          year: query.year ? Number(query.year) : undefined,
+          month: query.month ? Number(query.month) : undefined,
+        }),
+      )
       .post('/checkin-vip', ({ headers }) => service.checkinVip(headers.authorization))
       .post('/logout', ({ headers }) => service.logout(headers.authorization)),
   );

@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { BatchSplitUnit, Chapter, Course, CourseCategory, GrammarUnit, LearningUnit, Sentence, SentenceWordMeta, User } from './types';
+import type { BatchSplitUnit, Chapter, Course, CourseCategory, DailyQuote, GrammarUnit, LearningUnit, Sentence, SentenceWordMeta, User } from './types';
 
 export const userApi = {
   list: async () => (await http.get<User[]>('/users')).data,
@@ -139,4 +139,37 @@ export const aiApi = {
         notice?: string;
       }>('/ai/learning-units/batch-split', { englishTexts }, { timeout: 6 * 60 * 1000 })
     ).data,
+};
+
+export const dailyQuoteApi = {
+  list: async (params?: { from?: string; to?: string }) =>
+    (await http.get<DailyQuote[]>('/admin/daily-quotes', { params })).data,
+  create: async (payload: {
+    quoteDate: string;
+    englishText: string;
+    chineseText: string;
+    author?: string;
+    source?: 'ai' | 'manual';
+    status?: 'active' | 'disabled';
+  }) => (await http.post<DailyQuote>('/admin/daily-quotes', payload)).data,
+  update: async (
+    id: number,
+    payload: Partial<{
+      quoteDate: string;
+      englishText: string;
+      chineseText: string;
+      author?: string;
+      source?: 'ai' | 'manual';
+      status?: 'active' | 'disabled';
+    }>,
+  ) => (await http.patch<DailyQuote>(`/admin/daily-quotes/${id}`, payload)).data,
+  bootstrap: async () =>
+    (
+      await http.post<{
+        today: DailyQuote;
+        tomorrow: DailyQuote;
+        created: DailyQuote[];
+      }>('/admin/daily-quotes/bootstrap')
+    ).data,
+  getToday: async () => (await http.get<DailyQuote>('/daily-quote/today')).data,
 };

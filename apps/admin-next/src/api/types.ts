@@ -119,3 +119,18 @@ export interface BatchSplitUnit {
   type: 'WORD' | 'NP' | 'VP' | 'PP' | 'ADJP' | 'ADVP' | 'CLAUSE' | 'SENTENCE';
   typeName: string;
 }
+
+export type DailyQuoteSource = 'ai' | 'manual';
+export type DailyQuoteStatus = 'active' | 'disabled';
+
+export interface DailyQuote {
+  id: number;
+  quoteDate: string;
+  englishText: string;
+  chineseText: string;
+  author?: string | null;
+  source: DailyQuoteSource;
+  status: DailyQuoteStatus;
+  createdAt: string;
+  updatedAt: string;
+}

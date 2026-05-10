@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import WebShell from '../components/WebShell.vue';
 import { useAuth } from '../composables/useAuth';
 
@@ -33,6 +33,7 @@ const draftAvatar = ref('');
 const savingProfile = ref(false);
 const profileMessage = ref('');
 const profileMessageType = ref<'success' | 'error'>('success');
+let profileMessageTimer: ReturnType<typeof setTimeout> | null = null;
 
 const fallbackAvatar = computed(
   () => `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.value?.name || 'Bird')}&background=005bab&color=fff`,
@@ -87,8 +88,16 @@ function closeAvatarPicker() {
 }
 
 function setProfileMessage(type: 'success' | 'error', text: string) {
+  if (profileMessageTimer) {
+    clearTimeout(profileMessageTimer);
+    profileMessageTimer = null;
+  }
   profileMessageType.value = type;
   profileMessage.value = text;
+  profileMessageTimer = setTimeout(() => {
+    profileMessage.value = '';
+    profileMessageTimer = null;
+  }, 3000);
 }
 
 async function submitBasicInfo() {
@@ -110,6 +119,13 @@ async function submitBasicInfo() {
     savingProfile.value = false;
   }
 }
+
+onBeforeUnmount(() => {
+  if (profileMessageTimer) {
+    clearTimeout(profileMessageTimer);
+    profileMessageTimer = null;
+  }
+});
 </script>
 
 <template>
@@ -127,7 +143,6 @@ async function submitBasicInfo() {
             </span>
             <div>
               <h2>基本信息</h2>
-              <p>{{ editingBasic ? '正在编辑头像和昵称，保存后才会生效。' : '查看你的头像、昵称和登录账号。' }}</p>
             </div>
           </div>
 
@@ -164,7 +179,6 @@ async function submitBasicInfo() {
           </div>
         </div>
 
-        <p v-if="profileMessage" class="profile-message" :class="profileMessageType">{{ profileMessage }}</p>
       </section>
 
       <section class="profile-card">
@@ -174,7 +188,6 @@ async function submitBasicInfo() {
           </span>
           <div>
             <h2>账号与安全</h2>
-            <p>账号登录与安全状态。</p>
           </div>
         </div>
 
@@ -203,6 +216,20 @@ async function submitBasicInfo() {
         </div>
       </section>
     </div>
+
+    <Teleport to="body">
+      <Transition name="profile-toast">
+        <div v-if="profileMessage" class="profile-message-float">
+          <div class="alert profile-toast-alert rounded-xl py-2.5 text-sm font-semibold shadow-xl" :class="profileMessageType === 'success' ? 'is-success' : 'is-error'">
+            <Icon
+              :icon="profileMessageType === 'success' ? 'solar:check-circle-bold-duotone' : 'solar:danger-circle-bold-duotone'"
+              class="profile-toast-icon"
+            />
+            <span>{{ profileMessage }}</span>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <Teleport to="body">
       <div v-if="pickerOpen" class="avatar-modal-mask" role="presentation" @click.self="closeAvatarPicker">
@@ -490,22 +517,60 @@ async function submitBasicInfo() {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 
-.profile-message {
-  margin-top: 16px;
-  border-radius: 12px;
-  padding: 10px 12px;
-  font-size: 13px;
-  font-weight: 700;
+.profile-message-float {
+  position: fixed;
+  top: 86px;
+  right: 20px;
+  z-index: 220;
+  width: min(420px, calc(100vw - 24px));
 }
 
-.profile-message.success {
-  background: color-mix(in srgb, #10b981 12%, transparent);
-  color: #047857;
+.profile-toast-alert {
+  border: 1px solid transparent;
+  backdrop-filter: blur(6px);
 }
 
-.profile-message.error {
-  background: color-mix(in srgb, #ef4444 12%, transparent);
-  color: #b91c1c;
+.profile-toast-icon {
+  font-size: 18px;
+  flex: 0 0 auto;
+}
+
+.profile-toast-alert.is-success {
+  border-color: #b7edd7;
+  background: linear-gradient(135deg, #f1fff8, #e6fbf1);
+  color: #0f7a52;
+}
+
+.profile-toast-alert.is-success .profile-toast-icon {
+  color: #10b981;
+}
+
+.profile-toast-alert.is-error {
+  border-color: #ffd0d0;
+  background: linear-gradient(135deg, #fff6f6, #ffebeb);
+  color: #b4282f;
+}
+
+.profile-toast-alert.is-error .profile-toast-icon {
+  color: #ef4444;
+}
+
+.profile-toast-enter-active {
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.profile-toast-leave-active {
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.profile-toast-enter-from {
+  opacity: 0;
+  transform: translateY(-14px);
+}
+
+.profile-toast-leave-to {
+  opacity: 0;
+  transform: translateX(26px);
 }
 
 .avatar-modal-mask {
@@ -667,6 +732,26 @@ async function submitBasicInfo() {
   background: color-mix(in srgb, var(--color-base-100) 82%, var(--color-base-200));
   border-color: color-mix(in srgb, var(--color-base-content) 10%, transparent);
   box-shadow: none;
+}
+
+:root[data-theme='dark'] .profile-toast-alert.is-success {
+  border-color: color-mix(in srgb, #34d399 45%, transparent);
+  background: color-mix(in srgb, #34d399 16%, var(--color-base-100));
+  color: #8ff0cc;
+}
+
+:root[data-theme='dark'] .profile-toast-alert.is-success .profile-toast-icon {
+  color: #5de2b4;
+}
+
+:root[data-theme='dark'] .profile-toast-alert.is-error {
+  border-color: color-mix(in srgb, #f87171 46%, transparent);
+  background: color-mix(in srgb, #f87171 14%, var(--color-base-100));
+  color: #ffb4b4;
+}
+
+:root[data-theme='dark'] .profile-toast-alert.is-error .profile-toast-icon {
+  color: #ff8a8a;
 }
 
 @media (max-width: 640px) {

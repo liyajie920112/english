@@ -22,6 +22,7 @@ import { sentenceFeedbackModule } from './modules/sentence-feedback/sentence-fee
 import { storageModule } from './modules/storage/storage.module';
 import { ttsModule } from './modules/tts/tts.module';
 import { usersModule } from './modules/users/users.module';
+import { dailyQuotesModule } from './modules/daily-quotes/daily-quotes.module';
 
 const app = new Elysia({ adapter: node() })
   .use(cors())
@@ -57,6 +58,7 @@ const app = new Elysia({ adapter: node() })
   .use(courseRequestsModule())
   .use(sentenceFeedbackModule())
   .use(courseCategoriesModule())
+  .use(dailyQuotesModule())
   .use(ttsModule())
   .use(storageModule())
   .use(aiModule());

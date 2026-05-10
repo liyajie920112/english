@@ -1,6 +1,5 @@
 import { computed, ref } from 'vue';
 
-export const HOME_CHECKIN_STORAGE_KEY = 'english.home.checkin.v1';
 export const HOME_PRACTICE_TREND_STORAGE_KEY = 'english.home.practice-trend.v1';
 
 type DailyTrendRecord = {
@@ -11,17 +10,6 @@ type DailyTrendRecord = {
 type TrendStorage = {
   byDate: Record<string, DailyTrendRecord>;
 };
-
-type CheckinStorage = {
-  signedDateKeys: string[];
-};
-
-export interface HomeCheckinState {
-  signedDateKeys: string[];
-  streakDays: number;
-  signedToday: boolean;
-  recent7Days: Array<{ dateKey: string; signed: boolean }>;
-}
 
 export interface HomeTrendPoint {
   dateKey: string;
@@ -52,21 +40,6 @@ function parseDateKey(dateKey: string) {
   return new Date(year, (month || 1) - 1, day || 1);
 }
 
-function readCheckinStorage(): CheckinStorage {
-  if (typeof window === 'undefined') return { signedDateKeys: [] };
-  try {
-    const raw = window.localStorage.getItem(HOME_CHECKIN_STORAGE_KEY);
-    if (!raw) return { signedDateKeys: [] };
-    const parsed = JSON.parse(raw) as Partial<CheckinStorage>;
-    const signedDateKeys = Array.isArray(parsed.signedDateKeys)
-      ? parsed.signedDateKeys.filter((item): item is string => typeof item === 'string')
-      : [];
-    return { signedDateKeys: [...new Set(signedDateKeys)].sort() };
-  } catch {
-    return { signedDateKeys: [] };
-  }
-}
-
 function readTrendStorage(): TrendStorage {
   if (typeof window === 'undefined') return { byDate: {} };
   try {
@@ -90,59 +63,15 @@ function readTrendStorage(): TrendStorage {
   }
 }
 
-function writeCheckinStorage(payload: CheckinStorage) {
-  if (typeof window === 'undefined') return;
-  window.localStorage.setItem(HOME_CHECKIN_STORAGE_KEY, JSON.stringify(payload));
-}
-
 function writeTrendStorage(payload: TrendStorage) {
   if (typeof window === 'undefined') return;
   window.localStorage.setItem(HOME_PRACTICE_TREND_STORAGE_KEY, JSON.stringify(payload));
 }
 
-function calcStreakDays(signedDateKeys: string[]) {
-  if (!signedDateKeys.length) return 0;
-  const signedSet = new Set(signedDateKeys);
-  let streak = 0;
-  const cursor = new Date();
-  while (signedSet.has(toDateKey(cursor))) {
-    streak += 1;
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  return streak;
-}
-
 export function useHomeDashboardStorage() {
-  const checkinStorage = ref<CheckinStorage>(readCheckinStorage());
   const trendStorage = ref<TrendStorage>(readTrendStorage());
 
   const todayKey = computed(() => toDateKey(new Date()));
-  const signedSet = computed(() => new Set(checkinStorage.value.signedDateKeys));
-
-  const checkinState = computed<HomeCheckinState>(() => {
-    const signedToday = signedSet.value.has(todayKey.value);
-    const recent7Days = Array.from({ length: 7 }, (_, idx) => {
-      const date = new Date();
-      date.setDate(date.getDate() - (6 - idx));
-      const dateKey = toDateKey(date);
-      return { dateKey, signed: signedSet.value.has(dateKey) };
-    });
-    return {
-      signedDateKeys: checkinStorage.value.signedDateKeys,
-      streakDays: calcStreakDays(checkinStorage.value.signedDateKeys),
-      signedToday,
-      recent7Days,
-    };
-  });
-
-  function signInToday() {
-    const today = todayKey.value;
-    if (signedSet.value.has(today)) return false;
-    const next = [...checkinStorage.value.signedDateKeys, today];
-    checkinStorage.value = { signedDateKeys: [...new Set(next)].sort() };
-    writeCheckinStorage(checkinStorage.value);
-    return true;
-  }
 
   function ensureDayRecord(dateKey: string) {
     if (!trendStorage.value.byDate[dateKey]) {
@@ -202,7 +131,7 @@ export function useHomeDashboardStorage() {
         dayNumber: date.getDate(),
         inCurrentMonth: date.getMonth() === month,
         isToday: dateKey === today,
-        signed: signedSet.value.has(dateKey),
+        signed: false,
         minutes: record.minutes,
         sessions: record.sessions,
       };
@@ -214,13 +143,10 @@ export function useHomeDashboardStorage() {
   }
 
   function hydrate() {
-    checkinStorage.value = readCheckinStorage();
     trendStorage.value = readTrendStorage();
   }
 
   return {
-    checkinState,
-    signInToday,
     syncTodayPractice,
     markPracticeSessionStart,
     buildWeeklyTrend,

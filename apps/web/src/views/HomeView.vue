@@ -1,21 +1,32 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { Icon } from '@iconify/vue';
-import { getLearnedCoursesOverview } from '../api/content';
-import type { LearnedCourseOverview } from '../api/types';
+import { getLearnedCoursesOverview, getTodayDailyQuote } from '../api/content';
+import type { CheckinPanel, LearnedCourseOverview } from '../api/types';
 import WebShell from '../components/WebShell.vue';
 import { useAuth } from '../composables/useAuth';
-import { useHomeDashboardStorage } from '../composables/useHomeDashboardStorage';
 import { useRouter } from 'vue-router';
 
-const { currentUser, ensureAuthLoaded, checkinVipToday } = useAuth();
-const { checkinState, signInToday, buildCalendarDays, getMonthLabel, hydrate } = useHomeDashboardStorage();
+const { currentUser, ensureAuthLoaded, checkinVipToday, loadCheckinPanel } = useAuth();
 const router = useRouter();
 const courses = ref<LearnedCourseOverview[]>([]);
 const checkinModalOpen = ref(false);
 const checkinSubmitting = ref(false);
 const checkinNotice = ref('');
 const checkinMonth = ref(new Date());
+const checkinPanel = ref<CheckinPanel | null>(null);
+const checkinPanelLoading = ref(false);
+const dailyQuoteText = ref('Little by little, one travels far.');
+const dailyQuoteChinese = ref('一点一滴，行而不辍，终至千里。');
+type CheckinCalendarDay = {
+  dateKey: string;
+  dayNumber: number;
+  inCurrentMonth: boolean;
+  isToday: boolean;
+  signed: boolean;
+  minutes: number;
+  sessions: number;
+};
 const weekdayLabels = ['日', '一', '二', '三', '四', '五', '六'];
 const coverThemes = [
   'from-[#fff6dc] via-[#f8f3e8] to-[#e7f0ff]',
@@ -27,7 +38,8 @@ const coverThemes = [
 onMounted(() => {
   void ensureAuthLoaded();
   void loadRecentCourses();
-  hydrate();
+  void refreshCheckinPanel();
+  void loadDailyQuote();
 });
 
 const userDisplayName = computed(() => currentUser.value?.name?.trim() || '学习者');
@@ -116,8 +128,35 @@ const statsByRange = {
 } as const;
 
 const currentStats = computed(() => statsByRange[statsRange.value]);
-const checkinMonthLabel = computed(() => getMonthLabel(checkinMonth.value));
-const checkinCalendarDays = computed(() => buildCalendarDays(checkinMonth.value));
+const checkinMonthLabel = computed(() => `${checkinMonth.value.getFullYear()}年${checkinMonth.value.getMonth() + 1}月`);
+const signedTodayOnHome = computed(() => Boolean(checkinPanel.value?.signedToday));
+
+const checkinCalendarDays = computed<CheckinCalendarDay[]>(() => {
+  const monthDate = checkinMonth.value;
+  const year = monthDate.getFullYear();
+  const month = monthDate.getMonth();
+  const firstDay = new Date(year, month, 1);
+  const firstWeekday = firstDay.getDay();
+  const start = new Date(firstDay);
+  start.setDate(firstDay.getDate() - firstWeekday);
+  const signedSet = new Set(checkinPanel.value?.monthSignedDateKeys || []);
+  const todayKey = toDateKey(new Date());
+
+  return Array.from({ length: 42 }, (_, idx) => {
+    const date = new Date(start);
+    date.setDate(start.getDate() + idx);
+    const dateKey = toDateKey(date);
+    return {
+      dateKey,
+      dayNumber: date.getDate(),
+      inCurrentMonth: date.getMonth() === month,
+      isToday: dateKey === todayKey,
+      signed: signedSet.has(dateKey),
+      minutes: 0,
+      sessions: 0,
+    };
+  });
+});
 
 const recentCourses = computed(() =>
   courses.value
@@ -131,6 +170,23 @@ async function loadRecentCourses() {
     courses.value = await getLearnedCoursesOverview();
   } catch {
     courses.value = [];
+  }
+}
+
+async function loadDailyQuote() {
+  try {
+    const quote = await getTodayDailyQuote();
+    const text = quote?.englishText?.trim();
+    const chinese = quote?.chineseText?.trim();
+    if (text) {
+      dailyQuoteText.value = text;
+    }
+    if (chinese) {
+      dailyQuoteChinese.value = chinese;
+    }
+  } catch {
+    dailyQuoteText.value = 'Little by little, one travels far.';
+    dailyQuoteChinese.value = '一点一滴，行而不辍，终至千里。';
   }
 }
 
@@ -157,8 +213,8 @@ function openCourse(coursePublicId: string) {
 function openCheckinModal() {
   checkinNotice.value = '';
   checkinMonth.value = new Date();
-  hydrate();
   checkinModalOpen.value = true;
+  void refreshCheckinPanel();
 }
 
 function closeCheckinModal() {
@@ -170,26 +226,40 @@ function switchCheckinMonth(offset: number) {
   const next = new Date(checkinMonth.value);
   next.setMonth(next.getMonth() + offset);
   checkinMonth.value = next;
+  void refreshCheckinPanel();
 }
 
 async function submitVipCheckin() {
-  if (checkinSubmitting.value || checkinState.value.signedToday) return;
+  if (checkinSubmitting.value || checkinPanel.value?.signedToday) return;
   checkinSubmitting.value = true;
   checkinNotice.value = '';
   try {
     const result = await checkinVipToday();
-    if (!result.alreadyCheckedIn) {
-      signInToday();
-      checkinNotice.value = '签到成功，VIP 已增加 1 天';
-    } else {
-      hydrate();
-      checkinNotice.value = '今日已签到';
-    }
+    checkinPanel.value = result.checkinPanel;
+    checkinNotice.value = result.alreadyCheckedIn ? '今日已签到' : '签到成功，VIP 已增加 1 天';
   } catch (error: any) {
     checkinNotice.value = error?.response?.data?.message || error?.message || '签到失败，请稍后再试';
   } finally {
     checkinSubmitting.value = false;
   }
+}
+
+async function refreshCheckinPanel() {
+  checkinPanelLoading.value = true;
+  try {
+    checkinPanel.value = await loadCheckinPanel(checkinMonth.value.getFullYear(), checkinMonth.value.getMonth() + 1);
+  } catch (error: any) {
+    checkinNotice.value = error?.response?.data?.message || error?.message || '签到信息加载失败';
+  } finally {
+    checkinPanelLoading.value = false;
+  }
+}
+
+function toDateKey(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 </script>
@@ -212,9 +282,9 @@ async function submitVipCheckin() {
         </div>
         <div class="quote-panel">
           <span class="quote-icon"><Icon icon="solar:book-2-bold-duotone" /></span>
-          <div class="quote-content">
+          <div class="quote-content tooltip tooltip-bottom" :data-tip="dailyQuoteChinese">
             <span class="quote-label">每日金句</span>
-            <p class="quote-text">Little by little, one travels far.</p>
+            <p class="quote-text">{{ dailyQuoteText }}</p>
           </div>
         </div>
         <div class="quota-panel">
@@ -224,7 +294,14 @@ async function submitVipCheckin() {
             <strong class="quota-value">36 / 60 分钟</strong>
           </div>
         </div>
-        <button type="button" class="checkin-btn" @click="openCheckinModal">签到获取VIP</button>
+        <button
+          type="button"
+          class="checkin-btn"
+          :class="{ 'is-vip-signed': signedTodayOnHome }"
+          @click="openCheckinModal"
+        >
+          {{ signedTodayOnHome ? '今日VIP已到账' : '签到获取VIP' }}
+        </button>
       </section>
 
       <section class="stats-card">
@@ -316,14 +393,15 @@ async function submitVipCheckin() {
           </button>
         </div>
         <p v-if="checkinNotice" class="checkin-notice">{{ checkinNotice }}</p>
+        <p v-if="checkinPanelLoading" class="checkin-notice">签到信息加载中...</p>
         <footer class="checkin-modal-actions">
           <button
             type="button"
             class="btn btn-primary rounded-xl px-6"
-            :disabled="checkinSubmitting || checkinState.signedToday"
+            :disabled="checkinSubmitting || checkinPanelLoading || checkinPanel?.signedToday"
             @click="submitVipCheckin"
           >
-            {{ checkinState.signedToday ? '今日已签到' : checkinSubmitting ? '签到中...' : '立即签到' }}
+            {{ checkinPanel?.signedToday ? '今日已签到' : checkinSubmitting ? '签到中...' : '立即签到' }}
           </button>
         </footer>
       </section>
@@ -530,6 +608,22 @@ async function submitVipCheckin() {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.48),
     0 14px 28px rgba(47, 124, 246, 0.42);
+}
+
+.checkin-btn.is-vip-signed {
+  border-color: #e5ab3b;
+  background: linear-gradient(135deg, #ffe8a7, #ffcc61 48%, #f2a933);
+  color: #6b4205;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 12px 26px rgba(242, 169, 51, 0.35);
+}
+
+.checkin-btn.is-vip-signed:hover {
+  filter: saturate(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 14px 30px rgba(242, 169, 51, 0.42);
 }
 
 .checkin-modal {
@@ -919,6 +1013,20 @@ async function submitVipCheckin() {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.2),
     0 12px 24px rgba(0, 0, 0, 0.35);
+}
+
+:global(:root[data-theme='dark'] .checkin-btn.is-vip-signed) {
+  border-color: color-mix(in srgb, #f7c96a 68%, transparent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #ffe39f 72%, #2b210f),
+    color-mix(in srgb, #ffc95c 78%, #2b210f),
+    color-mix(in srgb, #f3a533 82%, #20160a)
+  );
+  color: #ffe7ba;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 14px 28px rgba(0, 0, 0, 0.4);
 }
 
 :global(:root[data-theme='dark'] .checkin-modal) {

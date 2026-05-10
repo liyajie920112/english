@@ -104,6 +104,20 @@ function maskAccount(account: string) {
 
 type AccountType = 'phone' | 'email';
 
+type CheckinPanel = {
+  signedToday: boolean;
+  streakDays: number;
+  monthSignedDateKeys: string[];
+  vipExpireAt: string | null;
+  vipPermanent: boolean;
+};
+
+type ShanghaiDateParts = {
+  year: number;
+  month: number;
+  day: number;
+};
+
 function publicUser(user: {
   id: number;
   name: string;
@@ -169,8 +183,183 @@ export class AuthService {
     }).format(date);
   }
 
-  private isSameShanghaiDay(left: Date, right: Date) {
-    return this.formatShanghaiDayKey(left) === this.formatShanghaiDayKey(right);
+  private getShanghaiDateParts(date: Date): ShanghaiDateParts {
+    const [year, month, day] = this.formatShanghaiDayKey(date).split('-').map((item) => Number(item));
+    return { year: year || 0, month: month || 1, day: day || 1 };
+  }
+
+  private toMonthKey(year: number, month: number) {
+    return `${year}-${String(month).padStart(2, '0')}`;
+  }
+
+  private previousMonth(year: number, month: number) {
+    if (month === 1) return { year: year - 1, month: 12 };
+    return { year, month: month - 1 };
+  }
+
+  private monthBefore(year: number, month: number, monthsBack: number) {
+    let cursorYear = year;
+    let cursorMonth = month;
+    for (let i = 0; i < monthsBack; i += 1) {
+      const prev = this.previousMonth(cursorYear, cursorMonth);
+      cursorYear = prev.year;
+      cursorMonth = prev.month;
+    }
+    return { year: cursorYear, month: cursorMonth };
+  }
+
+  private daysInMonth(year: number, month: number) {
+    return new Date(year, month, 0).getDate();
+  }
+
+  private normalizeBitString(dayBits?: string | null) {
+    const normalized = String(dayBits || '').replace(/[^01]/g, '');
+    if (normalized.length >= 31) return normalized.slice(0, 31);
+    return `${normalized}${'0'.repeat(31 - normalized.length)}`;
+  }
+
+  private isSignedInBits(dayBits: string, day: number) {
+    if (day < 1 || day > 31) return false;
+    return this.normalizeBitString(dayBits).charAt(day - 1) === '1';
+  }
+
+  private setSignedDay(dayBits: string, day: number) {
+    const current = this.normalizeBitString(dayBits).split('');
+    if (day >= 1 && day <= 31) {
+      current[day - 1] = '1';
+    }
+    return current.join('');
+  }
+
+  private expandMonthSignedDateKeys(year: number, month: number, dayBits: string) {
+    const bits = this.normalizeBitString(dayBits);
+    const maxDay = this.daysInMonth(year, month);
+    const monthKey = this.toMonthKey(year, month);
+    const signed: string[] = [];
+    for (let day = 1; day <= maxDay; day += 1) {
+      if (bits.charAt(day - 1) === '1') {
+        signed.push(`${monthKey}-${String(day).padStart(2, '0')}`);
+      }
+    }
+    return signed;
+  }
+
+  private calcStreakDaysFromMonthBits(
+    monthBitsMap: Map<string, string>,
+    today: ShanghaiDateParts,
+    maxMonths = 12,
+  ) {
+    let streakDays = 0;
+    let cursorYear = today.year;
+    let cursorMonth = today.month;
+    let cursorDay = today.day;
+    let traversedMonths = 0;
+
+    while (traversedMonths < maxMonths) {
+      const monthKey = this.toMonthKey(cursorYear, cursorMonth);
+      const bits = monthBitsMap.get(monthKey);
+      if (!bits) break;
+
+      if (!this.isSignedInBits(bits, cursorDay)) break;
+      streakDays += 1;
+      cursorDay -= 1;
+
+      if (cursorDay === 0) {
+        const prev = this.previousMonth(cursorYear, cursorMonth);
+        cursorYear = prev.year;
+        cursorMonth = prev.month;
+        cursorDay = this.daysInMonth(cursorYear, cursorMonth);
+        traversedMonths += 1;
+      }
+    }
+
+    return streakDays;
+  }
+
+  private async cleanupOldCheckins(userId: number, today: ShanghaiDateParts) {
+    const keepFrom = this.monthBefore(today.year, today.month, 11);
+    const keepFromMonthKey = this.toMonthKey(keepFrom.year, keepFrom.month);
+    await prisma.userCheckin.deleteMany({
+      where: {
+        userId,
+        monthKey: { lt: keepFromMonthKey },
+      },
+    });
+  }
+
+  private getShanghaiDayEnd(date: Date) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+      .format(date)
+      .split('-')
+      .map((item) => Number(item));
+    const [year, month, day] = parts;
+    if (!year || !month || !day) return new Date(date);
+    return new Date(Date.UTC(year, month - 1, day, 15, 59, 59, 999));
+  }
+
+  private resolvePanelMonth(input?: { year?: number; month?: number }) {
+    const now = new Date();
+    const fallbackYear = Number(this.formatShanghaiDayKey(now).slice(0, 4));
+    const fallbackMonth = Number(this.formatShanghaiDayKey(now).slice(5, 7));
+    const year = Number.isFinite(input?.year) ? Number(input?.year) : fallbackYear;
+    const month = Number.isFinite(input?.month) ? Number(input?.month) : fallbackMonth;
+    if (year < 2000 || year > 3000 || month < 1 || month > 12) {
+      throw new HttpError(400, '年月参数不合法');
+    }
+    return { year, month };
+  }
+
+  private async buildCheckinPanel(
+    user: { id: number; vipPermanent: boolean; vipExpireAt?: Date | null },
+    options?: { year?: number; month?: number },
+  ): Promise<CheckinPanel> {
+    const { year, month } = this.resolvePanelMonth(options);
+    const now = new Date();
+    const today = this.getShanghaiDateParts(now);
+    const todayMonthKey = this.toMonthKey(today.year, today.month);
+    const panelMonthKey = this.toMonthKey(year, month);
+
+    await this.cleanupOldCheckins(user.id, today);
+
+    const keepFrom = this.monthBefore(today.year, today.month, 11);
+    const keepFromMonthKey = this.toMonthKey(keepFrom.year, keepFrom.month);
+
+    const records = await prisma.userCheckin.findMany({
+      where: {
+        userId: user.id,
+        monthKey: {
+          gte: keepFromMonthKey,
+          lte: todayMonthKey,
+        },
+      },
+      select: {
+        monthKey: true,
+        dayBits: true,
+      },
+      orderBy: {
+        monthKey: 'desc',
+      },
+    });
+
+    const monthBitsMap = new Map(records.map((item) => [item.monthKey, this.normalizeBitString(item.dayBits)]));
+    const todayMonthBits = monthBitsMap.get(todayMonthKey) || this.normalizeBitString('');
+    const signedToday = this.isSignedInBits(todayMonthBits, today.day);
+    const streakDays = this.calcStreakDaysFromMonthBits(monthBitsMap, today);
+    const panelMonthBits = monthBitsMap.get(panelMonthKey) || this.normalizeBitString('');
+    const monthSignedDateKeys = this.expandMonthSignedDateKeys(year, month, panelMonthBits);
+
+    return {
+      signedToday,
+      streakDays,
+      monthSignedDateKeys,
+      vipExpireAt: user.vipExpireAt?.toISOString() || null,
+      vipPermanent: user.vipPermanent,
+    };
   }
 
   private normalizeAccount(account: string) {
@@ -614,40 +803,70 @@ export class AuthService {
     return publicUser(updated);
   }
 
+  async getCheckinPanel(authorization?: string | null, options?: { year?: number; month?: number }) {
+    const user = await this.requireSessionUser(authorization);
+    return this.buildCheckinPanel(user, options);
+  }
+
   async checkinVip(authorization?: string | null) {
     const user = await this.requireSessionUser(authorization);
     const now = new Date();
+    const today = this.getShanghaiDateParts(now);
+    const monthKey = this.toMonthKey(today.year, today.month);
+    const todayEnd = this.getShanghaiDayEnd(now);
 
-    if (user.vipLastCheckinAt && this.isSameShanghaiDay(user.vipLastCheckinAt, now)) {
-      return {
-        success: true,
-        alreadyCheckedIn: true,
-        user: publicUser(user),
-      };
-    }
+    await this.cleanupOldCheckins(user.id, today);
 
-    const updated = await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        vipLastCheckinAt: now,
-        ...(user.vipPermanent
-          ? {}
-          : {
-              vipExpireAt: (() => {
-                const base = user.vipExpireAt && user.vipExpireAt > now ? user.vipExpireAt : now;
-                const next = new Date(base);
-                next.setDate(next.getDate() + 1);
-                return next;
-              })(),
-            }),
-      },
-      select: USER_PUBLIC_SELECT,
+    const { updated, alreadyCheckedIn } = await prisma.$transaction(async (tx) => {
+      const existing = await tx.userCheckin.findUnique({
+        where: { userId_monthKey: { userId: user.id, monthKey } },
+        select: { id: true, dayBits: true },
+      });
+
+      const existedSignedToday = existing ? this.isSignedInBits(existing.dayBits, today.day) : false;
+      if (!existedSignedToday) {
+        if (existing) {
+          await tx.userCheckin.update({
+            where: { id: existing.id },
+            data: {
+              dayBits: this.setSignedDay(existing.dayBits, today.day),
+            },
+          });
+        } else {
+          await tx.userCheckin.create({
+            data: {
+              userId: user.id,
+              monthKey,
+              dayBits: this.setSignedDay(this.normalizeBitString(''), today.day),
+            },
+          });
+        }
+      }
+
+
+      const next = await tx.user.update({
+        where: { id: user.id },
+        data: {
+          vipLastCheckinAt: now,
+          ...(user.vipPermanent
+            ? {}
+            : {
+                vipExpireAt: user.vipExpireAt && user.vipExpireAt > todayEnd ? user.vipExpireAt : todayEnd,
+              }),
+        },
+        select: USER_PUBLIC_SELECT,
+      });
+
+      return { updated: next, alreadyCheckedIn: existedSignedToday };
     });
+
+    const checkinPanel = await this.buildCheckinPanel(updated);
 
     return {
       success: true,
-      alreadyCheckedIn: false,
+      alreadyCheckedIn,
       user: publicUser(updated),
+      checkinPanel,
     };
   }
 

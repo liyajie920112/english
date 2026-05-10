@@ -38,6 +38,7 @@ const FIELD_LABELS: Record<string, string> = {
   title: '标题',
   description: '描述',
   courseName: '课程名称',
+  quoteDate: '金句日期',
   resourceLink: '课程资料网盘链接',
   courseSummary: '课程简介',
   learningGoals: '学习目标',
@@ -73,6 +74,8 @@ const FIELD_LABELS: Record<string, string> = {
   sentenceId: '句子',
   wrongCount: '错误次数',
   type: '类型',
+  source: '来源',
+  status: '状态',
   meta: '扩展信息',
   currentPracticeItemIndex: '当前练习项序号',
   completedSentencePublicId: '已完成句子',
@@ -688,6 +691,39 @@ export const createSentenceSchema = z.object({
 
 export const updateSentenceSchema = createSentenceSchema.partial();
 
+export const dailyQuoteDateSchema = z
+  .string({ error: '金句日期不能为空' })
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, { message: '金句日期格式不正确' });
+
+export const dailyQuoteSourceSchema = z.enum(['ai', 'manual'], {
+  error: '来源取值不合法',
+});
+
+export const dailyQuoteStatusSchema = z.enum(['active', 'disabled'], {
+  error: '状态取值不合法',
+});
+
+export const dailyQuoteListQuerySchema = z
+  .object({
+    from: dailyQuoteDateSchema.optional(),
+    to: dailyQuoteDateSchema.optional(),
+  })
+  .strict();
+
+export const createDailyQuoteSchema = z.object({
+  quoteDate: dailyQuoteDateSchema,
+  englishText: requiredString('英文内容', 500),
+  chineseText: requiredString('中文内容', 500),
+  author: optionalTrimmedString('作者', 120),
+  source: dailyQuoteSourceSchema.optional(),
+  status: dailyQuoteStatusSchema.optional(),
+});
+
+export const updateDailyQuoteSchema = createDailyQuoteSchema.partial().refine((value) => Object.keys(value).length > 0, {
+  message: '至少需要一个更新字段',
+});
+
 export const createLearnedCourseSchema = z.object({
   courseId: positiveInt('课程'),
 });
@@ -807,6 +843,12 @@ export type CreateChapterInput = z.infer<typeof createChapterSchema>;
 export type UpdateChapterInput = z.infer<typeof updateChapterSchema>;
 export type CreateSentenceInput = z.infer<typeof createSentenceSchema>;
 export type UpdateSentenceInput = z.infer<typeof updateSentenceSchema>;
+export type DailyQuoteDate = z.infer<typeof dailyQuoteDateSchema>;
+export type DailyQuoteSource = z.infer<typeof dailyQuoteSourceSchema>;
+export type DailyQuoteStatus = z.infer<typeof dailyQuoteStatusSchema>;
+export type DailyQuoteListQuery = z.infer<typeof dailyQuoteListQuerySchema>;
+export type CreateDailyQuoteInput = z.infer<typeof createDailyQuoteSchema>;
+export type UpdateDailyQuoteInput = z.infer<typeof updateDailyQuoteSchema>;
 export type CreateLearnedCourseInput = z.infer<typeof createLearnedCourseSchema>;
 export type CreateLearnedCourseByPublicIdInput = z.infer<typeof createLearnedCourseByPublicIdSchema>;
 export type CreateCourseRequestInput = z.infer<typeof createCourseRequestSchema>;

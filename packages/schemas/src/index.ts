@@ -37,6 +37,11 @@ const FIELD_LABELS: Record<string, string> = {
   sentencePublicId: '句子',
   title: '标题',
   description: '描述',
+  courseName: '课程名称',
+  resourceLink: '课程资料网盘链接',
+  courseSummary: '课程简介',
+  learningGoals: '学习目标',
+  targetAudience: '适合人群',
   courseId: '课程',
   userId: '用户',
   chapterId: '章节',
@@ -691,6 +696,19 @@ export const createLearnedCourseByPublicIdSchema = z.object({
   coursePublicId: coursePublicIdSchema,
 });
 
+export const createCourseRequestSchema = z.object({
+  courseName: requiredString('课程名称', 100),
+  resourceLink: z
+    .string({ error: '课程资料网盘链接不能为空' })
+    .trim()
+    .min(1, { message: '课程资料网盘链接不能为空' })
+    .url({ message: '课程资料网盘链接格式不正确' })
+    .max(500, { message: '课程资料网盘链接长度不能超过500个字符' }),
+  courseSummary: requiredString('课程简介', 50),
+  learningGoals: requiredString('学习目标', 50),
+  targetAudience: requiredString('适合人群', 50),
+});
+
 export const completeChapterPracticeSchema = z.object({
   chapterId: positiveInt('章节'),
   practiceMode: practiceModeSchema,
@@ -791,6 +809,7 @@ export type CreateSentenceInput = z.infer<typeof createSentenceSchema>;
 export type UpdateSentenceInput = z.infer<typeof updateSentenceSchema>;
 export type CreateLearnedCourseInput = z.infer<typeof createLearnedCourseSchema>;
 export type CreateLearnedCourseByPublicIdInput = z.infer<typeof createLearnedCourseByPublicIdSchema>;
+export type CreateCourseRequestInput = z.infer<typeof createCourseRequestSchema>;
 export type CompleteChapterPracticeInput = z.infer<typeof completeChapterPracticeSchema>;
 export type CompleteChapterPracticeByPublicIdInput = z.infer<typeof completeChapterPracticeByPublicIdSchema>;
 export type TouchChapterPracticeInput = z.infer<typeof touchChapterPracticeSchema>;

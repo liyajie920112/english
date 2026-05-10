@@ -1,95 +1,130 @@
 <script setup lang="ts">
-import { Icon } from '@iconify/vue';
 import { computed, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
-import { getLearnedCoursesOverview, getReviewBook } from '../api/content';
-import type { LearnedCourseOverview, ReviewBookItem } from '../api/types';
+import { Icon } from '@iconify/vue';
+import { getLearnedCoursesOverview } from '../api/content';
+import type { LearnedCourseOverview } from '../api/types';
 import WebShell from '../components/WebShell.vue';
-import { writePracticeLaunch } from '../utils/practiceLaunch';
+import { useAuth } from '../composables/useAuth';
+import { useRouter } from 'vue-router';
 
+const { currentUser, ensureAuthLoaded } = useAuth();
 const router = useRouter();
 const courses = ref<LearnedCourseOverview[]>([]);
-const reviewItems = ref<ReviewBookItem[]>([]);
-const loading = ref(true);
-const errorMessage = ref('');
+const coverThemes = [
+  'from-[#fff6dc] via-[#f8f3e8] to-[#e7f0ff]',
+  'from-[#eef7ff] via-[#f7fbff] to-[#e8edf9]',
+  'from-[#fff4ec] via-[#f8f3ef] to-[#edf5ff]',
+  'from-[#f4f7ff] via-[#f6f5f4] to-[#e7eef8]',
+];
 
-onMounted(loadHomeData);
+onMounted(() => {
+  void ensureAuthLoaded();
+  void loadRecentCourses();
+});
 
-async function loadHomeData() {
-  loading.value = true;
-  errorMessage.value = '';
+const userDisplayName = computed(() => currentUser.value?.name?.trim() || '学习者');
+
+const userAvatarUrl = computed(() => {
+  const avatar = currentUser.value?.avatarUrl?.trim();
+  if (avatar) return avatar;
+  return `https://ui-avatars.com/api/?name=${encodeURIComponent(userDisplayName.value)}&background=2f7cf6&color=fff`;
+});
+
+const userTier = computed<'FREE' | 'VIP' | 'PERMANENT_VIP'>(() => {
+  const user = currentUser.value as Record<string, unknown> | null;
+  if (!user) return 'FREE';
+
+  const permanentVip =
+    user.isPermanentVip ??
+    user.permanentVip ??
+    user.vipPermanent ??
+    user.vipLifetime ??
+    user.isLifetimeVip ??
+    user.membershipPermanent;
+
+  if (permanentVip === true) return 'PERMANENT_VIP';
+
+  const vipExpireRaw =
+    user.vipExpireAt ??
+    user.vipExpiresAt ??
+    user.vipExpiredAt ??
+    user.vipEndAt ??
+    user.membershipExpireAt ??
+    user.membershipExpiresAt;
+
+  if (typeof vipExpireRaw === 'string' || typeof vipExpireRaw === 'number') {
+    const expireAt = new Date(vipExpireRaw).getTime();
+    if (Number.isFinite(expireAt) && expireAt > Date.now()) return 'VIP';
+    return 'FREE';
+  }
+
+  const rawLevel =
+    user.userLevel ?? user.membershipLevel ?? user.memberLevel ?? user.plan ?? user.tier ?? user.level ?? null;
+  if (typeof rawLevel === 'string') {
+    const normalized = rawLevel.trim().toUpperCase();
+    if (normalized.includes('VIP')) return 'VIP';
+  }
+
+  const rawIsVip = user.isVip;
+  if (typeof rawIsVip === 'boolean') return rawIsVip ? 'VIP' : 'FREE';
+
+  return 'FREE';
+});
+
+const userTierLabel = computed(() => {
+  if (userTier.value === 'PERMANENT_VIP') return '永久VIP';
+  if (userTier.value === 'VIP') return 'VIP';
+  return '免费用户';
+});
+
+const greetingText = computed(() => {
+  const hour = new Date().getHours();
+  if (hour < 12) return '上午好';
+  if (hour < 18) return '下午好';
+  return '晚上好';
+});
+
+const statsRange = ref<'today' | 'week' | 'month'>('today');
+
+const statsByRange = {
+  today: [
+    { label: '学习时长', value: '36 分钟', icon: 'solar:clock-circle-bold-duotone' },
+    { label: '完成练习', value: '6 次', icon: 'solar:check-circle-bold-duotone' },
+    { label: '累计练习', value: '128 题', icon: 'solar:document-text-bold-duotone' },
+    { label: '连续天数', value: '12 天', icon: 'solar:fire-bold-duotone' },
+  ],
+  week: [
+    { label: '学习时长', value: '280 分钟', icon: 'solar:clock-circle-bold-duotone' },
+    { label: '完成练习', value: '41 次', icon: 'solar:check-circle-bold-duotone' },
+    { label: '累计练习', value: '926 题', icon: 'solar:document-text-bold-duotone' },
+    { label: '连续天数', value: '12 天', icon: 'solar:fire-bold-duotone' },
+  ],
+  month: [
+    { label: '学习时长', value: '1120 分钟', icon: 'solar:clock-circle-bold-duotone' },
+    { label: '完成练习', value: '162 次', icon: 'solar:check-circle-bold-duotone' },
+    { label: '累计练习', value: '3510 题', icon: 'solar:document-text-bold-duotone' },
+    { label: '连续天数', value: '12 天', icon: 'solar:fire-bold-duotone' },
+  ],
+} as const;
+
+const currentStats = computed(() => statsByRange[statsRange.value]);
+
+const recentCourses = computed(() =>
+  courses.value
+    .filter((item) => Boolean(item.lastPracticedAt))
+    .sort((a, b) => new Date(b.lastPracticedAt as string).getTime() - new Date(a.lastPracticedAt as string).getTime())
+    .slice(0, 4),
+);
+
+async function loadRecentCourses() {
   try {
-    const [courseResult, reviewResult] = await Promise.allSettled([getLearnedCoursesOverview(), getReviewBook()]);
-    if (courseResult.status === 'fulfilled') courses.value = courseResult.value;
-    else throw courseResult.reason;
-    reviewItems.value = reviewResult.status === 'fulfilled' ? reviewResult.value : [];
-  } catch (error: any) {
-    errorMessage.value = error?.message || '主页加载失败，请稍后重试';
-  } finally {
-    loading.value = false;
+    courses.value = await getLearnedCoursesOverview();
+  } catch {
+    courses.value = [];
   }
 }
 
-function lastPracticedTime(course: LearnedCourseOverview) {
-  return course.lastPracticedAt ? new Date(course.lastPracticedAt).getTime() : 0;
-}
-
-const sortedCourses = computed(() =>
-  [...courses.value].sort((a, b) => {
-    const timeDiff = lastPracticedTime(b) - lastPracticedTime(a);
-    if (timeDiff !== 0) return timeDiff;
-    return (b.progressPercent || 0) - (a.progressPercent || 0);
-  }),
-);
-
-const continueCourse = computed(() => sortedCourses.value[0] || null);
-const continueChapter = computed(() => continueCourse.value?.continueChapter || null);
-const quickCourses = computed(() => sortedCourses.value.slice(0, 4));
-const recentReviewItems = computed(() => reviewItems.value.slice(0, 3));
-const joinedCourseCount = computed(() => courses.value.length);
-const completedChapterCount = computed(() => courses.value.reduce((sum, course) => sum + (course.completedChapterCount || 0), 0));
-const todayPracticeSeconds = computed(() => courses.value.reduce((sum, course) => sum + (course.todayPracticeSeconds || 0), 0));
-const totalChapterCount = computed(() => courses.value.reduce((sum, course) => sum + (course.chapterCount || 0), 0));
-
-const overviewStats = computed(() => [
-  {
-    label: '今日时长',
-    value: formatDuration(todayPracticeSeconds.value),
-    icon: 'solar:clock-circle-linear',
-    tone: 'blue',
-  },
-  {
-    label: '已加入课程',
-    value: joinedCourseCount.value,
-    icon: 'solar:book-bookmark-linear',
-    tone: 'ink',
-  },
-  {
-    label: '完成章节',
-    value: `${completedChapterCount.value}/${totalChapterCount.value}`,
-    icon: 'solar:check-circle-linear',
-    tone: 'green',
-  },
-  {
-    label: '待复习句子',
-    value: reviewItems.value.length,
-    icon: 'solar:notebook-bookmark-linear',
-    tone: 'orange',
-  },
-]);
-
-function formatDuration(seconds: number) {
-  if (!seconds) return '0秒';
-  const minutes = Math.floor(seconds / 60);
-  const restSeconds = seconds % 60;
-  if (!minutes) return `${restSeconds}秒`;
-  const hours = Math.floor(minutes / 60);
-  const restMinutes = minutes % 60;
-  if (!hours) return restSeconds ? `${minutes}分${restSeconds}秒` : `${minutes}分钟`;
-  return restMinutes ? `${hours}小时${restMinutes}分钟` : `${hours}小时`;
-}
-
-function formatRelativeTime(value?: string | null) {
+function formatLastPractice(value?: string | null) {
   if (!value) return '还未开始';
   const diff = Date.now() - new Date(value).getTime();
   const minutes = Math.max(0, Math.floor(diff / 60000));
@@ -101,718 +136,646 @@ function formatRelativeTime(value?: string | null) {
   return `${days}天前`;
 }
 
-function goMine() {
-  router.push({ name: 'mine' });
-}
-
-function goPlaza() {
-  router.push({ name: 'plaza' });
-}
-
-function goReviewBook() {
-  router.push({ name: 'review-book' });
+function getTheme(index: number) {
+  return coverThemes[index % coverThemes.length];
 }
 
 function openCourse(coursePublicId: string) {
   router.push({ name: 'course-mine', params: { coursePublicId } });
 }
 
-function startContinueLearning() {
-  if (!continueCourse.value) {
-    goPlaza();
-    return;
-  }
-
-  if (!continueChapter.value) {
-    openCourse(continueCourse.value.publicId);
-    return;
-  }
-
-  writePracticeLaunch(continueChapter.value.publicId, {
-    coursePublicId: continueCourse.value.publicId,
-    source: 'mine',
-    start: 'resume',
-  });
-  router.push({ name: 'practice', params: { chapterPublicId: continueChapter.value.publicId } });
-}
 </script>
 
 <template>
   <WebShell active-menu="home">
-    <div class="home-page">
-      <Transition name="home-fade" mode="out-in">
-        <section v-if="loading" key="loading" class="home-state-panel">
-          <span class="loading loading-dots loading-lg text-primary"></span>
-          <p>正在整理你的学习桌面...</p>
-        </section>
-
-        <section v-else-if="errorMessage" key="error" class="home-state-panel">
-          <Icon icon="solar:danger-circle-linear" />
-          <h2>主页暂时没有加载出来</h2>
-          <p>{{ errorMessage }}</p>
-          <button type="button" class="home-primary-btn" @click="loadHomeData">重新加载</button>
-        </section>
-
-        <div v-else key="content" class="home-content">
-          <section class="today-panel">
-            <div class="today-copy">
-              <span class="eyebrow">TODAY</span>
-              <h1>今天继续哪一课？</h1>
-              <p v-if="continueCourse && continueChapter">
-                上次学到「{{ continueChapter.title }}」，继续后会从你的当前进度进入练习。
-              </p>
-              <p v-else-if="continueCourse">
-                你已经加入课程「{{ continueCourse.title }}」，先进入课程详情选择章节开始。
-              </p>
-              <p v-else>挑一门适合你的课程，今天就从第一句开始。</p>
-              <div class="today-actions">
-                <button type="button" class="home-primary-btn" @click="startContinueLearning">
-                  <Icon icon="solar:play-bold" />
-                  {{ continueCourse ? '继续学习' : '去课程商店' }}
-                </button>
-                <button type="button" class="home-secondary-btn" @click="goMine">
-                  <Icon icon="solar:folder-with-files-linear" />
-                  查看课程包
-                </button>
-              </div>
-            </div>
-
-            <article class="today-card">
-              <div class="today-card-head">
-                <span class="today-card-icon"><Icon icon="solar:book-2-bold-duotone" /></span>
-                <span>{{ continueCourse ? formatRelativeTime(continueCourse.lastPracticedAt) : '等待开始' }}</span>
-              </div>
-              <h2>{{ continueCourse?.title || '还没有加入课程' }}</h2>
-              <p>{{ continueChapter?.title || '去课程商店挑选一门课程，主页会自动生成学习入口。' }}</p>
-              <div class="today-progress-line">
-                <span>课程进度</span>
-                <strong>{{ continueCourse?.progressPercent || 0 }}%</strong>
-              </div>
-              <div class="home-progress-track">
-                <div :style="{ width: `${continueCourse?.progressPercent || 0}%` }"></div>
-              </div>
-              <div v-if="continueChapter" class="sentence-chip">
-                <Icon icon="solar:check-circle-linear" />
-                本节已练 {{ continueChapter.practicedSentenceCount || 0 }}/{{ continueChapter.sentenceCount || 0 }} 句
-              </div>
-            </article>
-          </section>
-
-          <section class="overview-grid">
-            <article v-for="item in overviewStats" :key="item.label" class="overview-card" :data-tone="item.tone">
-              <span class="overview-icon"><Icon :icon="item.icon" /></span>
-              <div>
-                <p>{{ item.label }}</p>
-                <strong>{{ item.value }}</strong>
-              </div>
-            </article>
-          </section>
-
-          <div class="home-main-grid">
-            <section class="review-panel">
-              <div class="section-head">
-                <div>
-                  <span class="eyebrow">REVIEW</span>
-                  <h2>复习提醒</h2>
-                </div>
-                <button type="button" @click="goReviewBook">进入复习本</button>
-              </div>
-
-              <div v-if="recentReviewItems.length" class="review-list">
-                <article v-for="item in recentReviewItems" :key="item.sentencePublicId" class="review-item" @click="goReviewBook">
-                  <div class="review-count">{{ item.wrongCount }}</div>
-                  <div class="review-text">
-                    <strong>{{ item.sentence.englishText }}</strong>
-                    <p>{{ item.sentence.chineseText || item.sentence.chapter.title }}</p>
-                  </div>
-                </article>
-              </div>
-              <div v-else class="soft-empty">
-                <Icon icon="solar:cup-first-linear" />
-                <p>今天没有待复习句子，保持这个节奏就很好。</p>
-              </div>
-            </section>
-
-            <section class="discover-panel">
-              <span class="eyebrow">DISCOVER</span>
-              <h2>发现新课程</h2>
-              <p>课程商店会继续补充适合不同阶段的英语练习内容。想换个主题时，可以从这里开始。</p>
-              <button type="button" class="home-secondary-btn" @click="goPlaza">
-                <Icon icon="solar:shop-2-linear" />
-                去课程商店看看
-              </button>
-            </section>
+    <main class="home-empty">
+      <section class="user-card">
+        <img class="user-avatar-image" :src="userAvatarUrl" :alt="userDisplayName" />
+        <div class="user-meta">
+          <h2>{{ userDisplayName }}，{{ greetingText }}</h2>
+          <div class="user-tier-row">
+            <span
+              class="tier-badge"
+              :class="userTier === 'PERMANENT_VIP' ? 'tier-permanent' : userTier === 'VIP' ? 'tier-vip' : 'tier-free'"
+            >
+              {{ userTierLabel }}
+            </span>
           </div>
-
-          <section class="quick-course-panel">
-            <div class="section-head">
-              <div>
-                <span class="eyebrow">MY COURSES</span>
-                <h2>我的课程快捷入口</h2>
-              </div>
-              <button type="button" @click="goMine">全部课程</button>
-            </div>
-
-            <div v-if="quickCourses.length" class="quick-course-grid">
-              <article v-for="course in quickCourses" :key="course.publicId" class="quick-course-card" @click="openCourse(course.publicId)">
-                <figure>
-                  <img v-if="course.coverUrl" :src="course.coverUrl" :alt="course.title" />
-                  <Icon v-else icon="solar:book-2-bold-duotone" />
-                </figure>
-                <div class="quick-course-body">
-                  <span>{{ course.completedChapterCount }}/{{ course.chapterCount }} 课节</span>
-                  <h3>{{ course.title }}</h3>
-                  <div class="home-progress-track small">
-                    <div :style="{ width: `${course.progressPercent || 0}%` }"></div>
-                  </div>
-                </div>
-              </article>
-            </div>
-            <div v-else class="soft-empty wide">
-              <Icon icon="solar:folder-open-linear" />
-              <p>课程包还是空的。添加课程后，这里会显示最常用的学习入口。</p>
-            </div>
-          </section>
         </div>
-      </Transition>
-    </div>
+        <div class="quote-panel">
+          <span class="quote-icon"><Icon icon="solar:book-2-bold-duotone" /></span>
+          <div class="quote-content">
+            <span class="quote-label">每日金句</span>
+            <p class="quote-text">Little by little, one travels far.</p>
+          </div>
+        </div>
+        <div class="quota-panel">
+          <span class="quota-icon"><Icon icon="solar:clock-circle-bold-duotone" /></span>
+          <div class="quota-text">
+            <span class="quota-label">今日配额</span>
+            <strong class="quota-value">36 / 60 分钟</strong>
+          </div>
+        </div>
+        <button type="button" class="checkin-btn">签到获取VIP</button>
+      </section>
+
+      <section class="stats-card">
+        <div class="stats-head">
+          <h3>统计信息</h3>
+          <div class="stats-tabs">
+            <button type="button" :class="{ active: statsRange === 'today' }" @click="statsRange = 'today'">今天</button>
+            <button type="button" :class="{ active: statsRange === 'week' }" @click="statsRange = 'week'">本周</button>
+            <button type="button" :class="{ active: statsRange === 'month' }" @click="statsRange = 'month'">本月</button>
+          </div>
+        </div>
+        <div class="stats-grid">
+          <article v-for="item in currentStats" :key="item.label" class="stats-item">
+            <span class="stats-item-icon"><Icon :icon="item.icon" /></span>
+            <div class="stats-item-body">
+              <p>{{ item.label }}</p>
+              <strong>{{ item.value }}</strong>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="recent-card">
+        <div class="recent-head">
+          <h3>最近练习</h3>
+        </div>
+        <div v-if="recentCourses.length" class="recent-grid">
+          <article
+            v-for="(course, idx) in recentCourses"
+            :key="course.publicId"
+            class="mine-course-card group"
+            @click="openCourse(course.publicId)"
+          >
+            <figure class="course-cover bg-gradient-to-br" :class="getTheme(idx)">
+              <img v-if="course.coverUrl" :src="course.coverUrl" :alt="course.title" />
+              <div v-else class="fallback-cover">
+                <Icon icon="solar:book-2-bold-duotone" />
+                <span>小鸟英语</span>
+              </div>
+            </figure>
+            <div class="course-body">
+              <div class="course-card-meta">
+                <div class="course-study-line">
+                  <span>已学 {{ course.progressPercent }}%</span>
+                  <i></i>
+                  <span>{{ course.completedChapterCount }}/{{ course.chapterCount }} 课节</span>
+                </div>
+                <span>{{ formatLastPractice(course.lastPracticedAt) }}</span>
+              </div>
+              <div class="course-divider"></div>
+              <div class="course-title-row">
+                <h2>{{ course.title }}</h2>
+              </div>
+            </div>
+          </article>
+        </div>
+        <div v-else class="recent-empty">暂无最近练习课程</div>
+      </section>
+
+    </main>
   </WebShell>
 </template>
 
 <style scoped>
-.home-page {
-  width: min(100%, 1440px);
-  max-width: 1440px;
+.home-empty {
+  width: min(100%, 1280px);
+  min-height: auto;
   margin: 0 auto;
-  color: var(--color-base-content);
-}
-
-.home-content {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.today-panel,
-.overview-card,
-.review-panel,
-.discover-panel,
-.quick-course-panel,
-.home-state-panel {
-  border: 1px solid color-mix(in srgb, var(--color-base-content) 8%, transparent);
-  background: color-mix(in srgb, var(--color-base-100) 84%, var(--color-base-200));
-  box-shadow: 0 18px 44px color-mix(in srgb, var(--color-base-content) 5%, transparent);
-}
-
-.today-panel {
-  position: relative;
+  padding: 8px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 430px);
-  gap: 24px;
-  overflow: hidden;
-  border-radius: 18px;
-  padding: clamp(24px, 3vw, 42px);
+  gap: 10px;
+  grid-auto-rows: max-content;
 }
 
-.today-panel::before {
-  content: '';
-  position: absolute;
-  inset: auto -8% -44% 42%;
-  height: 300px;
-  border-radius: 999px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--color-primary) 20%, transparent), transparent 68%);
-  pointer-events: none;
-}
-
-.today-copy,
-.today-card {
-  position: relative;
-  z-index: 1;
-}
-
-.eyebrow {
-  display: inline-flex;
-  color: color-mix(in srgb, var(--color-base-content) 42%, transparent);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.24em;
-}
-
-.today-copy h1 {
-  margin-top: 14px;
-  max-width: 720px;
-  font-size: clamp(34px, 4vw, 56px);
-  font-weight: 750;
-  line-height: 1.02;
-  letter-spacing: -1.5px;
-}
-
-.today-copy p {
-  margin-top: 16px;
-  max-width: 620px;
-  color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 1.8;
-}
-
-.today-actions {
+.user-card {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 26px;
-}
-
-.home-primary-btn,
-.home-secondary-btn {
-  display: inline-flex;
-  height: 42px;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 8px;
-  padding: 0 17px;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
-  transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
-}
-
-.home-primary-btn {
-  border: 1px solid transparent;
-  background: var(--color-primary);
-  color: var(--color-primary-content);
-  box-shadow: 0 12px 26px color-mix(in srgb, var(--color-primary) 18%, transparent);
-}
-
-.home-secondary-btn {
-  border: 1px solid color-mix(in srgb, var(--color-base-content) 9%, transparent);
-  background: color-mix(in srgb, var(--color-base-100) 76%, transparent);
-  color: var(--color-base-content);
-}
-
-.home-primary-btn:hover,
-.home-secondary-btn:hover {
-  transform: translateY(-1px);
-}
-
-.home-primary-btn:hover {
-  background: color-mix(in srgb, var(--color-primary) 82%, #000);
-}
-
-.today-card {
-  align-self: stretch;
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--color-base-100) 82%, transparent);
-  padding: 22px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-base-content) 7%, transparent);
-}
-
-.today-card-head,
-.today-progress-line,
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.today-card-head {
-  color: color-mix(in srgb, var(--color-base-content) 48%, transparent);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.today-card-icon {
-  display: inline-grid;
-  width: 38px;
-  height: 38px;
-  place-items: center;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-base-100));
-  color: var(--color-primary);
-  font-size: 22px;
-}
-
-.today-card h2 {
-  margin-top: 22px;
-  font-size: 22px;
-  font-weight: 750;
-  line-height: 1.25;
-  letter-spacing: -0.4px;
-}
-
-.today-card p {
-  min-height: 48px;
-  margin-top: 10px;
-  color: color-mix(in srgb, var(--color-base-content) 58%, transparent);
-  font-size: 14px;
-  line-height: 1.7;
-}
-
-.today-progress-line {
-  margin-top: 18px;
-  color: color-mix(in srgb, var(--color-base-content) 52%, transparent);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.today-progress-line strong {
-  color: var(--color-base-content);
-  font-size: 20px;
-}
-
-.home-progress-track {
-  height: 7px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-base-content) 9%, transparent);
-}
-
-.home-progress-track > div {
-  height: 100%;
-  border-radius: inherit;
-  background: var(--color-primary);
-  transition: width 0.24s ease;
-}
-
-.home-progress-track.small {
-  height: 5px;
-  margin-top: 12px;
-}
-
-.sentence-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 16px;
-  border-radius: 999px;
-  background: color-mix(in srgb, #18b981 12%, var(--color-base-100));
-  color: #118660;
-  padding: 6px 10px;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.overview-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.overview-card {
-  display: flex;
-  min-height: 98px;
   align-items: center;
   gap: 14px;
   border-radius: 14px;
-  padding: 18px;
+  border: 1px solid #e7edf8;
+  background: #ffffff;
+  box-shadow: 0 8px 22px rgba(36, 72, 142, 0.08);
+  padding: 16px;
 }
 
-.overview-icon {
-  display: inline-grid;
-  width: 44px;
-  height: 44px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 13px;
-  color: var(--tone-color, var(--color-primary));
-  background: color-mix(in srgb, var(--tone-color, var(--color-primary)) 12%, var(--color-base-100));
-  font-size: 23px;
-}
-
-.overview-card[data-tone='blue'] { --tone-color: var(--color-primary); }
-.overview-card[data-tone='green'] { --tone-color: #18b981; }
-.overview-card[data-tone='orange'] { --tone-color: #f59e0b; }
-.overview-card[data-tone='ink'] { --tone-color: color-mix(in srgb, var(--color-base-content) 78%, transparent); }
-
-.overview-card p {
-  color: color-mix(in srgb, var(--color-base-content) 52%, transparent);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.overview-card strong {
-  display: block;
-  margin-top: 5px;
-  font-size: 24px;
-  font-weight: 800;
-  letter-spacing: -0.7px;
-}
-
-.home-main-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr);
-  gap: 16px;
-}
-
-.review-panel,
-.discover-panel,
-.quick-course-panel {
-  border-radius: 16px;
-  padding: 22px;
-}
-
-.section-head h2,
-.discover-panel h2 {
-  margin-top: 6px;
-  font-size: 22px;
-  font-weight: 750;
-  letter-spacing: -0.45px;
-}
-
-.section-head button {
-  height: 32px;
-  border: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-primary) 9%, var(--color-base-100));
-  color: var(--color-primary);
-  padding: 0 13px;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.review-list {
-  display: grid;
-  gap: 10px;
-  margin-top: 18px;
-}
-
-.review-item {
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
-  gap: 12px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--color-base-200) 62%, var(--color-base-100));
-  padding: 13px;
-  cursor: pointer;
-  transition: transform 0.16s ease, background 0.16s ease;
-}
-
-.review-item:hover {
-  transform: translateY(-1px);
-  background: color-mix(in srgb, var(--color-primary) 8%, var(--color-base-100));
-}
-
-.review-count {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border-radius: 999px;
-  background: color-mix(in srgb, #f59e0b 12%, var(--color-base-100));
-  color: #b35c00;
-  font-size: 14px;
-  font-weight: 800;
-}
-
-.review-text {
+.user-meta {
+  flex: 1 1 auto;
   min-width: 0;
 }
 
-.review-text strong {
-  display: block;
-  overflow: hidden;
-  color: var(--color-base-content);
-  font-size: 14px;
+.user-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: linear-gradient(140deg, #5ea4ff, #2f7cf6);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+
+.user-avatar-image {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  object-fit: cover;
+  border: 1px solid #dfe8f8;
+  background: #eff4fd;
+}
+
+.user-meta h2 {
+  margin: 0;
+  font-size: 20px;
   font-weight: 750;
-  text-overflow: ellipsis;
+  letter-spacing: 0;
+}
+
+.user-tier-row {
+  margin-top: 6px;
+}
+
+.tier-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  border-radius: 999px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.tier-free {
+  border: 1px solid #d8e1ef;
+  background: linear-gradient(145deg, #f7f9fd, #eff4fb);
+  color: #5b6b84;
+}
+
+.tier-vip {
+  border: 1px solid #f3d08c;
+  background: linear-gradient(140deg, #fff7de, #ffe6b3);
+  color: #8e5b10;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.tier-permanent {
+  border: 1px solid #e8a74a;
+  background: linear-gradient(140deg, #ffe8b0, #ffc86b);
+  color: #6d3f05;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 4px 10px rgba(232, 167, 74, 0.28);
+}
+
+.quota-panel {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding-right: 0;
+}
+
+.quote-panel {
+  flex: 1.2 1 auto;
+  min-width: 220px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px;
+}
+
+.quote-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #ebfbf5, #dcf7ee);
+  color: #1f9b74;
+  font-size: 32px;
+}
+
+.quote-content {
+  display: grid;
+  gap: 4px;
+}
+
+.quote-label {
+  color: #7c8ca4;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.quote-text {
+  margin: 0;
+  color: #344a72;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.quota-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #e9f2ff, #f5f9ff);
+  color: #2f7cf6;
+  font-size: 32px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 8px 18px rgba(47, 124, 246, 0.18);
+}
+
+.quota-text {
+  display: grid;
+  gap: 4px;
+}
+
+.quota-label {
+  color: #73839c;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.quota-value {
+  color: #1f3f78;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0;
   white-space: nowrap;
 }
 
-.review-text p,
-.discover-panel p {
-  margin-top: 5px;
-  color: color-mix(in srgb, var(--color-base-content) 58%, transparent);
-  font-size: 13px;
-  line-height: 1.65;
+.checkin-btn {
+  height: 38px;
+  border-radius: 12px;
+  border: 1px solid #2f7cf6;
+  background: linear-gradient(135deg, #52a3ff, #2f7cf6 48%, #275ee8);
+  color: #fff;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 10px 20px rgba(47, 124, 246, 0.32);
+  transition:
+    transform 140ms ease,
+    box-shadow 180ms ease,
+    filter 180ms ease;
 }
 
-.discover-panel {
+.checkin-btn:hover {
+  transform: translateY(-1px) scale(1.01);
+  filter: saturate(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    0 14px 28px rgba(47, 124, 246, 0.42);
+}
+
+.stats-card {
+  border-radius: 14px;
+  border: 1px solid #e7edf8;
+  background: #ffffff;
+  box-shadow: 0 8px 22px rgba(36, 72, 142, 0.08);
+  padding: 16px;
+}
+
+
+.stats-head {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  background:
-    radial-gradient(circle at 90% 12%, color-mix(in srgb, var(--color-primary) 14%, transparent), transparent 34%),
-    color-mix(in srgb, var(--color-base-100) 84%, var(--color-base-200));
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.discover-panel .home-secondary-btn {
-  margin-top: auto;
+.stats-head h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 760;
 }
 
-.quick-course-grid {
+.stats-tabs {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #f3f7ff;
+}
+
+.stats-tabs button {
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #61718a;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 0 12px;
+  cursor: pointer;
+}
+
+.stats-tabs button.active {
+  background: #2f7cf6;
+  color: #fff;
+}
+
+.stats-grid {
+  margin-top: 14px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  margin-top: 18px;
+  gap: 10px;
 }
 
-.quick-course-card {
-  overflow: hidden;
+.stats-item {
+  border: 1px solid #e7edf8;
+  border-radius: 12px;
+  background: #fbfdff;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stats-item-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-grid;
+  place-items: center;
+  background: #edf4ff;
+  color: #2f7cf6;
+  font-size: 20px;
+}
+
+.stats-item-body p {
+  margin: 0;
+  color: #74849c;
+  font-size: 12px;
+}
+
+.stats-item-body strong {
+  display: block;
+  margin-top: 4px;
+  color: #1f3f78;
+  font-size: 16px;
+}
+
+.recent-card {
   border-radius: 14px;
+  border: 1px solid #e7edf8;
+  background: #ffffff;
+  box-shadow: 0 8px 22px rgba(36, 72, 142, 0.08);
+  padding: 16px;
+}
+
+.recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.recent-head h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 760;
+}
+
+.recent-grid {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+.mine-course-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
   background: color-mix(in srgb, var(--color-base-100) 88%, var(--color-base-200));
   cursor: pointer;
   transition: transform 0.18s ease, box-shadow 0.18s ease;
+  box-shadow:
+    0 1px 2px rgba(20, 42, 84, 0.06),
+    0 8px 18px rgba(20, 42, 84, 0.06);
 }
 
-.quick-course-card:hover {
-  transform: translateY(-3px);
+.mine-course-card:hover {
+  transform: translateY(-4px);
   box-shadow: 0 16px 34px color-mix(in srgb, var(--color-base-content) 8%, transparent);
 }
 
-.quick-course-card figure {
-  display: grid;
-  aspect-ratio: 16 / 9;
-  place-items: center;
+.course-cover {
+  aspect-ratio: 16 / 8.65;
   overflow: hidden;
-  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-base-200));
-  color: var(--color-primary);
-  font-size: 42px;
+  border-radius: 16px 16px 0 0;
 }
 
-.quick-course-card img {
+.course-cover img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.quick-course-body {
-  padding: 14px;
-}
-
-.quick-course-body span {
-  color: color-mix(in srgb, var(--color-base-content) 48%, transparent);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.quick-course-body h3 {
-  display: -webkit-box;
-  min-height: 42px;
-  margin-top: 8px;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: 15px;
-  font-weight: 650;
-  line-height: 1.4;
-}
-
-.soft-empty,
-.home-state-panel {
+.fallback-cover {
   display: grid;
+  height: 100%;
   place-items: center;
-  text-align: center;
-}
-
-.soft-empty {
-  min-height: 160px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--color-base-200) 58%, var(--color-base-100));
-  color: color-mix(in srgb, var(--color-base-content) 58%, transparent);
-  padding: 24px;
-}
-
-.soft-empty.wide {
-  margin-top: 18px;
-}
-
-.soft-empty svg {
-  margin-bottom: 10px;
   color: var(--color-primary);
-  font-size: 34px;
-}
-
-.home-state-panel {
-  min-height: 420px;
-  border-radius: 16px;
-  padding: 48px;
-  color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
-}
-
-.home-state-panel > svg {
-  margin-bottom: 14px;
-  color: #ef4444;
-  font-size: 44px;
-}
-
-.home-state-panel h2 {
-  color: var(--color-base-content);
-  font-size: 22px;
   font-weight: 800;
 }
 
-.home-state-panel p {
-  margin-top: 8px;
-  font-size: 14px;
+.fallback-cover svg {
+  font-size: 42px;
 }
 
-.home-state-panel .home-primary-btn {
-  margin-top: 20px;
+.course-body {
+  padding: 16px 18px 20px;
 }
 
-.home-fade-enter-active,
-.home-fade-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
+.course-body h2 {
+  min-width: 0;
+  color: var(--color-base-content);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.32;
+  letter-spacing: -0.2px;
 }
 
-.home-fade-enter-from,
-.home-fade-leave-to {
-  opacity: 0;
-  transform: translateY(8px);
+.course-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: color-mix(in srgb, var(--color-base-content) 48%, transparent);
+  font-size: 13px;
+  font-weight: 600;
 }
 
-:root[data-theme='dark'] .today-panel,
-:root[data-theme='dark'] .overview-card,
-:root[data-theme='dark'] .review-panel,
-:root[data-theme='dark'] .discover-panel,
-:root[data-theme='dark'] .quick-course-panel,
-:root[data-theme='dark'] .home-state-panel {
-  background: color-mix(in srgb, var(--color-base-100) 78%, var(--color-base-200));
-  border-color: color-mix(in srgb, var(--color-base-content) 10%, transparent);
+.course-study-line {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  color: color-mix(in srgb, var(--color-base-content) 58%, transparent);
 }
 
-:root[data-theme='dark'] .today-card,
-:root[data-theme='dark'] .quick-course-card {
+.course-study-line span:first-child {
+  color: color-mix(in srgb, var(--color-base-content) 88%, transparent);
+  font-weight: 700;
+}
+
+.course-study-line i {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-base-content) 22%, transparent);
+}
+
+.course-divider {
+  height: 1px;
+  margin: 14px 0 16px;
+  background: color-mix(in srgb, var(--color-base-content) 8%, transparent);
+}
+
+.course-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.recent-empty {
+  margin-top: 12px;
+  border: 1px dashed #d7e2f4;
+  border-radius: 10px;
+  background: #f8fbff;
+  color: #6d7f99;
+  font-size: 13px;
+  text-align: center;
+  padding: 18px 12px;
+}
+
+:global(:root[data-theme='dark'] .user-card) {
+  border-color: color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  background: var(--color-base-100);
+}
+
+:global(:root[data-theme='dark'] .stats-card) {
+  border-color: color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  background: var(--color-base-100);
+}
+
+:global(:root[data-theme='dark'] .recent-card) {
+  border-color: color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  background: var(--color-base-100);
+}
+
+:global(:root[data-theme='dark'] .mine-course-card) {
   background: color-mix(in srgb, var(--color-base-100) 72%, var(--color-base-200));
 }
 
-:root[data-theme='dark'] .sentence-chip {
-  color: #5ee0ad;
+:global(:root[data-theme='dark'] .quota-label) {
+  color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
 }
 
-@media (max-width: 1180px) {
-  .today-panel,
-  .home-main-grid {
-    grid-template-columns: 1fr;
+:global(:root[data-theme='dark'] .quota-value) {
+  color: color-mix(in srgb, var(--color-base-content) 92%, transparent);
+}
+
+
+:global(:root[data-theme='dark'] .quote-label) {
+  color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
+}
+
+:global(:root[data-theme='dark'] .quote-text) {
+  color: color-mix(in srgb, var(--color-base-content) 88%, transparent);
+}
+
+:global(:root[data-theme='dark'] .quote-icon) {
+  background: color-mix(in srgb, #52d3aa 24%, var(--color-base-200));
+  color: #98efd0;
+}
+
+:global(:root[data-theme='dark'] .quota-icon) {
+  background: color-mix(in srgb, var(--color-primary) 18%, var(--color-base-200));
+  color: color-mix(in srgb, var(--color-primary) 82%, #fff);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 8px 18px rgba(0, 0, 0, 0.3);
+}
+
+:global(:root[data-theme='dark'] .checkin-btn) {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-primary) 72%, #7ec6ff),
+    color-mix(in srgb, var(--color-primary) 88%, #000)
+  );
+  border-color: color-mix(in srgb, var(--color-primary) 88%, #000);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 12px 24px rgba(0, 0, 0, 0.35);
+}
+
+:global(:root[data-theme='dark'] .tier-free) {
+  border-color: color-mix(in srgb, #7ea6e8 45%, transparent);
+  background: color-mix(in srgb, #7ea6e8 18%, var(--color-base-200));
+  color: #b9cff6;
+}
+
+:global(:root[data-theme='dark'] .tier-vip) {
+  border-color: color-mix(in srgb, #ffcf71 55%, transparent);
+  background: color-mix(in srgb, #ffcf71 20%, var(--color-base-200));
+  color: #ffd98f;
+}
+
+:global(:root[data-theme='dark'] .tier-permanent) {
+  border-color: color-mix(in srgb, #ffbe58 62%, transparent);
+  background: color-mix(in srgb, #ffbe58 24%, var(--color-base-200));
+  color: #ffd58a;
+}
+
+@media (max-width: 760px) {
+  .home-empty {
+    min-height: auto;
   }
 
-  .overview-grid,
-  .quick-course-grid {
+  .user-card {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .quota-panel {
+    justify-items: center;
+    margin-left: 62px;
+  }
+
+  .stats-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .stats-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .recent-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
 
-@media (max-width: 720px) {
-  .today-panel,
-  .review-panel,
-  .discover-panel,
-  .quick-course-panel {
-    padding: 20px;
+  .recent-head {
+    flex-direction: column;
+    align-items: flex-start;
   }
 
-  .overview-grid,
-  .quick-course-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .today-actions,
-  .home-primary-btn,
-  .home-secondary-btn {
-    width: 100%;
-  }
 }
 </style>

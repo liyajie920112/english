@@ -2,8 +2,8 @@
 import { Icon } from '@iconify/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getCourseCategoryTree, getCoursePage } from '../api/content';
-import type { Course, CourseCategoryTreeNode } from '../api/types';
+import { getCourseCategoryTree, getCoursePage, submitCourseRequest } from '../api/content';
+import type { Course, CourseCategoryTreeNode, CourseRequestPayload } from '../api/types';
 import CourseAutoCover from '../components/CourseAutoCover.vue';
 import WebShell from '../components/WebShell.vue';
 
@@ -22,6 +22,17 @@ const totalPages = ref(1);
 let loadRequestId = 0;
 let syncingFromRoute = false;
 let syncingToRoute = false;
+const requestModalOpen = ref(false);
+const requestSubmitting = ref(false);
+const requestError = ref('');
+const requestSuccess = ref('');
+const requestForm = ref<CourseRequestPayload>({
+  courseName: '',
+  resourceLink: '',
+  courseSummary: '',
+  learningGoals: '',
+  targetAudience: '',
+});
 
 const coverThemes = [
   'from-[#ffffff] via-[#f6f5f4] to-[#e9e5e2]',
@@ -281,6 +292,80 @@ watch(searchInput, (value) => {
 function openCourse(coursePublicId: string) {
   router.push({ name: 'course-plaza', params: { coursePublicId } });
 }
+
+function openRequestModal() {
+  requestError.value = '';
+  requestSuccess.value = '';
+  requestModalOpen.value = true;
+}
+
+function closeRequestModal() {
+  if (requestSubmitting.value) return;
+  requestModalOpen.value = false;
+}
+
+function resetRequestForm() {
+  requestForm.value = {
+    courseName: '',
+    resourceLink: '',
+    courseSummary: '',
+    learningGoals: '',
+    targetAudience: '',
+  };
+}
+
+function validateRequestForm() {
+  const payload = {
+    courseName: requestForm.value.courseName.trim(),
+    resourceLink: requestForm.value.resourceLink.trim(),
+    courseSummary: requestForm.value.courseSummary.trim(),
+    learningGoals: requestForm.value.learningGoals.trim(),
+    targetAudience: requestForm.value.targetAudience.trim(),
+  };
+
+  if (!payload.courseName || !payload.resourceLink || !payload.courseSummary || !payload.learningGoals || !payload.targetAudience) {
+    return { ok: false as const, message: '请完整填写所有字段' };
+  }
+
+  try {
+    const url = new URL(payload.resourceLink);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return { ok: false as const, message: '课程资料网盘链接格式不正确' };
+    }
+  } catch {
+    return { ok: false as const, message: '课程资料网盘链接格式不正确' };
+  }
+
+  if (payload.courseSummary.length > 50 || payload.learningGoals.length > 50 || payload.targetAudience.length > 50) {
+    return { ok: false as const, message: '课程简介、学习目标、适合人群最多50个字符' };
+  }
+
+  return { ok: true as const, payload };
+}
+
+async function submitRequestForm() {
+  requestError.value = '';
+  requestSuccess.value = '';
+  const validated = validateRequestForm();
+  if (!validated.ok) {
+    requestError.value = validated.message;
+    return;
+  }
+
+  requestSubmitting.value = true;
+  try {
+    await submitCourseRequest(validated.payload);
+    requestSuccess.value = '提交成功，我们会尽快评估并安排课程补充。';
+    resetRequestForm();
+    window.setTimeout(() => {
+      requestModalOpen.value = false;
+    }, 900);
+  } catch (error: any) {
+    requestError.value = error?.message || '提交失败，请稍后重试';
+  } finally {
+    requestSubmitting.value = false;
+  }
+}
 </script>
 
 <template>
@@ -324,7 +409,7 @@ function openCourse(coursePublicId: string) {
             <p class="plaza-notice-desc">已覆盖教材同步、日常口语与考试场景；如果暂未找到目标课程，可提交需求，我们会优先补齐。</p>
           </div>
         </div>
-        <button type="button" class="plaza-notice-btn">提交课程需求</button>
+        <button type="button" class="plaza-notice-btn" @click="openRequestModal">提交课程需求</button>
       </section>
 
       <section class="plaza-filter-row">
@@ -463,6 +548,46 @@ function openCourse(coursePublicId: string) {
           <Icon icon="solar:alt-arrow-right-linear" />
         </button>
       </nav>
+
+      <div v-if="requestModalOpen" class="modal modal-open z-[160]">
+        <div class="modal-box plaza-request-modal">
+          <div class="plaza-request-head">
+            <h3>提交课程需求</h3>
+            <p>请填写课程信息，我们会优先评估并补充课程。</p>
+          </div>
+          <form class="plaza-request-form" @submit.prevent="submitRequestForm">
+            <label class="plaza-request-field">
+              <span><em class="plaza-required-star">*</em>课程名称</span>
+              <input v-model.trim="requestForm.courseName" type="text" maxlength="100" placeholder="例如：新概念英语第一册精讲" />
+            </label>
+            <label class="plaza-request-field">
+              <span><em class="plaza-required-star">*</em>课程资料网盘链接</span>
+              <input v-model.trim="requestForm.resourceLink" type="url" maxlength="500" placeholder="https://..." />
+            </label>
+            <label class="plaza-request-field">
+              <span><em class="plaza-required-star">*</em>课程简介（最多50字）</span>
+              <textarea v-model.trim="requestForm.courseSummary" maxlength="50" rows="2" placeholder="课程主要内容与特点"></textarea>
+            </label>
+            <label class="plaza-request-field">
+              <span><em class="plaza-required-star">*</em>学习目标（最多50字）</span>
+              <textarea v-model.trim="requestForm.learningGoals" maxlength="50" rows="2" placeholder="学习后希望达成的能力"></textarea>
+            </label>
+            <label class="plaza-request-field">
+              <span><em class="plaza-required-star">*</em>适合人群（最多50字）</span>
+              <textarea v-model.trim="requestForm.targetAudience" maxlength="50" rows="2" placeholder="如：初中生、口语进阶学习者"></textarea>
+            </label>
+            <p v-if="requestError" class="plaza-request-error">{{ requestError }}</p>
+            <p v-if="requestSuccess" class="plaza-request-success">{{ requestSuccess }}</p>
+            <div class="plaza-request-actions">
+              <button type="button" class="btn btn-ghost" :disabled="requestSubmitting" @click="closeRequestModal">取消</button>
+              <button type="submit" class="btn btn-primary" :disabled="requestSubmitting">
+                {{ requestSubmitting ? '提交中...' : '提交课程需求' }}
+              </button>
+            </div>
+          </form>
+        </div>
+        <button type="button" class="modal-backdrop" :disabled="requestSubmitting" @click="closeRequestModal">关闭</button>
+      </div>
     </div>
   </WebShell>
 </template>
@@ -755,6 +880,117 @@ function openCourse(coursePublicId: string) {
   opacity: 0.45;
 }
 
+.plaza-request-modal {
+  width: min(92vw, 560px);
+  max-width: 560px;
+  border-radius: 16px;
+  border: 1px solid #e3e9f4;
+  background: #ffffff;
+  padding: 20px 22px;
+  box-shadow:
+    0 24px 48px rgba(21, 40, 78, 0.14),
+    0 8px 20px rgba(21, 40, 78, 0.08);
+}
+
+.plaza-request-head h3 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #243347;
+}
+
+.plaza-request-head p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #637895;
+}
+
+.plaza-request-form {
+  margin-top: 14px;
+  display: grid;
+  gap: 12px;
+}
+
+.plaza-request-field {
+  display: grid;
+  gap: 7px;
+}
+
+.plaza-request-field span {
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 700;
+  color: #344d70;
+}
+
+.plaza-required-star {
+  margin-right: 4px;
+  color: #ef4444;
+  font-style: normal;
+}
+
+.plaza-request-field input,
+.plaza-request-field textarea {
+  width: 100%;
+  border: 1px solid #dbe4f1;
+  border-radius: 10px;
+  background: #f8fbff;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #22324a;
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.plaza-request-field textarea {
+  resize: vertical;
+  min-height: 72px;
+}
+
+.plaza-request-field input:focus,
+.plaza-request-field textarea:focus {
+  border-color: #7fa8ff;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(47, 99, 221, 0.14);
+}
+
+.plaza-request-field input::placeholder,
+.plaza-request-field textarea::placeholder {
+  color: #90a1ba;
+}
+
+.plaza-request-error,
+.plaza-request-success {
+  margin: 0;
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.plaza-request-error {
+  border: 1px solid #f7c9cb;
+  background: #fff3f4;
+  color: #bb3043;
+}
+
+.plaza-request-success {
+  border: 1px solid #cdebd8;
+  background: #f0faf4;
+  color: #1f8a4c;
+}
+
+.plaza-request-actions {
+  margin-top: 2px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 .view-fade-enter-active,
 .view-fade-leave-active {
   transition: opacity 0.2s ease, transform 0.2s ease;
@@ -852,6 +1088,58 @@ function openCourse(coursePublicId: string) {
 
 :global(:root[data-theme='dark'] .plaza-course-card) {
   background: var(--color-base-100);
+}
+
+:global(:root[data-theme='dark'] .plaza-request-modal) {
+  border-color: color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  background: var(--color-base-100);
+}
+
+:global(:root[data-theme='dark'] .plaza-request-head h3) {
+  color: var(--color-base-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-request-head p) {
+  color: color-mix(in srgb, var(--color-base-content) 66%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-request-field span) {
+  color: color-mix(in srgb, var(--color-base-content) 82%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-required-star) {
+  color: #f87171;
+}
+
+:global(:root[data-theme='dark'] .plaza-request-field input),
+:global(:root[data-theme='dark'] .plaza-request-field textarea) {
+  border-color: color-mix(in srgb, var(--color-base-content) 16%, transparent);
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+}
+
+:global(:root[data-theme='dark'] .plaza-request-field input:focus),
+:global(:root[data-theme='dark'] .plaza-request-field textarea:focus) {
+  border-color: color-mix(in srgb, var(--color-primary) 62%, transparent);
+  background: var(--color-base-100);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-request-field input::placeholder),
+:global(:root[data-theme='dark'] .plaza-request-field textarea::placeholder) {
+  color: color-mix(in srgb, var(--color-base-content) 42%, transparent);
+}
+
+:global(:root[data-theme='dark'] .plaza-request-error) {
+  border-color: color-mix(in srgb, #f87171 50%, transparent);
+  background: color-mix(in srgb, #7f1d1d 34%, transparent);
+  color: #fecaca;
+}
+
+:global(:root[data-theme='dark'] .plaza-request-success) {
+  border-color: color-mix(in srgb, #34d399 44%, transparent);
+  background: color-mix(in srgb, #064e3b 38%, transparent);
+  color: #bbf7d0;
 }
 
 :global(:root[data-theme='dark'] .plaza-course-card:hover) {

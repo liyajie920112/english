@@ -53,46 +53,9 @@ const recentPracticeChapterPublicId = computed(() => {
   })[0];
   return latest?.chapterPublicId ?? null;
 });
-const recentPracticeAt = computed(() => {
-  const latest = [...chapterProgress.value].sort((a, b) => {
-    const timeDiff = new Date(b.lastPracticedAt).getTime() - new Date(a.lastPracticedAt).getTime();
-    if (timeDiff !== 0) return timeDiff;
-    return b.chapterPublicId.localeCompare(a.chapterPublicId);
-  })[0];
-  return latest?.lastPracticedAt || null;
-});
 const recentPracticeChapter = computed(() => {
   if (!recentPracticeChapterPublicId.value) return null;
   return orderedChapters.value.find((chapter) => chapter.publicId === recentPracticeChapterPublicId.value) || null;
-});
-const recentPracticeMode = computed<PracticeMode>(() => {
-  const chapterPublicId = recentPracticeChapterPublicId.value;
-  if (!chapterPublicId) return 'translate';
-  return resolveDefaultPracticeMode(chapterPublicId);
-});
-const recentPracticeModeLabel = computed(() => {
-  if (recentPracticeMode.value === 'puzzle') return '拼图';
-  if (recentPracticeMode.value === 'listening') return '学习';
-  return '听写';
-});
-const recentChapterSentenceTotal = computed(
-  () => recentPracticeChapter.value?.sentenceCount ?? recentPracticeChapter.value?.sentences?.length ?? 0,
-);
-const recentChapterCompletedSentenceCount = computed(() => {
-  const chapter = recentPracticeChapter.value;
-  const progress = chapter?.userProgress;
-  const total = recentChapterSentenceTotal.value;
-  if (!progress || total <= 0) return 0;
-
-  const trackCounts = Object.values(progress.completedSentencesByTrack || {}).map((list) => list?.length || 0);
-  const maxTrackCompleted = trackCounts.length ? Math.max(...trackCounts) : 0;
-  const fallbackIndexCompleted = Math.max(progress.currentSentenceIndex || 0, 0);
-  return Math.min(total, Math.max(maxTrackCompleted, fallbackIndexCompleted));
-});
-const recentChapterProgressPercent = computed(() => {
-  const total = recentChapterSentenceTotal.value;
-  if (!total) return 0;
-  return Math.max(0, Math.min(100, Math.round((recentChapterCompletedSentenceCount.value / total) * 100)));
 });
 const firstAvailableChapter = computed(() => recentPracticeChapter.value || orderedChapters.value[0] || null);
 
@@ -144,6 +107,12 @@ function resolveDefaultPracticeMode(chapterPublicId: string): PracticeMode {
   const listeningCheckpoint = modeCheckpoint(progress, 'listening');
   if (listeningCheckpoint > translateCheckpoint) return 'listening';
   return 'translate';
+}
+
+function practiceModeText(mode: PracticeMode) {
+  if (mode === 'puzzle') return '拼图';
+  if (mode === 'listening') return '学习';
+  return '听写';
 }
 
 function goPractice(chapterPublicId: string, start: 'restart' | 'resume', mode: PracticeMode) {
@@ -318,35 +287,6 @@ function formatRecentPracticeTime(value: string | null) {
       </section>
 
       <section class="course-section-panel">
-        <div class="section-title-row">
-          <div class="section-title recent-title">
-            <Icon icon="solar:history-2-bold" />
-            <h2>最近练习</h2>
-          </div>
-          <span class="section-count">{{ recentPracticeChapter ? 1 : 0 }} 条记录</span>
-        </div>
-
-        <article v-if="recentPracticeChapter" class="recent-card" @click="startPractice(recentPracticeChapter.publicId)">
-          <span class="recent-icon"><Icon icon="solar:headphones-round-linear" /></span>
-          <div class="recent-main">
-            <div class="recent-line-one">
-              <strong>{{ recentPracticeChapter.title }}</strong>
-              <span>{{ recentPracticeModeLabel }}</span>
-            </div>
-            <div class="recent-line-two">
-              <span>{{ recentChapterProgressPercent }}%</span>
-              <span>（{{ recentChapterCompletedSentenceCount }}/{{ recentChapterSentenceTotal || 0 }} 句）</span>
-              <Icon icon="solar:clock-circle-linear" />
-              <span>{{ formatPracticeTime(recentPracticeChapter.userProgress?.totalPracticeSeconds || 0) }}</span>
-            </div>
-          </div>
-          <time>{{ formatRecentPracticeTime(recentPracticeAt) }}</time>
-        </article>
-
-        <div v-else class="recent-empty">还没有练习记录，先从第一课开始吧。</div>
-      </section>
-
-      <section class="course-section-panel chapter-panel">
         <div class="section-title-row chapter-title-row">
           <div class="section-title">
             <Icon icon="solar:list-bold" />
@@ -374,7 +314,7 @@ function formatRecentPracticeTime(value: string | null) {
                   <span v-if="(chapter.userProgress?.completionCount || 0) > 0" class="chapter-status done">
                     已完成 {{ chapter.userProgress?.completionCount || 0 }} 次
                   </span>
-                  <span class="chapter-status">最近学习</span>
+                  <span class="chapter-status">最近学习 · {{ practiceModeText(resolveDefaultPracticeMode(chapter.publicId)) }}</span>
                 </template>
                 <span v-else-if="(chapter.userProgress?.completionCount || 0) > 0" class="chapter-status done">
                   已完成 {{ chapter.userProgress?.completionCount || 0 }} 次

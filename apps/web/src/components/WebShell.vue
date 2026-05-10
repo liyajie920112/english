@@ -45,10 +45,42 @@ const userAvatar = computed(
 );
 
 const userDisplayName = computed(() => currentUser.value?.name || '学习者');
-const userHandle = computed(() => {
-  const phone = currentUser.value?.phone?.trim();
-  if (phone) return `@${phone}`;
-  return '@guest';
+const userTier = computed<'FREE' | 'VIP' | 'PERMANENT_VIP'>(() => {
+  const user = currentUser.value as Record<string, unknown> | null;
+  if (!user) return 'FREE';
+
+  const permanentVip =
+    user.isPermanentVip ??
+    user.permanentVip ??
+    user.vipPermanent ??
+    user.vipLifetime ??
+    user.isLifetimeVip ??
+    user.membershipPermanent;
+  if (permanentVip === true) return 'PERMANENT_VIP';
+
+  const vipExpireRaw =
+    user.vipExpireAt ??
+    user.vipExpiresAt ??
+    user.vipExpiredAt ??
+    user.vipEndAt ??
+    user.membershipExpireAt ??
+    user.membershipExpiresAt;
+  if (typeof vipExpireRaw === 'string' || typeof vipExpireRaw === 'number') {
+    const expireAt = new Date(vipExpireRaw).getTime();
+    if (Number.isFinite(expireAt) && expireAt > Date.now()) return 'VIP';
+    return 'FREE';
+  }
+
+  const rawLevel = user.userLevel ?? user.membershipLevel ?? user.memberLevel ?? user.plan ?? user.tier ?? user.level ?? null;
+  if (typeof rawLevel === 'string' && rawLevel.trim().toUpperCase().includes('VIP')) return 'VIP';
+
+  if (typeof user.isVip === 'boolean') return user.isVip ? 'VIP' : 'FREE';
+  return 'FREE';
+});
+const userTierLabel = computed(() => {
+  if (userTier.value === 'PERMANENT_VIP') return '永久VIP';
+  if (userTier.value === 'VIP') return 'VIP';
+  return '免费用户';
 });
 const desktopSidebarWidthClass = computed(() => (sidebarCollapsed.value ? 'w-[76px]' : 'w-[186px]'));
 
@@ -219,7 +251,11 @@ onBeforeUnmount(() => {
             </div>
             <div class="min-w-0">
               <h3 class="truncate text-base font-bold tracking-tight">{{ userDisplayName }}</h3>
-              <p class="mt-0.5 truncate text-xs font-semibold text-base-content/46">{{ userHandle }}</p>
+              <p class="mt-1">
+                <span class="user-tier-badge" :class="userTier === 'PERMANENT_VIP' ? 'tier-permanent' : userTier === 'VIP' ? 'tier-vip' : 'tier-free'">
+                  {{ userTierLabel }}
+                </span>
+              </p>
             </div>
           </div>
         </div>
@@ -435,7 +471,11 @@ onBeforeUnmount(() => {
             </div>
             <div v-if="!sidebarCollapsed" class="min-w-0 flex-1">
               <p class="truncate text-sm font-bold text-base-content">{{ userDisplayName }}</p>
-              <p class="truncate text-xs text-base-content/55">{{ userHandle }}</p>
+              <p class="mt-1">
+                <span class="user-tier-badge" :class="userTier === 'PERMANENT_VIP' ? 'tier-permanent' : userTier === 'VIP' ? 'tier-vip' : 'tier-free'">
+                  {{ userTierLabel }}
+                </span>
+              </p>
             </div>
             <Icon
               v-if="!sidebarCollapsed"
@@ -521,5 +561,52 @@ onBeforeUnmount(() => {
 .theme-icon-btn svg {
   width: 18px;
   height: 18px;
+}
+
+.user-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.tier-free {
+  color: #6b7280;
+  background: #f3f4f6;
+  border-color: #e5e7eb;
+}
+
+.tier-vip {
+  color: #1d4ed8;
+  background: #e8f0ff;
+  border-color: #c8dcff;
+}
+
+.tier-permanent {
+  color: #92400e;
+  background: #fff4de;
+  border-color: #f6ddb1;
+}
+
+:global(:root[data-theme='dark'] .tier-free) {
+  color: #d1d5db;
+  background: color-mix(in srgb, #4b5563 40%, transparent);
+  border-color: color-mix(in srgb, #9ca3af 36%, transparent);
+}
+
+:global(:root[data-theme='dark'] .tier-vip) {
+  color: #bfdbfe;
+  background: color-mix(in srgb, #1d4ed8 40%, transparent);
+  border-color: color-mix(in srgb, #60a5fa 34%, transparent);
+}
+
+:global(:root[data-theme='dark'] .tier-permanent) {
+  color: #fde68a;
+  background: color-mix(in srgb, #92400e 38%, transparent);
+  border-color: color-mix(in srgb, #f59e0b 34%, transparent);
 }
 </style>

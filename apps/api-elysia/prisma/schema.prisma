@@ -23,6 +23,8 @@ model User {
   ttsVoice            String              @default("en-US-JennyNeural")
   ttsRate             Float               @default(1)
   ttsVolume           Int                 @default(100)
+  vipPermanent        Boolean             @default(false)
+  vipExpireAt         DateTime?
   createdAt           DateTime            @default(now())
   deletedAt           DateTime?
   updatedAt           DateTime            @updatedAt

@@ -12,6 +12,7 @@ import {
   recordReviewSentence,
   reportChapterCompletion,
   resetChapterProgress,
+  submitSentenceFeedback,
   touchChapterProgress,
 } from '../api/content';
 import type {
@@ -20,6 +21,7 @@ import type {
   LearningUnit,
   PracticeProgressTrackKey,
   PracticeMode,
+  SentenceFeedbackPayload,
   Sentence,
   SentenceWordMeta,
 } from '../api/types';
@@ -77,6 +79,7 @@ const pausePromptVisible = ref(false);
 const pageInactivePaused = ref(false);
 const settingsVisible = ref(false);
 const resetPromptVisible = ref(false);
+const sentenceFeedbackVisible = ref(false);
 const modeSwitchPromptVisible = ref(false);
 const pendingSwitchMode = ref<PracticeMode | null>(null);
 const learningContentVisible = ref(false);
@@ -93,6 +96,14 @@ const lessonChapters = ref<Chapter[]>([]);
 const navCoursePublicId = ref('');
 const chapterCompletionReported = ref(false);
 const puzzleError = ref(false);
+const currentCourseTitle = ref('');
+const feedbackSubmitting = ref(false);
+const feedbackError = ref('');
+const feedbackAckVisible = ref(false);
+const feedbackAckText = ref('');
+const sentenceFeedbackForm = ref<Pick<SentenceFeedbackPayload, 'message'>>({
+  message: '',
+});
 const answerCardRef = ref<InstanceType<typeof PracticeAnswerCard> | null>(null);
 const chapterProgress = ref<ChapterProgress | null>(null);
 const reviewRecordedSentenceIds = ref<Set<string>>(new Set());
@@ -1312,6 +1323,7 @@ async function resolveLessonNavigation() {
     navCoursePublicId.value = launchCoursePublicId;
     await addLearnedCourse(launchCoursePublicId).catch(() => undefined);
     const course = await getCourse(launchCoursePublicId);
+    currentCourseTitle.value = course.title || '';
     lessonChapters.value = [...(course.chapters || [])].sort((a, b) => a.order - b.order || a.publicId.localeCompare(b.publicId));
     return;
   }
@@ -1321,10 +1333,12 @@ async function resolveLessonNavigation() {
   if (!matchedCourse) {
     lessonChapters.value = [];
     navCoursePublicId.value = '';
+    currentCourseTitle.value = '';
     return;
   }
 
   navCoursePublicId.value = matchedCourse.publicId;
+  currentCourseTitle.value = matchedCourse.title || '';
   lessonChapters.value = [...(matchedCourse.chapters || [])].sort((a, b) => a.order - b.order || a.publicId.localeCompare(b.publicId));
 }
 
@@ -1441,6 +1455,78 @@ function openPausePrompt() {
 
 function closePausePrompt() {
   pausePromptVisible.value = false;
+  restoreTypingFocus();
+}
+
+function openSentenceFeedback() {
+  feedbackError.value = '';
+  sentenceFeedbackVisible.value = true;
+}
+
+function closeSentenceFeedback() {
+  if (feedbackSubmitting.value) return;
+  sentenceFeedbackVisible.value = false;
+  restoreTypingFocus();
+}
+
+function resetSentenceFeedbackForm() {
+  sentenceFeedbackForm.value = {
+    message: '',
+  };
+}
+
+function validateSentenceFeedback() {
+  const sentence = currentSentence.value;
+  const chapter = currentChapter.value;
+  const message = sentenceFeedbackForm.value.message.trim();
+  if (!sentence || !chapter || !navCoursePublicId.value) {
+    return { ok: false as const, message: '当前句子信息不完整，暂时无法提交反馈' };
+  }
+  if (!message) {
+    return { ok: false as const, message: '请填写问题说明' };
+  }
+  if (message.length > 120) {
+    return { ok: false as const, message: '问题说明最多120个字符' };
+  }
+  return {
+    ok: true as const,
+    payload: {
+      coursePublicId: navCoursePublicId.value,
+      chapterPublicId: chapter.publicId,
+      sentencePublicId: sentence.publicId,
+      sentenceEnglish: sentence.englishText || '',
+      sentenceChinese: sentence.chineseText || '',
+      practiceMode: practiceMode.value,
+      message,
+    } satisfies SentenceFeedbackPayload,
+  };
+}
+
+async function submitCurrentSentenceFeedback() {
+  feedbackError.value = '';
+  const validated = validateSentenceFeedback();
+  if (!validated.ok) {
+    feedbackError.value = validated.message;
+    return;
+  }
+  feedbackSubmitting.value = true;
+  try {
+    await submitSentenceFeedback(validated.payload);
+    sentenceFeedbackVisible.value = false;
+    const displayName = currentUser.value?.name?.trim() || '同学';
+    feedbackAckText.value = `${displayName}，我们已经收到你的反馈，会尽快核查并处理。`;
+    feedbackAckVisible.value = true;
+    resetSentenceFeedbackForm();
+  } catch (error: any) {
+    feedbackError.value = error?.message || '提交失败，请稍后重试';
+  } finally {
+    feedbackSubmitting.value = false;
+  }
+}
+
+function closeFeedbackAck() {
+  feedbackAckVisible.value = false;
+  feedbackAckText.value = '';
   restoreTypingFocus();
 }
 
@@ -2808,6 +2894,65 @@ onBeforeUnmount(() => {
       </div>
     </footer>
 
+    <div v-if="currentSentence" class="tooltip tooltip-left practice-feedback-fab-wrap" data-tip="错误反馈">
+      <button
+        type="button"
+        class="practice-feedback-fab"
+        aria-label="错误反馈"
+        @click="openSentenceFeedback"
+      >
+        <Icon icon="solar:flag-2-linear" class="text-[1.05rem]" />
+      </button>
+    </div>
+
+    <div v-if="sentenceFeedbackVisible" class="modal modal-open z-[150]">
+      <div class="modal-box practice-feedback-modal">
+        <div class="practice-feedback-head">
+          <h3>错误反馈</h3>
+          <p>提交后会直接发送给教研团队邮箱，帮助我们尽快修正内容。</p>
+        </div>
+        <form class="practice-feedback-form" @submit.prevent="submitCurrentSentenceFeedback">
+          <div class="practice-feedback-context">
+            <p><span>课程：</span>{{ currentCourseTitle || '-' }}</p>
+            <p><span>章节：</span>{{ currentChapter?.title || '-' }}</p>
+            <p><span>练习模式：</span>{{ practiceModeLabel(practiceMode) }}</p>
+            <p><span>句子英文：</span>{{ currentSentence?.englishText || '-' }}</p>
+            <p><span>句子中文：</span>{{ currentSentence?.chineseText || '暂无中文释义' }}</p>
+          </div>
+
+          <label class="practice-feedback-field">
+            <span><em class="practice-required-star">*</em>其他问题描述（最多120字）</span>
+            <textarea
+              v-model.trim="sentenceFeedbackForm.message"
+              maxlength="120"
+              rows="3"
+              placeholder="请简要描述你发现的问题，例如哪一段翻译不准确。"
+            ></textarea>
+          </label>
+
+          <p v-if="feedbackError" class="practice-feedback-error">{{ feedbackError }}</p>
+          <div class="practice-feedback-actions">
+            <button type="button" class="btn btn-ghost" :disabled="feedbackSubmitting" @click="closeSentenceFeedback">取消</button>
+            <button type="submit" class="btn btn-primary" :disabled="feedbackSubmitting">
+              {{ feedbackSubmitting ? '提交中...' : '提交反馈' }}
+            </button>
+          </div>
+        </form>
+      </div>
+      <button type="button" class="modal-backdrop" @click="closeSentenceFeedback">关闭</button>
+    </div>
+
+    <div v-if="feedbackAckVisible" class="modal modal-open z-[155]">
+      <div class="modal-box w-11/12 max-w-sm rounded-2xl border border-base-300 bg-base-100 p-5 shadow-2xl">
+        <h3 class="text-lg font-extrabold text-base-content">提示</h3>
+        <p class="mt-2 text-sm leading-7 text-base-content/75">{{ feedbackAckText }}</p>
+        <div class="mt-5 flex justify-end">
+          <button type="button" class="btn btn-primary btn-sm rounded-lg px-5" @click="closeFeedbackAck">知道了</button>
+        </div>
+      </div>
+      <button type="button" class="modal-backdrop" @click="closeFeedbackAck">关闭</button>
+    </div>
+
     <div v-if="readyPromptVisible" class="modal modal-open">
       <div class="modal-box flex max-h-[min(720px,calc(100vh-64px))] w-11/12 max-w-2xl flex-col overflow-hidden rounded-[1.5rem] border border-base-300 bg-base-100 p-0 shadow-2xl">
         <div class="flex items-center justify-between border-b border-base-300 px-5 py-4 md:px-6">
@@ -3517,6 +3662,170 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
+.practice-feedback-fab-wrap {
+  position: fixed;
+  right: 18px;
+  bottom: 16px;
+  z-index: 35;
+}
+
+.practice-feedback-fab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 34%, transparent);
+  border-radius: 50%;
+  color: color-mix(in srgb, var(--color-primary) 85%, var(--color-base-content));
+  background: color-mix(in srgb, var(--color-base-100) 90%, transparent);
+  box-shadow:
+    0 10px 22px rgba(15, 23, 42, 0.12),
+    0 2px 6px rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(6px);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.practice-feedback-fab:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--color-primary) 56%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 8%, var(--color-base-100));
+  box-shadow:
+    0 14px 26px rgba(15, 23, 42, 0.16),
+    0 4px 10px rgba(15, 23, 42, 0.1);
+}
+
+.practice-feedback-modal {
+  width: min(92vw, 580px);
+  max-width: 580px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--color-base-content) 12%, transparent);
+  background: var(--color-base-100);
+  padding: 18px 20px;
+  box-shadow:
+    0 22px 44px rgba(15, 23, 42, 0.16),
+    0 8px 18px rgba(15, 23, 42, 0.08);
+}
+
+.practice-feedback-head h3 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 800;
+  color: var(--color-base-content);
+}
+
+.practice-feedback-head p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: color-mix(in srgb, var(--color-base-content) 66%, transparent);
+}
+
+.practice-feedback-form {
+  margin-top: 14px;
+  display: grid;
+  gap: 12px;
+}
+
+.practice-feedback-context {
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--color-base-content) 12%, transparent);
+  background: color-mix(in srgb, var(--color-base-200) 60%, transparent);
+  padding: 10px 12px;
+}
+
+.practice-feedback-context p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: color-mix(in srgb, var(--color-base-content) 72%, transparent);
+}
+
+.practice-feedback-context p + p {
+  margin-top: 4px;
+}
+
+.practice-feedback-context span {
+  font-weight: 700;
+  color: color-mix(in srgb, var(--color-base-content) 88%, transparent);
+}
+
+.practice-feedback-field {
+  display: grid;
+  gap: 7px;
+}
+
+.practice-feedback-field > span {
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--color-base-content) 86%, transparent);
+}
+
+.practice-required-star {
+  margin-right: 4px;
+  color: #ef4444;
+  font-style: normal;
+}
+
+.practice-feedback-field select,
+.practice-feedback-field textarea {
+  width: 100%;
+  border: 1px solid color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-base-200) 50%, transparent);
+  padding: 9px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-base-content);
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.practice-feedback-field textarea {
+  resize: vertical;
+  min-height: 84px;
+}
+
+.practice-feedback-field select:focus,
+.practice-feedback-field textarea:focus {
+  border-color: color-mix(in srgb, var(--color-primary) 58%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 18%, transparent);
+  background: var(--color-base-100);
+}
+
+.practice-feedback-field textarea::placeholder {
+  color: color-mix(in srgb, var(--color-base-content) 44%, transparent);
+}
+
+.practice-feedback-error,
+.practice-feedback-success {
+  margin: 0;
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.practice-feedback-error {
+  border: 1px solid color-mix(in srgb, #f87171 40%, transparent);
+  background: color-mix(in srgb, #f87171 12%, var(--color-base-100));
+  color: color-mix(in srgb, #ef4444 80%, var(--color-base-content));
+}
+
+.practice-feedback-success {
+  border: 1px solid color-mix(in srgb, #34d399 40%, transparent);
+  background: color-mix(in srgb, #34d399 12%, var(--color-base-100));
+  color: color-mix(in srgb, #059669 82%, var(--color-base-content));
+}
+
+.practice-feedback-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 .start-overlay {
   position: fixed;
   inset: 0;
@@ -4017,6 +4326,16 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 768px) {
+  .practice-feedback-fab-wrap {
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .practice-feedback-fab {
+    width: 38px;
+    height: 38px;
+  }
+
   .practice-stage__statusbar {
     top: 2px;
     left: 0;

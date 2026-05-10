@@ -17,6 +17,8 @@ import { coursesModule } from './modules/courses/courses.module';
 import { sentencesModule } from './modules/sentences/sentences.module';
 import { learnedCoursesModule } from './modules/learned-courses/learned-courses.module';
 import { reviewBookModule } from './modules/review-book/review-book.module';
+import { courseRequestsModule } from './modules/course-requests/course-requests.module';
+import { sentenceFeedbackModule } from './modules/sentence-feedback/sentence-feedback.module';
 import { storageModule } from './modules/storage/storage.module';
 import { ttsModule } from './modules/tts/tts.module';
 import { usersModule } from './modules/users/users.module';
@@ -52,6 +54,8 @@ const app = new Elysia({ adapter: node() })
   .use(sentencesModule())
   .use(learnedCoursesModule())
   .use(reviewBookModule())
+  .use(courseRequestsModule())
+  .use(sentenceFeedbackModule())
   .use(courseCategoriesModule())
   .use(ttsModule())
   .use(storageModule())

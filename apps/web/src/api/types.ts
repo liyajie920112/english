@@ -166,6 +166,8 @@ export interface UserProfile {
   name: string;
   phone?: string | null;
   avatarUrl?: string | null;
+  vipPermanent?: boolean;
+  vipExpireAt?: string | null;
   ignoreCase: boolean;
   ignorePersonNames: boolean;
   autoShowAnswerAfter?: number | null;
@@ -196,4 +198,22 @@ export interface ReviewBookItem {
       };
     };
   };
+}
+
+export interface CourseRequestPayload {
+  courseName: string;
+  resourceLink: string;
+  courseSummary: string;
+  learningGoals: string;
+  targetAudience: string;
+}
+
+export interface SentenceFeedbackPayload {
+  coursePublicId: string;
+  chapterPublicId: string;
+  sentencePublicId: string;
+  sentenceEnglish: string;
+  sentenceChinese: string;
+  practiceMode: PracticeMode;
+  message: string;
 }

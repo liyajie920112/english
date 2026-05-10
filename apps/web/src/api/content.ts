@@ -8,6 +8,8 @@ import type {
   PaginatedResult,
   ReviewBookItem,
   Sentence,
+  SentenceFeedbackPayload,
+  CourseRequestPayload,
 } from './types';
 
 export async function getCoursePage(params?: { page?: number; pageSize?: number; keyword?: string; categoryPublicId?: string | null }) {
@@ -155,5 +157,15 @@ export async function recordReviewSentence(sentencePublicId: string, wrongCount:
 
 export async function getReviewBook() {
   const { data } = await http.get<ReviewBookItem[]>('/me/review-book');
+  return data;
+}
+
+export async function submitCourseRequest(payload: CourseRequestPayload) {
+  const { data } = await http.post<{ success: boolean }>('/course-requests', payload);
+  return data;
+}
+
+export async function submitSentenceFeedback(payload: SentenceFeedbackPayload) {
+  const { data } = await http.post<{ success: boolean }>('/sentence-feedback', payload);
   return data;
 }

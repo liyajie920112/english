@@ -57,6 +57,8 @@ const USER_PUBLIC_SELECT = {
   ttsVoice: true,
   ttsRate: true,
   ttsVolume: true,
+  vipPermanent: true,
+  vipExpireAt: true,
 } as const;
 
 const TTS_VOICE_VALUE_TO_CODE = Object.fromEntries(
@@ -116,6 +118,8 @@ function publicUser(user: {
   ttsVoice: string;
   ttsRate: number;
   ttsVolume: number;
+  vipPermanent: boolean;
+  vipExpireAt?: Date | null;
   deletedAt?: Date | null;
   passwordHash?: string;
 }) {
@@ -145,6 +149,8 @@ function publicUser(user: {
     phone: maskedAccount,
     account: maskedAccount,
     ttsVoice: normalizeUserTtsVoiceCode(safeUser.ttsVoice),
+    vipPermanent: safeUser.vipPermanent,
+    vipExpireAt: safeUser.vipExpireAt?.toISOString() || null,
   };
 }
 

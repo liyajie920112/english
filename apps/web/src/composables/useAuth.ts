@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue';
 import {
   getCurrentUser,
+  checkinVip,
   loginByPhoneCode,
   loginByPhonePassword,
   logout,
@@ -136,6 +137,13 @@ export function useAuth() {
     }
   }
 
+  async function checkinVipToday() {
+    const result = await checkinVip();
+    currentUser.value = result.user;
+    authLoaded.value = true;
+    return result;
+  }
+
   return {
     token: computed(() => token.value),
     currentUser: computed(() => currentUser.value),
@@ -149,6 +157,7 @@ export function useAuth() {
     verifyResetCodeForAccount,
     resetPasswordForAccount,
     saveProfile,
+    checkinVipToday,
     logoutUser,
     clearAuth,
   };

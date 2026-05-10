@@ -168,6 +168,7 @@ export interface UserProfile {
   avatarUrl?: string | null;
   vipPermanent?: boolean;
   vipExpireAt?: string | null;
+  vipLastCheckinAt?: string | null;
   ignoreCase: boolean;
   ignorePersonNames: boolean;
   autoShowAnswerAfter?: number | null;
@@ -175,6 +176,12 @@ export interface UserProfile {
   ttsVoice: 'us_female' | 'us_male' | 'us_child' | 'uk_female' | 'uk_male' | 'uk_child';
   ttsRate: number;
   ttsVolume: number;
+}
+
+export interface CheckinVipResponse {
+  success: boolean;
+  alreadyCheckedIn: boolean;
+  user: UserProfile;
 }
 
 export interface AuthPayload {

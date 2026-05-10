@@ -59,6 +59,7 @@ const USER_PUBLIC_SELECT = {
   ttsVolume: true,
   vipPermanent: true,
   vipExpireAt: true,
+  vipLastCheckinAt: true,
 } as const;
 
 const TTS_VOICE_VALUE_TO_CODE = Object.fromEntries(
@@ -120,6 +121,7 @@ function publicUser(user: {
   ttsVolume: number;
   vipPermanent: boolean;
   vipExpireAt?: Date | null;
+  vipLastCheckinAt?: Date | null;
   deletedAt?: Date | null;
   passwordHash?: string;
 }) {
@@ -151,11 +153,25 @@ function publicUser(user: {
     ttsVoice: normalizeUserTtsVoiceCode(safeUser.ttsVoice),
     vipPermanent: safeUser.vipPermanent,
     vipExpireAt: safeUser.vipExpireAt?.toISOString() || null,
+    vipLastCheckinAt: safeUser.vipLastCheckinAt?.toISOString() || null,
   };
 }
 
 export class AuthService {
   private mailTransporter: Transporter | null = null;
+
+  private formatShanghaiDayKey(date: Date) {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  }
+
+  private isSameShanghaiDay(left: Date, right: Date) {
+    return this.formatShanghaiDayKey(left) === this.formatShanghaiDayKey(right);
+  }
 
   private normalizeAccount(account: string) {
     const trimmed = account.trim();
@@ -596,6 +612,43 @@ export class AuthService {
       select: USER_PUBLIC_SELECT,
     });
     return publicUser(updated);
+  }
+
+  async checkinVip(authorization?: string | null) {
+    const user = await this.requireSessionUser(authorization);
+    const now = new Date();
+
+    if (user.vipLastCheckinAt && this.isSameShanghaiDay(user.vipLastCheckinAt, now)) {
+      return {
+        success: true,
+        alreadyCheckedIn: true,
+        user: publicUser(user),
+      };
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        vipLastCheckinAt: now,
+        ...(user.vipPermanent
+          ? {}
+          : {
+              vipExpireAt: (() => {
+                const base = user.vipExpireAt && user.vipExpireAt > now ? user.vipExpireAt : now;
+                const next = new Date(base);
+                next.setDate(next.getDate() + 1);
+                return next;
+              })(),
+            }),
+      },
+      select: USER_PUBLIC_SELECT,
+    });
+
+    return {
+      success: true,
+      alreadyCheckedIn: false,
+      user: publicUser(updated),
+    };
   }
 
   async logout(authorization?: string | null) {

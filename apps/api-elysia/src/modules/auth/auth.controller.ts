@@ -47,6 +47,7 @@ export function authController(service: AuthService) {
       .patch('/me', ({ headers, body }) =>
         service.updateMe(headers.authorization, parseOrThrow<UpdateProfileInput>(updateProfileSchema, body)),
       )
+      .post('/checkin-vip', ({ headers }) => service.checkinVip(headers.authorization))
       .post('/logout', ({ headers }) => service.logout(headers.authorization)),
   );
 }

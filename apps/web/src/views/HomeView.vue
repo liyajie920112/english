@@ -5,11 +5,18 @@ import { getLearnedCoursesOverview } from '../api/content';
 import type { LearnedCourseOverview } from '../api/types';
 import WebShell from '../components/WebShell.vue';
 import { useAuth } from '../composables/useAuth';
+import { useHomeDashboardStorage } from '../composables/useHomeDashboardStorage';
 import { useRouter } from 'vue-router';
 
-const { currentUser, ensureAuthLoaded } = useAuth();
+const { currentUser, ensureAuthLoaded, checkinVipToday } = useAuth();
+const { checkinState, signInToday, buildCalendarDays, getMonthLabel, hydrate } = useHomeDashboardStorage();
 const router = useRouter();
 const courses = ref<LearnedCourseOverview[]>([]);
+const checkinModalOpen = ref(false);
+const checkinSubmitting = ref(false);
+const checkinNotice = ref('');
+const checkinMonth = ref(new Date());
+const weekdayLabels = ['日', '一', '二', '三', '四', '五', '六'];
 const coverThemes = [
   'from-[#fff6dc] via-[#f8f3e8] to-[#e7f0ff]',
   'from-[#eef7ff] via-[#f7fbff] to-[#e8edf9]',
@@ -20,6 +27,7 @@ const coverThemes = [
 onMounted(() => {
   void ensureAuthLoaded();
   void loadRecentCourses();
+  hydrate();
 });
 
 const userDisplayName = computed(() => currentUser.value?.name?.trim() || '学习者');
@@ -108,6 +116,8 @@ const statsByRange = {
 } as const;
 
 const currentStats = computed(() => statsByRange[statsRange.value]);
+const checkinMonthLabel = computed(() => getMonthLabel(checkinMonth.value));
+const checkinCalendarDays = computed(() => buildCalendarDays(checkinMonth.value));
 
 const recentCourses = computed(() =>
   courses.value
@@ -144,6 +154,44 @@ function openCourse(coursePublicId: string) {
   router.push({ name: 'course-mine', params: { coursePublicId } });
 }
 
+function openCheckinModal() {
+  checkinNotice.value = '';
+  checkinMonth.value = new Date();
+  hydrate();
+  checkinModalOpen.value = true;
+}
+
+function closeCheckinModal() {
+  if (checkinSubmitting.value) return;
+  checkinModalOpen.value = false;
+}
+
+function switchCheckinMonth(offset: number) {
+  const next = new Date(checkinMonth.value);
+  next.setMonth(next.getMonth() + offset);
+  checkinMonth.value = next;
+}
+
+async function submitVipCheckin() {
+  if (checkinSubmitting.value || checkinState.value.signedToday) return;
+  checkinSubmitting.value = true;
+  checkinNotice.value = '';
+  try {
+    const result = await checkinVipToday();
+    if (!result.alreadyCheckedIn) {
+      signInToday();
+      checkinNotice.value = '签到成功，VIP 已增加 1 天';
+    } else {
+      hydrate();
+      checkinNotice.value = '今日已签到';
+    }
+  } catch (error: any) {
+    checkinNotice.value = error?.response?.data?.message || error?.message || '签到失败，请稍后再试';
+  } finally {
+    checkinSubmitting.value = false;
+  }
+}
+
 </script>
 
 <template>
@@ -176,7 +224,7 @@ function openCourse(coursePublicId: string) {
             <strong class="quota-value">36 / 60 分钟</strong>
           </div>
         </div>
-        <button type="button" class="checkin-btn">签到获取VIP</button>
+        <button type="button" class="checkin-btn" @click="openCheckinModal">签到获取VIP</button>
       </section>
 
       <section class="stats-card">
@@ -235,8 +283,52 @@ function openCourse(coursePublicId: string) {
         </div>
         <div v-else class="recent-empty">暂无最近练习课程</div>
       </section>
-
     </main>
+    <div v-if="checkinModalOpen" class="modal modal-open z-[170]">
+      <section class="modal-box checkin-modal">
+        <header class="checkin-modal-head">
+          <h3>签到日历</h3>
+          <button type="button" class="btn btn-ghost btn-xs" :disabled="checkinSubmitting" @click="closeCheckinModal">关闭</button>
+        </header>
+        <div class="checkin-calendar-head">
+          <button type="button" class="month-switch" @click="switchCheckinMonth(-1)">
+            <Icon icon="solar:alt-arrow-left-linear" />
+          </button>
+          <strong>{{ checkinMonthLabel }}</strong>
+          <button type="button" class="month-switch" @click="switchCheckinMonth(1)">
+            <Icon icon="solar:alt-arrow-right-linear" />
+          </button>
+        </div>
+        <div class="checkin-weekdays">
+          <span v-for="day in weekdayLabels" :key="day">{{ day }}</span>
+        </div>
+        <div class="checkin-days">
+          <button
+            v-for="day in checkinCalendarDays"
+            :key="day.dateKey"
+            type="button"
+            class="checkin-day"
+            :class="{ muted: !day.inCurrentMonth, today: day.isToday, signed: day.signed }"
+            tabindex="-1"
+          >
+            <span class="day-num">{{ day.dayNumber }}</span>
+            <Icon v-if="day.signed" class="day-vip-icon" icon="solar:crown-bold-duotone" />
+          </button>
+        </div>
+        <p v-if="checkinNotice" class="checkin-notice">{{ checkinNotice }}</p>
+        <footer class="checkin-modal-actions">
+          <button
+            type="button"
+            class="btn btn-primary rounded-xl px-6"
+            :disabled="checkinSubmitting || checkinState.signedToday"
+            @click="submitVipCheckin"
+          >
+            {{ checkinState.signedToday ? '今日已签到' : checkinSubmitting ? '签到中...' : '立即签到' }}
+          </button>
+        </footer>
+      </section>
+      <button type="button" class="modal-backdrop" :disabled="checkinSubmitting" @click="closeCheckinModal">关闭</button>
+    </div>
   </WebShell>
 </template>
 
@@ -438,6 +530,109 @@ function openCourse(coursePublicId: string) {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.48),
     0 14px 28px rgba(47, 124, 246, 0.42);
+}
+
+.checkin-modal {
+  width: min(92vw, 640px);
+  max-width: 640px;
+  border-radius: 16px;
+}
+
+.checkin-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.checkin-modal-head h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 760;
+}
+
+.checkin-calendar-head {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.month-switch {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid #d9e4f7;
+  background: #f7faff;
+  color: #42639c;
+  display: inline-grid;
+  place-items: center;
+}
+
+.checkin-weekdays,
+.checkin-days {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.checkin-weekdays span {
+  text-align: center;
+  color: #6f809b;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.checkin-day {
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid #e5edf9;
+  background: #fbfdff;
+  color: #3a4f79;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+
+.checkin-day.muted {
+  opacity: 0.45;
+}
+
+.checkin-day.today {
+  border-color: #8eb8ff;
+  box-shadow: inset 0 0 0 1px rgba(47, 124, 246, 0.15);
+}
+
+.checkin-day.signed {
+  background: linear-gradient(145deg, #eef6ff, #f8fbff);
+}
+
+.day-num {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.day-vip-icon {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  font-size: 14px;
+  color: #f3ab22;
+}
+
+.checkin-notice {
+  margin: 12px 0 0;
+  color: #2f7cf6;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.checkin-modal-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
 }
 
 .stats-card {
@@ -724,6 +919,26 @@ function openCourse(coursePublicId: string) {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.2),
     0 12px 24px rgba(0, 0, 0, 0.35);
+}
+
+:global(:root[data-theme='dark'] .checkin-modal) {
+  background: var(--color-base-100);
+}
+
+:global(:root[data-theme='dark'] .month-switch) {
+  border-color: color-mix(in srgb, var(--color-base-content) 16%, transparent);
+  background: color-mix(in srgb, var(--color-base-100) 82%, var(--color-base-200));
+  color: color-mix(in srgb, var(--color-base-content) 78%, transparent);
+}
+
+:global(:root[data-theme='dark'] .checkin-weekdays span) {
+  color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
+}
+
+:global(:root[data-theme='dark'] .checkin-day) {
+  border-color: color-mix(in srgb, var(--color-base-content) 16%, transparent);
+  background: color-mix(in srgb, var(--color-base-100) 80%, var(--color-base-200));
+  color: color-mix(in srgb, var(--color-base-content) 88%, transparent);
 }
 
 :global(:root[data-theme='dark'] .tier-free) {

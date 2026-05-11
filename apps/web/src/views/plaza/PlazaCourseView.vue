@@ -10,11 +10,11 @@ import {
   getMyChapterProgress,
   removeLearnedCourse,
   resetChapterProgress,
-} from '../api/content';
-import type { Chapter, ChapterProgress, Course, CourseCategoryTreeNode, PracticeMode } from '../api/types';
-import PracticeModeModal from '../components/PracticeModeModal.vue';
-import WebShell from '../components/WebShell.vue';
-import { writePracticeLaunch } from '../utils/practiceLaunch';
+} from '../../api/content';
+import type { Chapter, ChapterProgress, Course, CourseCategoryTreeNode, PracticeMode } from '../../api/types';
+import PracticeModeModal from './components/PracticeModeModal.vue';
+import WebShell from '../../components/WebShell.vue';
+import { writePracticeLaunch } from '../../utils/practiceLaunch';
 
 const router = useRouter();
 const route = useRoute();

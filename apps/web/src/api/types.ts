@@ -130,6 +130,19 @@ export interface LearnedCourseOverview {
   continueChapter?: LearnedCourseOverviewContinueChapter | null;
 }
 
+export interface LearningStatsRange {
+  practiceSeconds: number;
+  activeDays: number;
+  practicedChapterCount: number;
+  streakDays: number;
+}
+
+export interface LearningStatsResponse {
+  today: LearningStatsRange;
+  week: LearningStatsRange;
+  month: LearningStatsRange;
+}
+
 export interface ChapterProgress {
   chapterPublicId: string;
   completionCount: number;
@@ -224,6 +237,39 @@ export interface ReviewBookItem {
       };
     };
   };
+}
+
+export type ReviewItemType = 'sentence' | 'word';
+export type ReviewSourceType = 'wrong_sentence' | 'wrong_word' | 'fav_sentence' | 'fav_word';
+
+export interface ReviewTaskItem {
+  id: number;
+  itemType: ReviewItemType;
+  sourceType: ReviewSourceType;
+  targetText: string;
+  targetMeaning?: string | null;
+  srsStep: number;
+  memoryStageLabel: string;
+  nextReviewAt: string;
+  lastReviewedAt?: string | null;
+  reviewCount: number;
+  passCount: number;
+  failCount: number;
+  sentence?: ReviewBookItem['sentence'] | null;
+}
+
+export interface ReviewTodaySummary {
+  total: number;
+  dueCount: number;
+  doneCount: number;
+  remainingCount: number;
+  completionRate: number;
+  dailyLimit: number;
+}
+
+export interface ReviewTodayResponse {
+  summary: ReviewTodaySummary;
+  items: ReviewTaskItem[];
 }
 
 export interface CourseRequestPayload {

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
 import { computed, ref, watch } from 'vue';
-import type { ChapterProgress, PracticeMode } from '../api/types';
-import { useTheme } from '../composables/useTheme';
+import type { ChapterProgress, PracticeMode } from '../../../api/types';
+import { useTheme } from '../../../composables/useTheme';
 
 const props = withDefaults(
   defineProps<{

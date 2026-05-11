@@ -1,19 +1,24 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import confetti from 'canvas-confetti';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Icon } from '@iconify/vue';
-import { getLearnedCoursesOverview, getTodayDailyQuote } from '../api/content';
-import type { CheckinPanel, LearnedCourseOverview } from '../api/types';
-import WebShell from '../components/WebShell.vue';
-import { useAuth } from '../composables/useAuth';
+import { getLearnedCoursesOverview, getLearnedCoursesStats, getTodayDailyQuote } from '../../api/content';
+import type { CheckinPanel, LearnedCourseOverview, LearningStatsResponse } from '../../api/types';
+import WebShell from '../../components/WebShell.vue';
+import { useAuth } from '../../composables/useAuth';
 import { useRouter } from 'vue-router';
-import { getMembershipTierLabel } from '../config/membership';
+import { getMembershipTierLabel } from '../../config/membership';
 
 const { currentUser, appConfig, ensureAuthLoaded, checkinVipToday, loadCheckinPanel } = useAuth();
 const router = useRouter();
 const courses = ref<LearnedCourseOverview[]>([]);
+const learningStats = ref<LearningStatsResponse | null>(null);
 const checkinModalOpen = ref(false);
+const checkinSuccessModalOpen = ref(false);
 const checkinSubmitting = ref(false);
 const checkinNotice = ref('');
+const checkinSuccessTitle = ref('签到成功');
+const checkinSuccessMessage = ref('今天也在稳步前进，继续保持这份学习节奏。');
 const checkinMonth = ref(new Date());
 const checkinPanel = ref<CheckinPanel | null>(null);
 const checkinPanelLoading = ref(false);
@@ -35,10 +40,12 @@ const coverThemes = [
   'from-[#fff4ec] via-[#f8f3ef] to-[#edf5ff]',
   'from-[#f4f7ff] via-[#f6f5f4] to-[#e7eef8]',
 ];
+let checkinSuccessTimer: number | null = null;
 
 onMounted(() => {
   void ensureAuthLoaded();
   void loadRecentCourses();
+  void loadLearningStats();
   void refreshCheckinPanel();
   void loadDailyQuote();
 });
@@ -117,28 +124,31 @@ const greetingText = computed(() => {
 
 const statsRange = ref<'today' | 'week' | 'month'>('today');
 
-const statsByRange = {
-  today: [
-    { label: '学习时长', value: '36 分钟', icon: 'solar:clock-circle-bold-duotone' },
-    { label: '完成练习', value: '6 次', icon: 'solar:check-circle-bold-duotone' },
-    { label: '累计练习', value: '128 题', icon: 'solar:document-text-bold-duotone' },
-    { label: '连续天数', value: '12 天', icon: 'solar:fire-bold-duotone' },
-  ],
-  week: [
-    { label: '学习时长', value: '280 分钟', icon: 'solar:clock-circle-bold-duotone' },
-    { label: '完成练习', value: '41 次', icon: 'solar:check-circle-bold-duotone' },
-    { label: '累计练习', value: '926 题', icon: 'solar:document-text-bold-duotone' },
-    { label: '连续天数', value: '12 天', icon: 'solar:fire-bold-duotone' },
-  ],
-  month: [
-    { label: '学习时长', value: '1120 分钟', icon: 'solar:clock-circle-bold-duotone' },
-    { label: '完成练习', value: '162 次', icon: 'solar:check-circle-bold-duotone' },
-    { label: '累计练习', value: '3510 题', icon: 'solar:document-text-bold-duotone' },
-    { label: '连续天数', value: '12 天', icon: 'solar:fire-bold-duotone' },
-  ],
-} as const;
+function formatPracticeDuration(seconds: number) {
+  const safe = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  if (hours > 0) return `${hours}小时${minutes}分钟`;
+  return `${minutes}分钟`;
+}
 
-const currentStats = computed(() => statsByRange[statsRange.value]);
+const currentStats = computed(() => {
+  const range = learningStats.value?.[statsRange.value];
+  if (!range) {
+    return [
+      { label: '学习时长', value: '--', icon: 'solar:clock-circle-bold-duotone' },
+      { label: '学习天数', value: '--', icon: 'solar:calendar-mark-linear' },
+      { label: '学习章节', value: '--', icon: 'solar:book-bookmark-bold-duotone' },
+      { label: '连续天数', value: '--', icon: 'solar:fire-bold-duotone' },
+    ];
+  }
+  return [
+    { label: '学习时长', value: formatPracticeDuration(range.practiceSeconds), icon: 'solar:clock-circle-bold-duotone' },
+    { label: '学习天数', value: `${range.activeDays} 天`, icon: 'solar:calendar-mark-linear' },
+    { label: '学习章节', value: `${range.practicedChapterCount} 节`, icon: 'solar:book-bookmark-bold-duotone' },
+    { label: '连续天数', value: `${range.streakDays} 天`, icon: 'solar:fire-bold-duotone' },
+  ];
+});
 const checkinMonthLabel = computed(() => `${checkinMonth.value.getFullYear()}年${checkinMonth.value.getMonth() + 1}月`);
 const signedTodayOnHome = computed(() => Boolean(checkinPanel.value?.signedToday));
 
@@ -181,6 +191,14 @@ async function loadRecentCourses() {
     courses.value = await getLearnedCoursesOverview();
   } catch {
     courses.value = [];
+  }
+}
+
+async function loadLearningStats() {
+  try {
+    learningStats.value = await getLearnedCoursesStats();
+  } catch {
+    learningStats.value = null;
   }
 }
 
@@ -233,6 +251,10 @@ function closeCheckinModal() {
   checkinModalOpen.value = false;
 }
 
+function closeCheckinModalImmediately() {
+  checkinModalOpen.value = false;
+}
+
 function switchCheckinMonth(offset: number) {
   const next = new Date(checkinMonth.value);
   next.setMonth(next.getMonth() + offset);
@@ -248,11 +270,77 @@ async function submitVipCheckin() {
     const result = await checkinVipToday();
     checkinPanel.value = result.checkinPanel;
     checkinNotice.value = result.alreadyCheckedIn ? '今日已签到' : '签到成功，VIP 已增加 1 天';
+    closeCheckinModalImmediately();
+    if (!result.alreadyCheckedIn) {
+      openCheckinSuccessCelebration(result.checkinPanel?.streakDays || 1);
+    }
   } catch (error: any) {
     checkinNotice.value = error?.response?.data?.message || error?.message || '签到失败，请稍后再试';
   } finally {
     checkinSubmitting.value = false;
   }
+}
+
+function closeCheckinSuccessModal() {
+  checkinSuccessModalOpen.value = false;
+}
+
+function playCheckinSuccessAudio() {
+  const audio = new Audio('/sounds/practice-finish.mp3');
+  audio.preload = 'auto';
+  audio.volume = 0.92;
+  audio.currentTime = 0;
+  void audio.play().catch(() => undefined);
+}
+
+function launchCheckinFireworks() {
+  if (typeof window === 'undefined') return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const endAt = Date.now() + 3000;
+  if (checkinSuccessTimer) {
+    window.clearInterval(checkinSuccessTimer);
+    checkinSuccessTimer = null;
+  }
+  const shoot = () => {
+    const leftX = 0.18 + Math.random() * 0.07;
+    const rightX = 0.75 + Math.random() * 0.07;
+    const y = 0.36 + Math.random() * 0.06;
+    confetti({
+      particleCount: 12,
+      startVelocity: 44,
+      spread: 60,
+      ticks: 120,
+      scalar: 1.05,
+      zIndex: 260,
+      colors: ['#2f7cf6', '#57b2ff', '#58d9b0', '#ffd166', '#ff9f43', '#ffffff'],
+      origin: { x: leftX, y },
+    });
+    confetti({
+      particleCount: 12,
+      startVelocity: 44,
+      spread: 60,
+      ticks: 120,
+      scalar: 1.05,
+      zIndex: 260,
+      colors: ['#2f7cf6', '#57b2ff', '#58d9b0', '#ffd166', '#ff9f43', '#ffffff'],
+      origin: { x: rightX, y },
+    });
+    if (Date.now() >= endAt && checkinSuccessTimer) {
+      window.clearInterval(checkinSuccessTimer);
+      checkinSuccessTimer = null;
+    }
+  };
+  shoot();
+  checkinSuccessTimer = window.setInterval(shoot, 260);
+}
+
+function openCheckinSuccessCelebration(streakDays: number) {
+  checkinSuccessTitle.value = '签到成功';
+  checkinSuccessMessage.value =
+    streakDays > 1 ? `太棒了！你已经连续学习 ${streakDays} 天，状态越来越稳。` : '开了个好头！今天也在认真向前，继续保持。';
+  checkinSuccessModalOpen.value = true;
+  playCheckinSuccessAudio();
+  launchCheckinFireworks();
 }
 
 async function refreshCheckinPanel() {
@@ -272,6 +360,13 @@ function toDateKey(date: Date) {
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
+
+onBeforeUnmount(() => {
+  if (checkinSuccessTimer) {
+    window.clearInterval(checkinSuccessTimer);
+    checkinSuccessTimer = null;
+  }
+});
 
 </script>
 
@@ -344,7 +439,7 @@ function toDateKey(date: Date) {
 
       <section class="stats-card">
         <div class="stats-head">
-          <h3>统计信息</h3>
+          <h3>学习统计</h3>
           <div class="stats-tabs">
             <button type="button" :class="{ active: statsRange === 'today' }" @click="statsRange = 'today'">今天</button>
             <button type="button" :class="{ active: statsRange === 'week' }" @click="statsRange = 'week'">本周</button>
@@ -402,22 +497,35 @@ function toDateKey(date: Date) {
     <div v-if="checkinModalOpen" class="modal modal-open z-[170]">
       <section class="modal-box checkin-modal">
         <header class="checkin-modal-head">
-          <h3>签到日历</h3>
-          <button type="button" class="btn btn-ghost btn-xs" :disabled="checkinSubmitting" @click="closeCheckinModal">关闭</button>
+          <div class="checkin-modal-title-wrap">
+            <span class="checkin-modal-title-icon">
+              <Icon icon="solar:stars-line-duotone" />
+            </span>
+            <div>
+              <h3>签到日历</h3>
+              <p>坚持每天签到，点亮你的学习连续天数</p>
+            </div>
+          </div>
+          <button type="button" class="checkin-close-btn" :disabled="checkinSubmitting" aria-label="关闭签到日历" @click="closeCheckinModal">
+            <Icon icon="lucide:x" />
+          </button>
         </header>
         <div class="checkin-calendar-head">
-          <button type="button" class="month-switch" @click="switchCheckinMonth(-1)">
+          <button type="button" class="month-switch-lite" :disabled="checkinPanelLoading" aria-label="上个月" @click="switchCheckinMonth(-1)">
             <Icon icon="solar:alt-arrow-left-linear" />
           </button>
           <strong>{{ checkinMonthLabel }}</strong>
-          <button type="button" class="month-switch" @click="switchCheckinMonth(1)">
+          <button type="button" class="month-switch-lite" :disabled="checkinPanelLoading" aria-label="下个月" @click="switchCheckinMonth(1)">
             <Icon icon="solar:alt-arrow-right-linear" />
           </button>
         </div>
         <div class="checkin-weekdays">
           <span v-for="day in weekdayLabels" :key="day">{{ day }}</span>
         </div>
-        <div class="checkin-days">
+        <div v-if="checkinPanelLoading" class="checkin-days checkin-days-skeleton" aria-hidden="true">
+          <span v-for="index in 42" :key="`sk-${index}`" class="skeleton h-11 rounded-xl"></span>
+        </div>
+        <div v-else class="checkin-days">
           <button
             v-for="day in checkinCalendarDays"
             :key="day.dateKey"
@@ -431,7 +539,6 @@ function toDateKey(date: Date) {
           </button>
         </div>
         <p v-if="checkinNotice" class="checkin-notice">{{ checkinNotice }}</p>
-        <p v-if="checkinPanelLoading" class="checkin-notice">签到信息加载中...</p>
         <footer class="checkin-modal-actions">
           <button
             type="button"
@@ -444,6 +551,34 @@ function toDateKey(date: Date) {
         </footer>
       </section>
       <button type="button" class="modal-backdrop" :disabled="checkinSubmitting" @click="closeCheckinModal">关闭</button>
+    </div>
+    <div v-if="checkinSuccessModalOpen" class="modal modal-open z-[180]">
+      <section class="modal-box checkin-success-modal">
+        <div class="checkin-success-glow"></div>
+        <header class="checkin-success-head">
+          <span class="checkin-success-icon">
+            <Icon icon="solar:medal-star-bold-duotone" />
+          </span>
+          <div>
+            <h3>{{ checkinSuccessTitle }}</h3>
+            <p>{{ checkinSuccessMessage }}</p>
+          </div>
+        </header>
+        <div class="checkin-success-badges">
+          <span class="checkin-success-badge">
+            <Icon icon="solar:star-shine-bold-duotone" />
+            学习热情 +1
+          </span>
+          <span class="checkin-success-badge">
+            <Icon icon="solar:chart-2-bold-duotone" />
+            进度持续累积
+          </span>
+        </div>
+        <footer class="checkin-success-actions">
+          <button type="button" class="btn btn-primary rounded-xl px-8" @click="closeCheckinSuccessModal">继续学习</button>
+        </footer>
+      </section>
+      <button type="button" class="modal-backdrop" @click="closeCheckinSuccessModal">关闭</button>
     </div>
   </WebShell>
 </template>
@@ -462,6 +597,7 @@ function toDateKey(date: Date) {
 .user-card {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 14px;
   border-radius: 14px;
   border: 1px solid #e7edf8;
@@ -471,7 +607,7 @@ function toDateKey(date: Date) {
 }
 
 .user-meta {
-  flex: 1 1 auto;
+  flex: 0 1 240px;
   min-width: 0;
 }
 
@@ -498,9 +634,12 @@ function toDateKey(date: Date) {
 
 .user-meta h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 750;
   letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .user-tier-row {
@@ -541,7 +680,8 @@ function toDateKey(date: Date) {
 }
 
 .quota-panel {
-  flex: 1 1 auto;
+  flex: 0 1 220px;
+  min-width: 180px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -550,8 +690,8 @@ function toDateKey(date: Date) {
 }
 
 .quote-panel {
-  flex: 1.2 1 auto;
-  min-width: 220px;
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -559,6 +699,7 @@ function toDateKey(date: Date) {
 }
 
 .quote-icon {
+  flex-shrink: 0;
   display: inline-grid;
   place-items: center;
   width: 48px;
@@ -570,6 +711,7 @@ function toDateKey(date: Date) {
 }
 
 .quote-content {
+  min-width: 0;
   display: grid;
   gap: 4px;
 }
@@ -586,6 +728,9 @@ function toDateKey(date: Date) {
   font-size: 14px;
   font-weight: 600;
   line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .quota-icon {
@@ -661,6 +806,8 @@ function toDateKey(date: Date) {
 }
 
 .checkin-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
   height: 38px;
   border-radius: 12px;
   border: 1px solid #2f7cf6;
@@ -706,7 +853,16 @@ function toDateKey(date: Date) {
 .checkin-modal {
   width: min(92vw, 640px);
   max-width: 640px;
-  border-radius: 16px;
+  border-radius: 20px;
+  border: 1px solid #d7e5ff;
+  background:
+    radial-gradient(circle at 85% 6%, rgba(84, 163, 255, 0.22), transparent 32%),
+    radial-gradient(circle at 14% 92%, rgba(82, 211, 170, 0.18), transparent 30%),
+    #ffffff;
+  box-shadow:
+    0 24px 56px rgba(27, 64, 128, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  overflow: hidden;
 }
 
 .checkin-modal-head {
@@ -714,12 +870,70 @@ function toDateKey(date: Date) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 2px 2px 8px;
+  border-bottom: 1px dashed #dce8fb;
+}
+
+.checkin-close-btn {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-top: -2px;
+  border: 0;
+  background: transparent;
+  color: #7c8ca4;
+  display: inline-grid;
+  place-items: center;
+  font-size: 20px;
+  cursor: pointer;
+  transition: color 160ms ease, transform 160ms ease;
+}
+
+.checkin-close-btn:hover {
+  color: #425e8c;
+  transform: translateY(-1px);
+}
+
+.checkin-close-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.checkin-modal-title-wrap {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.checkin-modal-title-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 19px;
+  color: #2f7cf6;
+  background: linear-gradient(150deg, #edf5ff, #dff0ff);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 8px 18px rgba(52, 123, 255, 0.18);
 }
 
 .checkin-modal-head h3 {
   margin: 0;
   font-size: 20px;
   font-weight: 760;
+  letter-spacing: 0.01em;
+}
+
+.checkin-modal-head p {
+  margin: 3px 0 0;
+  color: #5f7598;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .checkin-calendar-head {
@@ -730,15 +944,28 @@ function toDateKey(date: Date) {
   gap: 10px;
 }
 
-.month-switch {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  border: 1px solid #d9e4f7;
-  background: #f7faff;
-  color: #42639c;
+.month-switch-lite {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #5f7698;
   display: inline-grid;
   place-items: center;
+  font-size: 17px;
+  cursor: pointer;
+  transition: all 180ms ease;
+}
+
+.month-switch-lite:hover {
+  color: #245ab8;
+  background: rgba(47, 124, 246, 0.12);
+}
+
+.month-switch-lite:disabled {
+  opacity: 0.45;
+  cursor: wait;
 }
 
 .checkin-weekdays,
@@ -747,6 +974,10 @@ function toDateKey(date: Date) {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
+}
+
+.checkin-days-skeleton .skeleton {
+  background: linear-gradient(100deg, #eef4ff 30%, #f7faff 50%, #eef4ff 70%);
 }
 
 .checkin-weekdays span {
@@ -758,13 +989,20 @@ function toDateKey(date: Date) {
 
 .checkin-day {
   height: 44px;
-  border-radius: 10px;
-  border: 1px solid #e5edf9;
-  background: #fbfdff;
+  border-radius: 12px;
+  border: 1px solid #e4edf9;
+  background: linear-gradient(155deg, #fbfdff, #f2f7ff);
   color: #3a4f79;
   position: relative;
   display: inline-grid;
   place-items: center;
+  transition: all 180ms ease;
+}
+
+.checkin-day:not(.muted):hover {
+  border-color: #8fb5f6;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 16px rgba(46, 118, 238, 0.18);
 }
 
 .checkin-day.muted {
@@ -772,12 +1010,16 @@ function toDateKey(date: Date) {
 }
 
 .checkin-day.today {
-  border-color: #8eb8ff;
-  box-shadow: inset 0 0 0 1px rgba(47, 124, 246, 0.15);
+  border-color: #70a1f7;
+  box-shadow:
+    inset 0 0 0 1px rgba(47, 124, 246, 0.18),
+    0 0 0 3px rgba(47, 124, 246, 0.12);
 }
 
 .checkin-day.signed {
-  background: linear-gradient(145deg, #eef6ff, #f8fbff);
+  border-color: #89d2bb;
+  background: linear-gradient(145deg, #effcf7, #f8fffc);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 .day-num {
@@ -790,7 +1032,9 @@ function toDateKey(date: Date) {
   right: 4px;
   top: 4px;
   font-size: 14px;
-  color: #f3ab22;
+  color: #f2ad2f;
+  filter: drop-shadow(0 0 4px rgba(242, 173, 47, 0.65));
+  animation: vipSparkle 1.7s ease-in-out infinite;
 }
 
 .checkin-notice {
@@ -804,6 +1048,109 @@ function toDateKey(date: Date) {
   margin-top: 14px;
   display: flex;
   justify-content: flex-end;
+}
+
+.checkin-success-modal {
+  width: min(92vw, 520px);
+  border-radius: 24px;
+  border: 1px solid #d9e8ff;
+  background: linear-gradient(170deg, #ffffff 0%, #f4f9ff 56%, #eef6ff 100%);
+  box-shadow:
+    0 28px 56px rgba(38, 92, 177, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  padding: 24px 24px 20px;
+  overflow: hidden;
+  position: relative;
+}
+
+.checkin-success-glow {
+  pointer-events: none;
+  position: absolute;
+  inset: -80px auto auto -60px;
+  width: 240px;
+  height: 240px;
+  background: radial-gradient(circle, rgba(99, 176, 255, 0.34) 0%, rgba(99, 176, 255, 0) 68%);
+}
+
+.checkin-success-head {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.checkin-success-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  font-size: 30px;
+  color: #2f7cf6;
+  background: linear-gradient(145deg, #e9f3ff, #dff0ff);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 12px 22px rgba(47, 124, 246, 0.22);
+}
+
+.checkin-success-head h3 {
+  margin: 0;
+  color: #16376f;
+  font-size: 28px;
+  font-weight: 820;
+  letter-spacing: 0.02em;
+}
+
+.checkin-success-head p {
+  margin: 8px 0 0;
+  color: #4b6692;
+  font-size: 15px;
+  line-height: 1.6;
+  font-weight: 600;
+}
+
+.checkin-success-badges {
+  margin-top: 18px;
+  display: grid;
+  gap: 10px;
+}
+
+.checkin-success-badge {
+  border-radius: 14px;
+  border: 1px solid #d6e7ff;
+  background: linear-gradient(145deg, #ffffff, #f3f8ff);
+  color: #325991;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.checkin-success-badge :deep(svg) {
+  font-size: 19px;
+  color: #3a8fff;
+}
+
+.checkin-success-actions {
+  margin-top: 20px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+@keyframes vipSparkle {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 1;
+  }
 }
 
 .stats-card {
@@ -1154,13 +1501,54 @@ function toDateKey(date: Date) {
 }
 
 :global(:root[data-theme='dark'] .checkin-modal) {
-  background: var(--color-base-100);
+  border-color: color-mix(in srgb, var(--color-primary) 20%, transparent);
+  background:
+    radial-gradient(circle at 86% 8%, color-mix(in srgb, var(--color-primary) 20%, transparent), transparent 30%),
+    radial-gradient(circle at 12% 92%, rgba(45, 201, 148, 0.18), transparent 28%),
+    var(--color-base-100);
+  box-shadow:
+    0 24px 54px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-:global(:root[data-theme='dark'] .month-switch) {
-  border-color: color-mix(in srgb, var(--color-base-content) 16%, transparent);
-  background: color-mix(in srgb, var(--color-base-100) 82%, var(--color-base-200));
-  color: color-mix(in srgb, var(--color-base-content) 78%, transparent);
+:global(:root[data-theme='dark'] .checkin-modal-head) {
+  border-bottom-color: color-mix(in srgb, var(--color-base-content) 18%, transparent);
+}
+
+:global(:root[data-theme='dark'] .checkin-modal-title-icon) {
+  background: color-mix(in srgb, var(--color-primary) 28%, var(--color-base-200));
+  color: color-mix(in srgb, var(--color-primary) 78%, #c9e2ff);
+}
+
+:global(:root[data-theme='dark'] .checkin-modal-head p) {
+  color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
+}
+
+:global(:root[data-theme='dark'] .checkin-close-btn) {
+  color: color-mix(in srgb, var(--color-base-content) 64%, transparent);
+}
+
+:global(:root[data-theme='dark'] .checkin-close-btn:hover) {
+  color: color-mix(in srgb, var(--color-base-content) 94%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 24%, transparent);
+}
+
+:global(:root[data-theme='dark'] .month-switch-lite) {
+  color: color-mix(in srgb, var(--color-base-content) 72%, transparent);
+}
+
+:global(:root[data-theme='dark'] .month-switch-lite:hover) {
+  color: color-mix(in srgb, var(--color-primary) 88%, #fff);
+  background: color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+
+:global(:root[data-theme='dark'] .checkin-days-skeleton .skeleton) {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--color-base-100) 85%, var(--color-base-200)) 30%,
+    color-mix(in srgb, var(--color-base-200) 80%, var(--color-base-100)) 50%,
+    color-mix(in srgb, var(--color-base-100) 85%, var(--color-base-200)) 70%
+  );
 }
 
 :global(:root[data-theme='dark'] .checkin-weekdays span) {
@@ -1171,6 +1559,64 @@ function toDateKey(date: Date) {
   border-color: color-mix(in srgb, var(--color-base-content) 16%, transparent);
   background: color-mix(in srgb, var(--color-base-100) 80%, var(--color-base-200));
   color: color-mix(in srgb, var(--color-base-content) 88%, transparent);
+}
+
+:global(:root[data-theme='dark'] .checkin-day:not(.muted):hover) {
+  border-color: color-mix(in srgb, var(--color-primary) 42%, transparent);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.34);
+}
+
+:global(:root[data-theme='dark'] .checkin-day.today) {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 40%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--color-primary) 20%, transparent);
+}
+
+:global(:root[data-theme='dark'] .checkin-day.signed) {
+  border-color: color-mix(in srgb, #58d9b0 42%, transparent);
+  background: color-mix(in srgb, #1d4f44 26%, var(--color-base-100));
+}
+
+:global(:root[data-theme='dark'] .checkin-success-modal) {
+  border-color: color-mix(in srgb, var(--color-primary) 22%, transparent);
+  background: linear-gradient(
+    170deg,
+    color-mix(in srgb, var(--color-base-100) 92%, #0f172a) 0%,
+    color-mix(in srgb, var(--color-base-200) 90%, #0b1324) 100%
+  );
+  box-shadow:
+    0 30px 56px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+:global(:root[data-theme='dark'] .checkin-success-head h3) {
+  color: color-mix(in srgb, var(--color-base-content) 96%, transparent);
+}
+
+:global(:root[data-theme='dark'] .checkin-success-head p) {
+  color: color-mix(in srgb, var(--color-base-content) 72%, transparent);
+}
+
+:global(:root[data-theme='dark'] .checkin-success-icon) {
+  background: color-mix(in srgb, var(--color-primary) 26%, var(--color-base-200));
+  color: color-mix(in srgb, var(--color-primary) 84%, #e9f2ff);
+}
+
+:global(:root[data-theme='dark'] .checkin-success-badge) {
+  border-color: color-mix(in srgb, var(--color-base-content) 16%, transparent);
+  background: color-mix(in srgb, var(--color-base-100) 86%, var(--color-base-200));
+  color: color-mix(in srgb, var(--color-base-content) 84%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .day-vip-icon {
+    animation: none;
+  }
+  .month-switch-lite,
+  .checkin-close-btn,
+  .checkin-day {
+    transition: none;
+  }
 }
 
 :global(:root[data-theme='dark'] .tier-free) {

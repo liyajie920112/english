@@ -2,10 +2,10 @@
 import { Icon } from '@iconify/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getCourseCategoryTree, getCoursePage, submitCourseRequest } from '../api/content';
-import type { Course, CourseCategoryTreeNode, CourseRequestPayload } from '../api/types';
-import CourseAutoCover from '../components/CourseAutoCover.vue';
-import WebShell from '../components/WebShell.vue';
+import { getCourseCategoryTree, getCoursePage, submitCourseRequest } from '../../api/content';
+import type { Course, CourseCategoryTreeNode, CourseRequestPayload } from '../../api/types';
+import CourseAutoCover from './components/CourseAutoCover.vue';
+import WebShell from '../../components/WebShell.vue';
 
 const router = useRouter();
 const route = useRoute();

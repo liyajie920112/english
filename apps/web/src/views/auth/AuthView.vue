@@ -2,12 +2,12 @@
 import { Icon } from '@iconify/vue';
 import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import BrandPanel from '../components/auth/BrandPanel.vue';
-import FeatureList from '../components/auth/FeatureList.vue';
-import LoginCard from '../components/auth/LoginCard.vue';
-import LoginTabs, { type LoginTabMode } from '../components/auth/LoginTabs.vue';
-import { sendPhoneCode } from '../api/auth';
-import { useAuth } from '../composables/useAuth';
+import BrandPanel from './components/BrandPanel.vue';
+import FeatureList from './components/FeatureList.vue';
+import LoginCard from './components/LoginCard.vue';
+import LoginTabs, { type LoginTabMode } from './components/LoginTabs.vue';
+import { sendPhoneCode } from '../../api/auth';
+import { useAuth } from '../../composables/useAuth';
 
 type AuthMode = LoginTabMode | 'register';
 type AgreementTarget = 'code-login' | 'password-login' | 'register';

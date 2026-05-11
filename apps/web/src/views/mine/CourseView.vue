@@ -2,10 +2,10 @@
 import { Icon } from '@iconify/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getCourse, getMyChapterProgress, removeLearnedCourse } from '../api/content';
-import type { ChapterProgress, Course, PracticeMode } from '../api/types';
-import WebShell from '../components/WebShell.vue';
-import { writePracticeLaunch } from '../utils/practiceLaunch';
+import { getCourse, getMyChapterProgress, removeLearnedCourse } from '../../api/content';
+import type { ChapterProgress, Course, PracticeMode } from '../../api/types';
+import WebShell from '../../components/WebShell.vue';
+import { writePracticeLaunch } from '../../utils/practiceLaunch';
 
 const route = useRoute();
 const router = useRouter();

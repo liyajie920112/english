@@ -2,9 +2,9 @@
 import { Icon } from '@iconify/vue';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { getCourseCategoryTree, getLearnedCoursesOverview, removeLearnedCourse } from '../api/content';
-import type { CourseCategoryTreeNode, LearnedCourseOverview } from '../api/types';
-import WebShell from '../components/WebShell.vue';
+import { getCourseCategoryTree, getLearnedCoursesOverview, removeLearnedCourse } from '../../api/content';
+import type { CourseCategoryTreeNode, LearnedCourseOverview } from '../../api/types';
+import WebShell from '../../components/WebShell.vue';
 
 defineOptions({ name: 'MineView' });
 

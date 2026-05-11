@@ -1,15 +1,15 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { useAuth } from '../composables/useAuth';
-import HomeView from '../views/HomeView.vue';
-import MineView from '../views/MineView.vue';
-import CourseView from '../views/CourseView.vue';
-import PlazaCourseView from '../views/PlazaCourseView.vue';
-import PracticeView from '../views/PracticeView.vue';
-import SettingsView from '../views/SettingsView.vue';
-import PlazaView from '../views/PlazaView.vue';
-import AuthView from '../views/AuthView.vue';
-import ReviewBookView from '../views/ReviewBookView.vue';
-import ProfileView from '../views/ProfileView.vue';
+import HomeView from '../views/home/HomeView.vue';
+import MineView from '../views/mine/MineView.vue';
+import CourseView from '../views/mine/CourseView.vue';
+import PlazaCourseView from '../views/plaza/PlazaCourseView.vue';
+import PracticeView from '../views/practice/PracticeView.vue';
+import SettingsView from '../views/settings/SettingsView.vue';
+import PlazaView from '../views/plaza/PlazaView.vue';
+import AuthView from '../views/auth/AuthView.vue';
+import ReviewBookView from '../views/review/ReviewBookView.vue';
+import ProfileView from '../views/profile/ProfileView.vue';
 
 const router = createRouter({
   history: createWebHistory(),

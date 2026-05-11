@@ -49,6 +49,10 @@ export function learnedCoursesController(service: LearnedCoursesService) {
       const parsed = parseOrThrow<{ page?: number; pageSize?: number }>(learnedCourseOverviewQuerySchema, query);
       return service.findOverviewByUser(user.id, parsed);
     })
+    .get('/me/learned-courses/stats', async ({ headers }) => {
+      const user = await authService.requireUser(headers.authorization);
+      return service.getLearningStats(user.id);
+    })
     .post('/me/learned-courses', async ({ headers, body }) => {
       const user = await authService.requireUser(headers.authorization);
       const { coursePublicId } = parseOrThrow<CreateLearnedCourseByPublicIdInput>(createLearnedCourseByPublicIdSchema, body);

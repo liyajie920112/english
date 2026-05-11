@@ -2,9 +2,9 @@
 import { Icon } from '@iconify/vue';
 import { computed, ref } from 'vue';
 import type { CSSProperties } from 'vue';
-import type { GrammarUnit } from '../api/types';
-import type { PracticeAnswerDisplayStyle } from '../composables/usePracticeSettings';
-import { resolveGrammarRoleName, resolveGrammarRoleStyle } from '../config/linguistics';
+import type { GrammarUnit } from '../../../api/types';
+import type { PracticeAnswerDisplayStyle } from '../../../composables/usePracticeSettings';
+import { resolveGrammarRoleName, resolveGrammarRoleStyle } from '../../../config/linguistics';
 
 interface AnswerCardItem {
   word: string;
@@ -70,7 +70,6 @@ const emit = defineEmits<{
   (e: 'replay'): void;
 }>();
 
-const replayButtonRef = ref<HTMLButtonElement | null>(null);
 const activeGrammarGroupId = ref<string | null>(null);
 const showPreviewGrammar = computed(() => false);
 const answerGroups = computed<AnswerGroup[]>(() =>
@@ -96,10 +95,6 @@ function formatPhonetic(value: string) {
   if (!text) return '\u00A0';
   if (text.startsWith('/') && text.endsWith('/')) return text;
   return `/${text}/`;
-}
-
-function getReplayAnchorRect() {
-  return replayButtonRef.value?.getBoundingClientRect() ?? null;
 }
 
 function buildAnswerGroups(items: AnswerCardItem[], sentenceText: string, grammarUnits: GrammarUnit[]) {
@@ -371,9 +366,7 @@ function buildPreviewGrammarGroups(sentenceText: string, grammarUnits: GrammarUn
   }));
 }
 
-defineExpose({
-  getReplayAnchorRect,
-});
+defineExpose({});
 </script>
 
 <template>
@@ -449,16 +442,6 @@ defineExpose({
         </span>
       </div>
       </template>
-      <button
-        v-if="!showPreviewGrammar"
-        ref="replayButtonRef"
-        type="button"
-        class="answer-replay-inline-btn"
-        title="朗读整句"
-        @click="emit('replay')"
-      >
-        <Icon icon="solar:volume-loud-linear" class="text-[14px]" />
-      </button>
     </div>
     <div v-if="showPreviewGrammar" class="answer-preview-footer">
       <span class="answer-preview-footer__left">
@@ -517,7 +500,7 @@ defineExpose({
   width: fit-content;
   max-width: 100%;
   margin-inline: auto;
-  padding-right: 34px;
+  padding-right: 0;
 }
 
 .answer-showcase.preview .answer-words {
@@ -578,7 +561,7 @@ defineExpose({
 
 .answer-preview-translation {
   margin: 0;
-  font-size: 14px;
+  font-size: 18px;
   font-weight: 600;
   line-height: 1.4;
   color: #4b5563;

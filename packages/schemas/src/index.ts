@@ -803,6 +803,32 @@ export const recordReviewSentenceByPublicIdSchema = recordReviewSentenceSchema
   .omit({ sentenceId: true })
   .extend({ sentencePublicId: sentencePublicIdSchema });
 
+export const reviewItemTypeSchema = z.enum(['sentence', 'word']);
+export const reviewSourceTypeSchema = z.enum(['wrong_sentence', 'wrong_word', 'fav_sentence', 'fav_word']);
+export const reviewSubmitResultSchema = z.enum(['pass', 'fail']);
+
+export const addReviewFavoriteSentenceSchema = z.object({
+  sentencePublicId: sentencePublicIdSchema,
+  chineseText: optionalTrimmedString('中文释义', 500),
+});
+
+export const addReviewFavoriteWordSchema = z.object({
+  word: requiredString('单词', 120),
+  meaning: optionalTrimmedString('词义', 300),
+});
+
+export const submitReviewItemSchema = z.object({
+  reviewItemId: positiveInt('复习项'),
+  result: reviewSubmitResultSchema,
+});
+
+export const reviewBookTodayQuerySchema = z
+  .object({
+    itemType: reviewItemTypeSchema.optional(),
+    sourceType: reviewSourceTypeSchema.optional(),
+  })
+  .strict();
+
 export const chapterProgressQuerySchema = z
   .object({
     courseId: z
@@ -866,6 +892,13 @@ export type TouchChapterPracticeInput = z.infer<typeof touchChapterPracticeSchem
 export type TouchChapterPracticeByPublicIdInput = z.infer<typeof touchChapterPracticeByPublicIdSchema>;
 export type RecordReviewSentenceInput = z.infer<typeof recordReviewSentenceSchema>;
 export type RecordReviewSentenceByPublicIdInput = z.infer<typeof recordReviewSentenceByPublicIdSchema>;
+export type ReviewItemType = z.infer<typeof reviewItemTypeSchema>;
+export type ReviewSourceType = z.infer<typeof reviewSourceTypeSchema>;
+export type ReviewSubmitResult = z.infer<typeof reviewSubmitResultSchema>;
+export type AddReviewFavoriteSentenceInput = z.infer<typeof addReviewFavoriteSentenceSchema>;
+export type AddReviewFavoriteWordInput = z.infer<typeof addReviewFavoriteWordSchema>;
+export type SubmitReviewItemInput = z.infer<typeof submitReviewItemSchema>;
+export type ReviewBookTodayQuery = z.infer<typeof reviewBookTodayQuerySchema>;
 export type ChapterProgressQuery = z.infer<typeof chapterProgressQuerySchema>;
 export type ResetChapterPracticeInput = z.infer<typeof resetChapterPracticeSchema>;
 export type ResetChapterPracticeByPublicIdInput = z.infer<typeof resetChapterPracticeByPublicIdSchema>;

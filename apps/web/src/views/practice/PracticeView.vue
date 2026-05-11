@@ -14,41 +14,44 @@ import {
   resetChapterProgress,
   submitSentenceFeedback,
   touchChapterProgress,
-} from '../api/content';
+} from '../../api/content';
 import type {
   Chapter,
   ChapterProgress,
   LearningUnit,
-  PracticeProgressTrackKey,
   PracticeMode,
   SentenceFeedbackPayload,
   Sentence,
   SentenceWordMeta,
-} from '../api/types';
-import WordInputRow from '../components/WordInputRow.vue';
-import PracticeAnswerCard from '../components/PracticeAnswerCard.vue';
-import PracticePuzzleRow from '../components/PracticePuzzleRow.vue';
-import { useAuth } from '../composables/useAuth';
-import { useFontPreference } from '../composables/useFontPreference';
-import { usePracticeSettings, type PracticeAnswerDisplayStyle, type PracticePageTheme } from '../composables/usePracticeSettings';
-import { usePronunciationPreference } from '../composables/usePronunciationPreference';
-import { getTtsAudioUrl } from '../composables/useTtsCache';
-import { resolvePosName, resolvePosUnderlineColor, resolveTagName } from '../config/linguistics';
-import {
-  readPracticeLaunch,
-  readPracticeLaunchFromQuery,
-  writePracticeLaunch,
-  type PracticeLaunchOptions,
-} from '../utils/practiceLaunch';
+} from '../../api/types';
+import WordInputRow from './components/WordInputRow.vue';
+import PracticeAnswerCard from './components/PracticeAnswerCard.vue';
+import PracticePuzzleRow from './components/PracticePuzzleRow.vue';
+import PracticeTopBar from './components/PracticeTopBar.vue';
+import PracticeSegmentStatus from './components/PracticeSegmentStatus.vue';
+import PracticeFooterControls from './components/PracticeFooterControls.vue';
+import { useAuth } from '../../composables/useAuth';
+import { useFontPreference } from '../../composables/useFontPreference';
+import { usePracticeLaunchState, rememberLastPracticeMode as persistLastPracticeMode } from '../../composables/usePracticeLaunch';
+import { usePracticeResumeProgress } from '../../composables/usePracticeResumeProgress';
+import { usePracticeSessionFlow } from '../../composables/usePracticeSessionFlow';
+import { usePracticeSettings, type PracticeAnswerDisplayStyle, type PracticePageTheme } from '../../composables/usePracticeSettings';
+import { usePracticeThemeScope } from '../../composables/usePracticeThemeScope';
+import { usePracticeAudio } from '../../composables/usePracticeAudio';
+import { usePracticeInputFlow } from '../../composables/usePracticeInputFlow';
+import { usePracticeUiState } from '../../composables/usePracticeUiState';
+import { usePronunciationPreference } from '../../composables/usePronunciationPreference';
+import { resolvePosName, resolvePosUnderlineColor, resolveTagName } from '../../config/linguistics';
+import { type PracticeLaunchOptions } from '../../utils/practiceLaunch';
 
 const route = useRoute();
 const router = useRouter();
-const { currentUser, appConfig } = useAuth();
+const { currentUser } = useAuth();
 const { fontFamily, setFontFamily } = useFontPreference();
 const { practiceSettings, setPracticeSettings } = usePracticeSettings();
 const { pronunciation, setPronunciationPreference } = usePronunciationPreference();
 const chapterPublicId = computed(() => String(route.params.chapterPublicId || ''));
-const practiceLaunch = ref<PracticeLaunchOptions>({});
+const { practiceLaunch, syncFromStorage: syncPracticeLaunchState, updateLaunchForChapter } = usePracticeLaunchState(chapterPublicId);
 const source = computed(() => (practiceLaunch.value.source === 'mine' ? 'mine' : 'market'));
 const startMode = computed<'restart' | 'resume'>(() => (practiceLaunch.value.start === 'resume' ? 'resume' : 'restart'));
 const practiceMode = computed<PracticeMode>(() => {
@@ -71,18 +74,9 @@ const completedSentenceIndexes = ref<Set<number>>(new Set());
 const completedSentencePublicIds = ref<Set<string>>(new Set());
 const answerRevealedAt = ref(0);
 const elapsedSeconds = ref(0);
-const answerPreviewVisible = ref(false);
 const summaryVisible = ref(false);
 const summaryShownAt = ref(0);
-const exitPromptVisible = ref(false);
-const pausePromptVisible = ref(false);
-const pageInactivePaused = ref(false);
-const settingsVisible = ref(false);
-const resetPromptVisible = ref(false);
-const sentenceFeedbackVisible = ref(false);
-const modeSwitchPromptVisible = ref(false);
 const pendingSwitchMode = ref<PracticeMode | null>(null);
-const learningContentVisible = ref(false);
 const practiceDataReady = ref(false);
 const totalChecks = ref(0);
 const manualReplayCount = ref(0);
@@ -99,7 +93,6 @@ const puzzleError = ref(false);
 const currentCourseTitle = ref('');
 const feedbackSubmitting = ref(false);
 const feedbackError = ref('');
-const feedbackAckVisible = ref(false);
 const feedbackAckText = ref('');
 const sentenceFeedbackForm = ref<Pick<SentenceFeedbackPayload, 'message'>>({
   message: '',
@@ -107,24 +100,15 @@ const sentenceFeedbackForm = ref<Pick<SentenceFeedbackPayload, 'message'>>({
 const answerCardRef = ref<InstanceType<typeof PracticeAnswerCard> | null>(null);
 const chapterProgress = ref<ChapterProgress | null>(null);
 const reviewRecordedSentenceIds = ref<Set<string>>(new Set());
-let audioPlayer: HTMLAudioElement | null = null;
-let currentTtsObjectUrl: string | null = null;
 let timer: number | undefined;
 let puzzleRevealTimer: number | undefined;
-let lastPersistedElapsedSeconds = 0;
+const lastPersistedElapsedSeconds = ref(0);
 let lastPersistedCheckpointKey = '';
 let isPersistingProgress = false;
 let pendingProgressPersist = false;
-const typingFxPool: HTMLAudioElement[] = [];
-const errorFx = new Audio('/sounds/error.mp3');
-const rightFx = new Audio('/sounds/right.mp3');
-const finishFx = new Audio('/sounds/practice-finish.mp3');
 const rowRef = ref<InstanceType<typeof WordInputRow> | null>(null);
 const practiceStageRef = ref<HTMLElement | null>(null);
 const summaryModalRef = ref<HTMLElement | null>(null);
-const settingsMenuRef = ref<HTMLElement | null>(null);
-const settingsButtonRef = ref<HTMLButtonElement | null>(null);
-let playRequestId = 0;
 const prefersReducedMotion = ref(false);
 let reducedMotionMediaQuery: MediaQueryList | null = null;
 let handleReducedMotionChange: ((event: MediaQueryListEvent) => void) | null = null;
@@ -136,48 +120,10 @@ const ttsPlaybackOptions = computed(() => ({
 }));
 const answerDisplayStyle = computed(() => practiceSettings.value.answerDisplayStyle);
 const practicePageTheme = computed(() => practiceSettings.value.theme);
-const practiceThemeClass = computed(() => {
-  const classMap: Record<PracticePageTheme, string> = {
-    light: 'practice-theme-light',
-    dark: 'practice-theme-dark',
-    lightEyeCare: 'practice-theme-light-eye',
-    darkEyeCare: 'practice-theme-dark-eye',
-  };
-  return classMap[practicePageTheme.value];
-});
-const rootThemeSnapshot = {
-  theme: '',
-  mode: '',
-};
-function resolveRootThemeForPractice(theme: PracticePageTheme): 'light' | 'dark' {
-  return theme === 'dark' || theme === 'darkEyeCare' ? 'dark' : 'light';
-}
-function applyPracticeScopedRootTheme() {
-  if (typeof document === 'undefined') return;
-  const root = document.documentElement;
-  const resolved = resolveRootThemeForPractice(practicePageTheme.value);
-  root.setAttribute('data-theme', resolved);
-  root.setAttribute('data-theme-mode', resolved);
-}
-function restoreRootThemeFromSnapshot() {
-  if (typeof document === 'undefined') return;
-  const root = document.documentElement;
-  if (rootThemeSnapshot.theme) root.setAttribute('data-theme', rootThemeSnapshot.theme);
-  else root.removeAttribute('data-theme');
-  if (rootThemeSnapshot.mode) root.setAttribute('data-theme-mode', rootThemeSnapshot.mode);
-  else root.removeAttribute('data-theme-mode');
-}
+const { practiceThemeClass, captureSnapshot: capturePracticeThemeSnapshot, applyScopedRootTheme: applyPracticeScopedRootTheme, restoreRootTheme: restoreRootThemeFromSnapshot } =
+  usePracticeThemeScope(practicePageTheme);
 const autoPlayCount = computed(() => practiceSettings.value.autoPlayCount);
 const correctReplayCount = computed(() => practiceSettings.value.correctReplayCount);
-const freeDailyQuotaMinutes = computed(() => Math.max(0, Math.floor((appConfig.value?.freeDailyQuotaSeconds ?? 1800) / 60)));
-const pronunciationOptions = [
-  { label: '美式女声', value: 'us_female', accent: '美式' },
-  { label: '美式男声', value: 'us_male', accent: '美式' },
-  { label: '儿童美式', value: 'us_child', accent: '美式' },
-  { label: '英式女声', value: 'uk_female', accent: '英式' },
-  { label: '英式男声', value: 'uk_male', accent: '英式' },
-  { label: '儿童英式', value: 'uk_child', accent: '英式' },
-] as const;
 const answerDisplayStyleOptions: Array<{ label: string; value: PracticeAnswerDisplayStyle; description: string }> = [
   { label: '精简', value: 'compact', description: '只看英文和中文' },
   { label: '标准', value: 'standard', description: '显示音标和词性' },
@@ -190,48 +136,17 @@ const practiceThemeOptions: Array<{ label: string; value: PracticePageTheme; des
   { label: '暗黑护眼', value: 'darkEyeCare', description: '低亮暖暗' },
 ];
 const playCountOptions = [0, 1, 2, 3];
-const lastPracticeModeStorageKey = 'english.practice.lastMode.v1';
-function readLastPracticeMode(chapterId: string): PracticeMode | undefined {
-  if (typeof window === 'undefined' || !chapterId) return undefined;
-  try {
-    const raw = window.localStorage.getItem(lastPracticeModeStorageKey);
-    if (!raw) return undefined;
-    const map = JSON.parse(raw) as Record<string, unknown>;
-    const mode = map[chapterId];
-    return mode === 'translate' || mode === 'dictation' || mode === 'listening' || mode === 'puzzle' ? mode : undefined;
-  } catch {
-    return undefined;
-  }
-}
 function syncPracticeLaunchFromStorage() {
-  const stored = readPracticeLaunch(chapterPublicId.value);
-  const legacy = readPracticeLaunchFromQuery(route.query);
-  const nextLaunch = stored || legacy;
-  const fallbackMode = readLastPracticeMode(chapterPublicId.value);
-  practiceLaunch.value = {
-    coursePublicId: nextLaunch.coursePublicId,
-    source: nextLaunch.source,
-    start: nextLaunch.start,
-    mode: nextLaunch.mode ?? fallbackMode,
-    segmented: nextLaunch.segmented,
-  };
-  if (!stored && Object.values(nextLaunch).some((value) => value !== undefined && value !== false)) {
-    writePracticeLaunch(chapterPublicId.value, practiceLaunch.value);
-  }
+  syncPracticeLaunchState(route.query as Record<string, unknown>);
 }
 
 function updatePracticeLaunchForChapter(chapter: string, overrides: PracticeLaunchOptions) {
-  const nextLaunch: PracticeLaunchOptions = {
-    coursePublicId: overrides.coursePublicId ?? (navCoursePublicId.value || practiceLaunch.value.coursePublicId),
-    source: overrides.source ?? practiceLaunch.value.source ?? (source.value === 'mine' ? 'mine' : 'plaza'),
-    start: overrides.start,
-    mode: overrides.mode ?? practiceMode.value,
-    segmented: overrides.segmented ?? segmentedPracticeEnabled.value,
-  };
-  writePracticeLaunch(chapter, nextLaunch);
-  if (chapter === chapterPublicId.value) {
-    practiceLaunch.value = nextLaunch;
-  }
+  updateLaunchForChapter(chapter, overrides, {
+    coursePublicId: navCoursePublicId.value || practiceLaunch.value.coursePublicId,
+    source: practiceLaunch.value.source ?? (source.value === 'mine' ? 'mine' : 'plaza'),
+    mode: practiceMode.value,
+    segmented: segmentedPracticeEnabled.value,
+  });
 }
 const canUseSegmentedPractice = computed(() => practiceMode.value === 'translate' || practiceMode.value === 'dictation');
 type PracticeModeMenuItem = {
@@ -452,6 +367,7 @@ function buildSegmentedPracticeUnits(sourceUnits: LearningUnit[], sentence: Sent
 }
 
 const currentPracticeItem = computed(() => practiceItems.value[practiceItemIndex.value] || null);
+const currentAnswerText = computed(() => currentPracticeItem.value?.answerText || '');
 const currentSentence = computed(() => currentPracticeItem.value?.sourceSentence || null);
 const completedCount = computed(() => completedSentenceIndexes.value.size);
 const sessionCompletedSentenceCount = computed(() => {
@@ -635,79 +551,37 @@ const nextChapterPublicId = computed(() => {
   return lessonChapters.value[pos + 1]?.publicId ?? null;
 });
 const showCorrectionRow = computed(() => forcedRevealMistakes.value && wrongWordIndexes.value.length > 0);
-function modeCheckpointIndexFor(
-  progress: ChapterProgress | null | undefined,
-  currentMode: PracticeMode,
-  _segmented: boolean,
-) {
-  if (!progress) return 0;
-  if (currentMode === 'translate') {
-    return progress.translatePracticeItemIndex || 0;
-  }
-  if (currentMode === 'dictation') {
-    return progress.dictationPracticeItemIndex || 0;
-  }
-  if (currentMode === 'puzzle') {
-    return progress.puzzlePracticeItemIndex || 0;
-  }
-  return progress.listeningPracticeItemIndex || 0;
-}
-
-function progressTrackKeyFor(currentMode: PracticeMode, _segmented: boolean): PracticeProgressTrackKey {
-  if (currentMode === 'translate') return 'translate';
-  if (currentMode === 'dictation') return 'dictation';
-  if (currentMode === 'puzzle') return 'puzzle';
-  return 'listening';
-}
-
-function modeCheckpointIndex(progress: ChapterProgress | null | undefined, currentMode: PracticeMode) {
-  return modeCheckpointIndexFor(progress, currentMode, segmentedPracticeEnabled.value);
-}
-const currentProgressTrackKey = computed(() => progressTrackKeyFor(practiceMode.value, segmentedPracticeEnabled.value));
-const completedSentenceTotal = computed(() => {
-  if (!sentences.value.length) return 0;
-  const validSentenceIds = new Set(sentences.value.map((sentence) => sentence.publicId));
-  return Array.from(completedSentencePublicIds.value).filter((sentencePublicId) => validSentenceIds.has(sentencePublicId)).length;
-});
-const firstUnfinishedSentenceIndex = computed(() => {
-  const index = sentences.value.findIndex((sentence) => !completedSentencePublicIds.value.has(sentence.publicId));
-  return index >= 0 ? index : 0;
-});
-const hasCompletedAllSentences = computed(
-  () => sentences.value.length > 0 && completedSentenceTotal.value >= sentences.value.length,
-);
-const firstUnfinishedPracticeItemIndex = computed(() => {
-  if (!practiceItems.value.length || !sentences.value.length) return 0;
-  if (hasCompletedAllSentences.value) return 0;
-  const sentencePublicId = sentences.value[firstUnfinishedSentenceIndex.value]?.publicId;
-  if (!sentencePublicId) return 0;
-  const index = practiceItems.value.findIndex((item) => item.sentencePublicId === sentencePublicId);
-  return index >= 0 ? index : 0;
-});
-const resumePracticeItemIndex = computed(() => {
-  if (!chapterProgress.value || !practiceItems.value.length) return 0;
-  if (segmentedPracticeEnabled.value && (practiceMode.value === 'translate' || practiceMode.value === 'dictation')) {
-    return firstUnfinishedPracticeItemIndex.value;
-  }
-  if (completedSentenceTotal.value > 0) return firstUnfinishedPracticeItemIndex.value;
-  return Math.min(
-    Math.max(modeCheckpointIndex(chapterProgress.value, practiceMode.value), 0),
-    practiceItems.value.length - 1,
-  );
-});
-const canResumeFromCheckpoint = computed(() => {
-  if (!chapterProgress.value) return false;
-  if (!practiceItems.value.length) return false;
-  if (completedSentenceTotal.value > 0) return true;
-  const checkpointIndex = modeCheckpointIndex(chapterProgress.value, practiceMode.value);
-  return checkpointIndex > 0 && checkpointIndex < practiceItems.value.length;
-});
 const currentChapter = computed(() => lessonChapters.value.find((chapter) => chapter.publicId === chapterPublicId.value) || null);
 const currentSourceSentenceIndex = computed(() => {
   const sentencePublicId = currentSentence.value?.publicId;
   if (!sentencePublicId) return 0;
   const index = sentences.value.findIndex((sentence) => sentence.publicId === sentencePublicId);
   return index >= 0 ? index : 0;
+});
+const {
+  currentProgressTrackKey,
+  completedSentenceTotal,
+  firstUnfinishedSentenceIndex,
+  hasCompletedAllSentences,
+  resumePracticeItemIndex,
+  canResumeFromCheckpoint,
+  isSentenceCompletionPracticeItem,
+  markCurrentSentencePublicIdCompleted,
+  syncCompletedSentencePublicIdsFromProgress,
+  getCheckpointSnapshot,
+} = usePracticeResumeProgress({
+  chapterPublicId,
+  practiceMode,
+  segmentedPracticeEnabled,
+  sentences,
+  practiceItems,
+  chapterProgress,
+  completedSentencePublicIds,
+  currentPracticeItem,
+  currentSourceSentenceIndex,
+  practiceItemIndex,
+  showAnswer,
+  elapsedSeconds,
 });
 const visibleReadyPromptItems = computed<ReadyPromptSentenceItem[]>(() =>
   sentences.value.map((sentence) => ({
@@ -772,6 +646,89 @@ const autoAddReviewAfter = computed(() => currentUser.value?.autoAddReviewAfter 
 const shouldShowChineseHint = computed(() => practiceMode.value === 'translate' || practiceMode.value === 'puzzle');
 const isListeningMode = computed(() => practiceMode.value === 'listening');
 
+const {
+  pageInactivePaused,
+  setupEffectAudio,
+  playSentence,
+  replaySentence,
+  playKeyTapFx,
+  playSuccessFx,
+  playErrorFx,
+  playFinishFx,
+  pauseAudio,
+  resetAudioState,
+  destroyAudio,
+} = usePracticeAudio({
+  audioUnlocked,
+  currentAnswerText,
+  ttsPlaybackOptions,
+  manualReplayCount,
+});
+
+const {
+  answerPreviewVisible,
+  exitPromptVisible,
+  pausePromptVisible,
+  settingsVisible,
+  resetPromptVisible,
+  sentenceFeedbackVisible,
+  modeSwitchPromptVisible,
+  learningContentVisible,
+  feedbackAckVisible,
+  openExitPrompt: openExitPromptBase,
+  closeExitPrompt: closeExitPromptBase,
+  openPausePrompt: openPausePromptBase,
+  closePausePrompt: closePausePromptBase,
+  openResetPrompt,
+  closeResetPrompt,
+  openSentenceFeedback: openSentenceFeedbackBase,
+  closeSentenceFeedback: closeSentenceFeedbackBase,
+  closeFeedbackAck: closeFeedbackAckBase,
+  toggleSettingsMenu,
+  closeSettingsMenu,
+  openLearningContent,
+  handlePageInactive,
+  handlePageActive,
+  onGlobalPointerdown,
+} = usePracticeUiState({
+  audioUnlocked,
+  summaryVisible,
+  pageInactivePaused,
+  pauseAudio,
+  restoreTypingFocus,
+});
+
+function openExitPrompt() {
+  openExitPromptBase();
+}
+
+function closeExitPrompt() {
+  closeExitPromptBase();
+}
+
+function openPausePrompt() {
+  openPausePromptBase();
+}
+
+function closePausePrompt() {
+  closePausePromptBase();
+}
+
+function openSentenceFeedback() {
+  feedbackError.value = '';
+  openSentenceFeedbackBase();
+}
+
+function closeSentenceFeedback() {
+  if (feedbackSubmitting.value) return;
+  closeSentenceFeedbackBase();
+}
+
+function closeFeedbackAck() {
+  feedbackAckText.value = '';
+  closeFeedbackAckBase();
+}
+
 function normalizeWord(value: string) {
   const sanitized = value
     .trim()
@@ -796,22 +753,6 @@ function getReadonlyWordIndexes() {
   return Array.from(new Set([...correctWordIndexes.value, ...getIgnoredWordIndexes()])).sort((a, b) => a - b);
 }
 
-function isSentenceCompletionPracticeItem(index: number) {
-  const item = practiceItems.value[index];
-  if (!item) return false;
-  if (item.stage === 'sentence') return true;
-  return !practiceItems.value.slice(index + 1).some((nextItem) => nextItem.sentencePublicId === item.sentencePublicId);
-}
-
-function markCurrentSentencePublicIdCompleted() {
-  const sentencePublicId = currentPracticeItem.value?.sentencePublicId;
-  if (!sentencePublicId || !isSentenceCompletionPracticeItem(practiceItemIndex.value)) return;
-  if (completedSentencePublicIds.value.has(sentencePublicId)) return;
-  const nextSet = new Set(completedSentencePublicIds.value);
-  nextSet.add(sentencePublicId);
-  completedSentencePublicIds.value = nextSet;
-}
-
 function markCurrentItemCompleted() {
   if (completedSentenceIndexes.value.has(practiceItemIndex.value)) return;
 
@@ -829,33 +770,6 @@ function markCurrentItemCompleted() {
       triggerSuccessFireworks(stage);
     });
   });
-}
-
-function getCheckpointSnapshot() {
-  if (!chapterPublicId.value) return null;
-  const currentIndex = practiceItemIndex.value;
-  const nextPracticeItemIndex =
-    showAnswer.value && currentIndex < practiceItems.value.length - 1 ? currentIndex + 1 : currentIndex;
-  const nextPracticeItem = practiceItems.value[nextPracticeItemIndex] || null;
-  const nextSentenceIndex = nextPracticeItem
-    ? Math.max(
-        sentences.value.findIndex((sentence) => sentence.publicId === nextPracticeItem.sentencePublicId),
-        0,
-      )
-    : currentSourceSentenceIndex.value;
-  const checkpointKey = [
-    chapterPublicId.value,
-    practiceMode.value,
-    segmentedPracticeEnabled.value ? 'segmented' : 'normal',
-    nextSentenceIndex,
-    nextPracticeItemIndex,
-    Array.from(completedSentencePublicIds.value).sort().join(','),
-  ].join(':');
-  return {
-    nextPracticeItemIndex,
-    nextSentenceIndex,
-    checkpointKey,
-  };
 }
 
 function mergeChapterProgressCheckpoint(currentPracticeItemIndex: number, currentSentenceIndex: number) {
@@ -915,7 +829,7 @@ async function persistPracticeProgress(options?: { force?: boolean }) {
       false,
       Array.from(completedSentencePublicIds.value),
     );
-    lastPersistedElapsedSeconds = elapsedSeconds.value;
+    lastPersistedElapsedSeconds.value = elapsedSeconds.value;
     lastPersistedCheckpointKey = snapshot.checkpointKey;
     mergeChapterProgressCheckpoint(snapshot.nextPracticeItemIndex, snapshot.nextSentenceIndex);
   } catch {
@@ -950,7 +864,7 @@ async function reportChapterCompletionIfReady() {
     Array.from(completedSentencePublicIds.value),
   )
     .then(() => {
-      lastPersistedElapsedSeconds = elapsedSeconds.value;
+      lastPersistedElapsedSeconds.value = elapsedSeconds.value;
       lastPersistedCheckpointKey = snapshot.checkpointKey;
       if (chapterProgress.value) {
         chapterProgress.value = {
@@ -1024,13 +938,6 @@ function triggerSuccessFireworks(stage: PracticeItem['stage']) {
     colors,
     shapes: ['square', 'circle'],
     disableForReducedMotion: true,
-  });
-}
-
-function playFinishFx() {
-  finishFx.currentTime = 0;
-  void finishFx.play().catch(() => {
-    // ignore blocked play
   });
 }
 
@@ -1264,7 +1171,7 @@ function resetPractice() {
   totalChecks.value = 0;
   const persistedSeconds = chapterProgress.value?.totalPracticeSeconds ?? 0;
   elapsedSeconds.value = persistedSeconds;
-  lastPersistedElapsedSeconds = persistedSeconds;
+  lastPersistedElapsedSeconds.value = persistedSeconds;
   lastPersistedCheckpointKey = '';
   pendingProgressPersist = false;
   isPersistingProgress = false;
@@ -1278,7 +1185,7 @@ function resetPractice() {
 
 function resetPracticeTimerForNewRound() {
   elapsedSeconds.value = 0;
-  lastPersistedElapsedSeconds = 0;
+  lastPersistedElapsedSeconds.value = 0;
   if (chapterProgress.value) {
     chapterProgress.value.totalPracticeSeconds = 0;
   }
@@ -1289,33 +1196,7 @@ function syncInitialSentenceIndex() {
 }
 
 function rememberLastPracticeMode() {
-  if (typeof window === 'undefined' || !chapterPublicId.value) return;
-  try {
-    const raw = window.localStorage.getItem(lastPracticeModeStorageKey);
-    const map = raw ? JSON.parse(raw) : {};
-    map[chapterPublicId.value] = practiceMode.value;
-    window.localStorage.setItem(lastPracticeModeStorageKey, JSON.stringify(map));
-  } catch {
-    // Ignore local preference persistence failures.
-  }
-}
-
-function revokeCurrentTtsObjectUrl() {
-  if (!currentTtsObjectUrl) return;
-  if (currentTtsObjectUrl.startsWith('blob:')) {
-    URL.revokeObjectURL(currentTtsObjectUrl);
-  }
-  currentTtsObjectUrl = null;
-}
-
-function resetAudioState(options?: { keepUnlocked?: boolean }) {
-  playRequestId += 1;
-  audioPlayer?.pause();
-  audioPlayer = null;
-  revokeCurrentTtsObjectUrl();
-  if (!options?.keepUnlocked) {
-    audioUnlocked.value = false;
-  }
+  persistLastPracticeMode(chapterPublicId.value, practiceMode.value);
 }
 
 async function resolveLessonNavigation() {
@@ -1349,11 +1230,6 @@ async function loadCurrentChapterProgress() {
   syncCompletedSentencePublicIdsFromProgress();
 }
 
-function syncCompletedSentencePublicIdsFromProgress() {
-  const ids = chapterProgress.value?.completedSentencesByTrack?.[currentProgressTrackKey.value] || [];
-  completedSentencePublicIds.value = new Set(ids);
-}
-
 function goPrevLesson() {
   if (!prevChapterPublicId.value) return;
   updatePracticeLaunchForChapter(prevChapterPublicId.value, { start: undefined });
@@ -1383,91 +1259,6 @@ async function loadPracticeChapterData(publicId: string) {
   syncInitialSentenceIndex();
   resetForSentence();
   practiceDataReady.value = true;
-}
-
-function waitForAudioEnd(audio: HTMLAudioElement) {
-  return new Promise<void>((resolve) => {
-    const cleanup = () => {
-      audio.onended = null;
-      audio.onerror = null;
-      resolve();
-    };
-    audio.onended = cleanup;
-    audio.onerror = cleanup;
-  });
-}
-
-async function playSentence(options: { count?: number } = {}) {
-  const count = Math.max(0, Math.min(3, Math.round(options.count ?? 1)));
-  if (!currentPracticeItem.value || !audioUnlocked.value || count <= 0) return;
-  const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
-  const requestId = ++playRequestId;
-  let audioUrl: string;
-  try {
-    audioUrl = await getTtsAudioUrl(apiBase, currentPracticeItem.value.answerText, ttsPlaybackOptions.value);
-  } catch {
-    return;
-  }
-  if (!audioUrl) return;
-  if (requestId !== playRequestId) {
-    if (audioUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(audioUrl);
-    }
-    return;
-  }
-  for (let index = 0; index < count; index += 1) {
-    if (requestId !== playRequestId) return;
-    revokeCurrentTtsObjectUrl();
-    currentTtsObjectUrl = audioUrl;
-    audioPlayer?.pause();
-    audioPlayer = new Audio(audioUrl);
-    audioPlayer.preload = 'auto';
-    audioPlayer.playbackRate = Math.max(0.5, Math.min(2, ttsPlaybackOptions.value.rate || 1));
-    audioPlayer.volume = Math.max(0, Math.min(1, (ttsPlaybackOptions.value.volume || 0) / 100));
-    audioPlayer.pause();
-    audioPlayer.currentTime = 0;
-    const ended = waitForAudioEnd(audioPlayer);
-    const played = await audioPlayer.play().then(() => true).catch(() => false);
-    if (!played) return;
-    await ended;
-  }
-}
-
-function replaySentence() {
-  manualReplayCount.value += 1;
-  void playSentence();
-}
-
-function openExitPrompt() {
-  audioPlayer?.pause();
-  exitPromptVisible.value = true;
-}
-
-function closeExitPrompt() {
-  exitPromptVisible.value = false;
-  restoreTypingFocus();
-}
-
-function openPausePrompt() {
-  if (!audioUnlocked.value || summaryVisible.value || pausePromptVisible.value) return;
-  audioPlayer?.pause();
-  pausePromptVisible.value = true;
-}
-
-function closePausePrompt() {
-  pausePromptVisible.value = false;
-  restoreTypingFocus();
-}
-
-function openSentenceFeedback() {
-  feedbackError.value = '';
-  sentenceFeedbackVisible.value = true;
-}
-
-function closeSentenceFeedback() {
-  if (feedbackSubmitting.value) return;
-  sentenceFeedbackVisible.value = false;
-  restoreTypingFocus();
 }
 
 function resetSentenceFeedbackForm() {
@@ -1525,28 +1316,6 @@ async function submitCurrentSentenceFeedback() {
   }
 }
 
-function closeFeedbackAck() {
-  feedbackAckVisible.value = false;
-  feedbackAckText.value = '';
-  restoreTypingFocus();
-}
-
-function handlePageInactive() {
-  if (document.visibilityState === 'hidden' || !document.hasFocus()) {
-    if (!audioUnlocked.value || summaryVisible.value) return;
-    audioPlayer?.pause();
-    pageInactivePaused.value = true;
-    return;
-  }
-  pageInactivePaused.value = false;
-}
-
-function handlePageActive() {
-  if (document.visibilityState === 'hidden') return;
-  pageInactivePaused.value = false;
-  restoreTypingFocus();
-}
-
 async function persistExitPracticeProgress() {
   if (!audioUnlocked.value) return;
   if (!chapterPublicId.value) return;
@@ -1558,7 +1327,7 @@ async function persistExitPracticeProgress() {
     await touchChapterProgress(
       chapterPublicId.value,
       practiceMode.value,
-      lastPersistedElapsedSeconds,
+      lastPersistedElapsedSeconds.value,
       snapshot.nextSentenceIndex,
       snapshot.nextPracticeItemIndex,
       false,
@@ -1612,19 +1381,6 @@ function startPracticeAudio(mode: 'restart' | 'resume' = 'restart') {
   setTimeout(() => rowRef.value?.focusWord(focusIndex), 120);
 }
 
-function toggleSettingsMenu() {
-  settingsVisible.value = !settingsVisible.value;
-  if (!settingsVisible.value) {
-    restoreTypingFocus();
-  }
-}
-
-function closeSettingsMenu() {
-  if (!settingsVisible.value) return;
-  settingsVisible.value = false;
-  restoreTypingFocus();
-}
-
 function setAnswerDisplayStyle(value: PracticeAnswerDisplayStyle) {
   setPracticeSettings({ answerDisplayStyle: value });
 }
@@ -1646,16 +1402,6 @@ function setSegmentedPracticePreference(nextValue: boolean) {
   void toggleSegmentedPractice(nextValue);
 }
 
-function setTtsVoice(value: typeof pronunciation.value.ttsVoice) {
-  setPronunciationPreference({ ttsVoice: value });
-}
-
-function setTtsVoiceFromEvent(event: Event) {
-  const target = event.target as HTMLSelectElement | null;
-  const option = pronunciationOptions.find((item) => item.value === target?.value);
-  if (option) setTtsVoice(option.value);
-}
-
 function setTtsRate(event: Event) {
   const target = event.target as HTMLInputElement | null;
   setPronunciationPreference({ ttsRate: Number(target?.value || 1) });
@@ -1675,191 +1421,86 @@ function handlePracticeSettingsSegmentedChange(event: Event) {
   setSegmentedPracticePreference(Boolean(target?.checked));
 }
 
-function openLearningContent() {
-  learningContentVisible.value = true;
-}
-
-function closeLearningContent() {
-  if (!audioUnlocked.value) {
-    void startFromReadyPrompt(readyPromptHasProgress.value && !hasCompletedAllSentences.value ? 'resume' : startMode.value);
-    return;
+function setChapterProgressIndexByMode(mode: PracticeMode, index: number) {
+  if (!chapterProgress.value) return;
+  if (mode === 'translate') {
+    chapterProgress.value.translatePracticeItemIndex = index;
+  } else if (mode === 'dictation') {
+    chapterProgress.value.dictationPracticeItemIndex = index;
+  } else if (mode === 'puzzle') {
+    chapterProgress.value.puzzlePracticeItemIndex = index;
+  } else {
+    chapterProgress.value.listeningPracticeItemIndex = index;
   }
-  learningContentVisible.value = false;
-  restoreTypingFocus();
-}
-
-async function startFromReadyPrompt(mode: 'restart' | 'resume') {
-  const resolvedMode = hasCompletedAllSentences.value ? 'restart' : mode;
-  if (resolvedMode === 'restart' && readyPromptHasProgress.value) {
-    await resetChapterProgress(chapterPublicId.value, practiceMode.value, false).catch(() => undefined);
-    completedSentencePublicIds.value = new Set();
-    if (chapterProgress.value) {
-      chapterProgress.value.completedSentencesByTrack = {
-        ...(chapterProgress.value.completedSentencesByTrack || {}),
-        [currentProgressTrackKey.value]: [],
-      };
-      chapterProgress.value.currentSentenceIndex = 0;
-      chapterProgress.value.currentPracticeItemIndex = 0;
-      if (practiceMode.value === 'translate') {
-        chapterProgress.value.translatePracticeItemIndex = 0;
-      } else if (practiceMode.value === 'dictation') {
-        chapterProgress.value.dictationPracticeItemIndex = 0;
-      } else if (practiceMode.value === 'puzzle') {
-        chapterProgress.value.puzzlePracticeItemIndex = 0;
-      } else {
-        chapterProgress.value.listeningPracticeItemIndex = 0;
-      }
-    }
-    resetPracticeTimerForNewRound();
-  }
-  startPracticeAudio(resolvedMode);
-}
-
-function requestPracticeModeSwitch(nextMode: PracticeMode) {
-  if (nextMode === practiceMode.value) {
-    restoreTypingFocus();
-    return;
-  }
-
-  pendingSwitchMode.value = nextMode;
-  modeSwitchPromptVisible.value = true;
-}
-
-function closeModeSwitchPrompt() {
-  modeSwitchPromptVisible.value = false;
-  pendingSwitchMode.value = null;
-  restoreTypingFocus();
-}
-
-async function confirmPracticeModeSwitch() {
-  const nextMode = pendingSwitchMode.value;
-  if (!nextMode) return;
-
-  const nextSegmented = nextMode === 'listening' || nextMode === 'puzzle' ? false : segmentedPracticeEnabled.value;
-  await resetChapterProgress(chapterPublicId.value, nextMode, false).catch(() => undefined);
-  if (chapterProgress.value) {
-    if (nextMode === 'translate') {
-      chapterProgress.value.translatePracticeItemIndex = 0;
-    } else if (nextMode === 'dictation') {
-      chapterProgress.value.dictationPracticeItemIndex = 0;
-    } else if (nextMode === 'puzzle') {
-      chapterProgress.value.puzzlePracticeItemIndex = 0;
-    } else {
-      chapterProgress.value.listeningPracticeItemIndex = 0;
-    }
-  }
-  modeSwitchPromptVisible.value = false;
-  pendingSwitchMode.value = null;
-  learningContentVisible.value = false;
-  updatePracticeLaunchForChapter(chapterPublicId.value, {
-    start: 'restart',
-    mode: nextMode,
-    segmented: nextSegmented,
-  });
-  await router.replace({
-    name: 'practice',
-    params: { chapterPublicId: chapterPublicId.value },
-  });
-}
-
-async function toggleSegmentedPractice(nextValue: boolean) {
-  if (!canUseSegmentedPractice.value) return;
-  const currentSentencePublicId = currentPracticeItem.value?.sentencePublicId || currentSentence.value?.publicId || '';
-  setPracticeSettings({ segmented: nextValue });
-  learningContentVisible.value = false;
-  const nextCheckpointIndex = modeCheckpointIndexFor(chapterProgress.value, practiceMode.value, nextValue);
-  updatePracticeLaunchForChapter(chapterPublicId.value, {
-    start: nextCheckpointIndex > 0 ? 'resume' : 'restart',
-    segmented: nextValue,
-  });
-  await nextTick();
-
-  if (!currentSentencePublicId || !practiceItems.value.length) {
-    resetForSentence();
-    if (audioUnlocked.value) {
-      if (isListeningMode.value) enterListeningModeItem();
-      void playSentence({ count: autoPlayCount.value });
-    }
-    return;
-  }
-
-  let nextIndex = practiceItems.value.findIndex((item) => item.sentencePublicId === currentSentencePublicId);
-  if (nextIndex < 0) nextIndex = 0;
-
-  if (!nextValue) {
-    const sentenceIndex = practiceItems.value.findIndex(
-      (item) => item.sentencePublicId === currentSentencePublicId && item.stage === 'sentence',
-    );
-    if (sentenceIndex >= 0) nextIndex = sentenceIndex;
-  }
-
-  showAnswer.value = false;
-  forcedRevealMistakes.value = false;
-  answerPreviewVisible.value = false;
-  solvedCurrentSentence.value = false;
-  practiceItemIndex.value = nextIndex;
-  resetForSentence();
-  if (audioUnlocked.value) {
-    if (isListeningMode.value) enterListeningModeItem();
-    void playSentence({ count: autoPlayCount.value });
-  }
-}
-
-function handleSegmentedToggleChange(event: Event) {
-  const target = event.target as HTMLInputElement | null;
-  void toggleSegmentedPractice(Boolean(target?.checked));
-}
-
-function openResetPrompt() {
-  audioPlayer?.pause();
-  resetPromptVisible.value = true;
-}
-
-function closeResetPrompt() {
-  resetPromptVisible.value = false;
-  restoreTypingFocus();
-}
-
-async function confirmResetProgress() {
-  await resetChapterProgress(chapterPublicId.value, practiceMode.value, false).catch(() => undefined);
-  completedSentencePublicIds.value = new Set();
-  if (chapterProgress.value) {
-    chapterProgress.value.completedSentencesByTrack = {
-      ...(chapterProgress.value.completedSentencesByTrack || {}),
-      [currentProgressTrackKey.value]: [],
-    };
-    chapterProgress.value.totalPracticeSeconds = 0;
-    if (practiceMode.value === 'translate') {
-      chapterProgress.value.translatePracticeItemIndex = 0;
-    } else if (practiceMode.value === 'dictation') {
-      chapterProgress.value.dictationPracticeItemIndex = 0;
-    } else if (practiceMode.value === 'puzzle') {
-      chapterProgress.value.puzzlePracticeItemIndex = 0;
-    } else chapterProgress.value.listeningPracticeItemIndex = 0;
-  }
-
-  resetPromptVisible.value = false;
-  learningContentVisible.value = false;
-  resetPractice();
-  elapsedSeconds.value = 0;
-  lastPersistedElapsedSeconds = 0;
-  syncInitialSentenceIndex();
-  resetForSentence();
-  updatePracticeLaunchForChapter(chapterPublicId.value, { start: 'restart' });
-  await router.replace({
-    name: 'practice',
-    params: { chapterPublicId: chapterPublicId.value },
-  });
-}
-
-function toggleAnswerPreview() {
-  if (!audioUnlocked.value || !currentSentence.value || showAnswer.value) return;
-  answerPreviewVisible.value = !answerPreviewVisible.value;
 }
 
 function restoreTypingFocus() {
   if (!audioUnlocked.value || showAnswer.value || summaryVisible.value) return;
   nextTick(() => rowRef.value?.focusWord(activeWordIndex.value));
+}
+
+const {
+  closeLearningContent,
+  startFromReadyPrompt,
+  requestPracticeModeSwitch,
+  closeModeSwitchPrompt,
+  confirmPracticeModeSwitch,
+  toggleSegmentedPractice,
+  handleSegmentedToggleChange,
+  confirmResetProgress,
+} = usePracticeSessionFlow({
+  chapterPublicId,
+  practiceMode,
+  segmentedPracticeEnabled,
+  canUseSegmentedPractice,
+  startMode,
+  readyPromptHasProgress,
+  hasCompletedAllSentences,
+  canResumeFromCheckpoint,
+  resumePracticeItemIndex,
+  audioUnlocked,
+  learningContentVisible,
+  modeSwitchPromptVisible,
+  pendingSwitchMode,
+  resetPromptVisible,
+  answerPreviewVisible,
+  forcedRevealMistakes,
+  solvedCurrentSentence,
+  showAnswer,
+  practiceItemIndex,
+  completedSentencePublicIds,
+  chapterProgress,
+  currentProgressTrackKey,
+  elapsedSeconds,
+  lastPersistedElapsedSecondsRef: lastPersistedElapsedSeconds,
+  currentPracticeItem,
+  currentSentencePublicId: computed(() => currentPracticeItem.value?.sentencePublicId || currentSentence.value?.publicId || ''),
+  practiceItems,
+  isListeningMode,
+  autoPlayCount,
+  setPracticeSettings,
+  setChapterProgressIndexByMode,
+  resetProgressByModeApi: async (mode) => {
+    await resetChapterProgress(chapterPublicId.value, mode, false).catch(() => undefined);
+  },
+  updatePracticeLaunchForChapter,
+  replacePracticeRoute: () =>
+    router.replace({
+      name: 'practice',
+      params: { chapterPublicId: chapterPublicId.value },
+    }),
+  resetForSentence,
+  resetPractice,
+  resetPracticeTimerForNewRound,
+  syncInitialSentenceIndex,
+  enterListeningModeItem,
+  playSentence,
+  restoreTypingFocus,
+});
+
+function toggleAnswerPreview() {
+  if (!audioUnlocked.value || !currentSentence.value || showAnswer.value) return;
+  answerPreviewVisible.value = !answerPreviewVisible.value;
 }
 
 function skipSegmentedPartsForCurrentSentence() {
@@ -1886,47 +1527,6 @@ function shouldPersistOnCurrentItemCompletion() {
   return isSentenceCompletionPracticeItem(practiceItemIndex.value);
 }
 
-function onGlobalPointerdown(event: PointerEvent) {
-  if (summaryVisible.value || !audioUnlocked.value) return;
-
-  const target = event.target as HTMLElement | null;
-  const settingsToggle = target?.closest('[data-practice-settings-toggle="true"]');
-  const settingsPanel = target?.closest('.practice-settings-menu');
-  if (settingsVisible.value && !settingsToggle && !settingsPanel) {
-    settingsVisible.value = false;
-  }
-  const answerPreviewToggle = target?.closest('[data-answer-preview-toggle="true"]');
-  const answerPreviewPanel = target?.closest('.answer-preview-float');
-  if (answerPreviewVisible.value && !answerPreviewToggle && !answerPreviewPanel) {
-    answerPreviewVisible.value = false;
-  }
-  const interactive = target?.closest('button, a, input, textarea, select, [role="button"]');
-  if (!interactive) {
-    restoreTypingFocus();
-  }
-}
-
-function playKeyTapFx() {
-  let player = typingFxPool.find((audio) => audio.paused || audio.ended);
-  if (!player) {
-    player = new Audio('/sounds/typing.mp3');
-    player.preload = 'auto';
-    player.volume = 0.55;
-    typingFxPool.push(player);
-  }
-  player.currentTime = 0;
-  void player.play().catch(() => {
-    // ignore blocked play
-  });
-}
-
-function playSuccessFx() {
-  rightFx.currentTime = 0;
-  void rightFx.play().catch(() => {
-    // ignore blocked play
-  });
-}
-
 function playCorrectAnswerOnce() {
   if (!audioUnlocked.value) return;
   if (isListeningMode.value) return;
@@ -1934,13 +1534,6 @@ function playCorrectAnswerOnce() {
   window.setTimeout(() => {
     void playSentence({ count: correctReplayCount.value });
   }, 120);
-}
-
-function playErrorFx() {
-  errorFx.currentTime = 0;
-  void errorFx.play().catch(() => {
-    // ignore blocked play
-  });
 }
 
 async function maybeRecordReviewSentence(wrongCount: number) {
@@ -2028,94 +1621,40 @@ function checkWord(index: number) {
   }
 }
 
-function handleSpaceWord(index: number) {
-  playKeyTapFx();
-  if (showAnswer.value) {
-    nextSentence();
-    return;
-  }
-  if (correctWordIndexes.value.length > 0 && wrongWordIndexes.value.length === 0) {
-    checkWord(index);
-    return;
-  }
-  if (wrongWordIndexes.value.length) {
-    const sortedWrongIndexes = [...wrongWordIndexes.value].sort((a, b) => a - b);
-    const currentWrongPos = sortedWrongIndexes.indexOf(index);
-    if (currentWrongPos === sortedWrongIndexes.length - 1) {
-      checkWord(index);
-      return;
-    }
-    const nextWrongIndex = sortedWrongIndexes.find((item) => item > index) ?? sortedWrongIndexes[0];
-    const nextWords = [...inputWords.value];
-    nextWords[nextWrongIndex] = '';
-    inputWords.value = nextWords;
-    activeWordIndex.value = nextWrongIndex;
-    rowRef.value?.focusWord(nextWrongIndex);
-    return;
-  }
-  if (index >= words.value.length - 1) {
-    checkWord(index);
-    return;
-  }
-
-  const nextIndex = findNextEditableWordIndex(index, 'next');
-  if (nextIndex === index) {
-    checkWord(index);
-    return;
-  }
-  activeWordIndex.value = nextIndex;
-  rowRef.value?.focusWord(nextIndex);
-}
-
-function handleBackspaceEmpty(index: number) {
-  if (showAnswer.value || index <= 0) return;
-  playKeyTapFx();
-  const prevIndex = findNextEditableWordIndex(index, 'prev');
-  if (prevIndex === index) return;
-  activeWordIndex.value = prevIndex;
-  rowRef.value?.focusWordWithOptions(prevIndex, { select: false, toEnd: true });
-}
-
-function handleInputWord(index: number) {
-  playKeyTapFx();
-  activeWordIndex.value = index;
-  if (!wrongWordIndexes.value.length) return;
-  wrongWordIndexes.value = wrongWordIndexes.value.filter((item) => item !== index);
-}
-
-function handleActivateWord(index: number) {
-  if (showAnswer.value) return;
-  activeWordIndex.value = index;
-  rowRef.value?.focusWord(index);
-}
-
-function nextSentence() {
-  if (summaryVisible.value) return;
-  if (showAnswer.value && practiceItemIndex.value === practiceItems.value.length - 1 && practiceItems.value.length > 0) {
-    void maybeReportChapterCompletionForPassiveMode().finally(() => {
-      summaryVisible.value = true;
-      summaryShownAt.value = Date.now();
-    });
-    return;
-  }
-  if (practiceItemIndex.value < practiceItems.value.length - 1) {
+const {
+  nextSentence,
+  prevSentence,
+  handleSpaceWord,
+  handleBackspaceEmpty,
+  handleInputWord,
+  handleActivateWord,
+} = usePracticeInputFlow({
+  showAnswer,
+  summaryVisible,
+  practiceItemIndex,
+  practiceItems,
+  solvedCurrentSentence,
+  skippedCount,
+  currentStreak,
+  wrongWordIndexes,
+  correctWordIndexes,
+  inputWords,
+  activeWordIndex,
+  words,
+  rowRef,
+  playKeyTapFx,
+  checkWord,
+  onAfterNextSentence: () => {
     if ((isListeningMode.value || isPuzzleMode.value) && solvedCurrentSentence.value) {
       void reportChapterCompletionIfReady();
     }
-    if (!solvedCurrentSentence.value) {
-      skippedCount.value += 1;
-      currentStreak.value = 0;
-    }
-    showAnswer.value = false;
-    practiceItemIndex.value += 1;
-  }
-}
-
-function prevSentence() {
-  if (practiceItemIndex.value > 0) {
-    practiceItemIndex.value -= 1;
-  }
-}
+  },
+  onBeforeSummaryOpen: () => maybeReportChapterCompletionForPassiveMode(),
+  onSummaryOpened: () => {
+    summaryShownAt.value = Date.now();
+  },
+  findNextEditableWordIndex,
+});
 
 function formatTime(seconds: number) {
   const hh = String(Math.floor(seconds / 3600)).padStart(2, '0');
@@ -2260,8 +1799,7 @@ syncPracticeLaunchFromStorage();
 
 onMounted(async () => {
   if (!chapterPublicId.value) return;
-  rootThemeSnapshot.theme = document.documentElement.getAttribute('data-theme') || '';
-  rootThemeSnapshot.mode = document.documentElement.getAttribute('data-theme-mode') || '';
+  capturePracticeThemeSnapshot();
   applyPracticeScopedRootTheme();
   completedSentenceIndexes.value = new Set();
   firstHitSentenceIndexes.value = new Set();
@@ -2275,15 +1813,7 @@ onMounted(async () => {
   summaryShownAt.value = 0;
   score.value = 0;
   chapterCompletionReported.value = false;
-  errorFx.preload = 'auto';
-  rightFx.preload = 'auto';
-  finishFx.preload = 'auto';
-  errorFx.volume = 0.9;
-  rightFx.volume = 0.9;
-  finishFx.volume = 0.95;
-  errorFx.load();
-  rightFx.load();
-  finishFx.load();
+  setupEffectAudio();
   reducedMotionMediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   prefersReducedMotion.value = reducedMotionMediaQuery.matches;
   handleReducedMotionChange = (event: MediaQueryListEvent) => {
@@ -2355,261 +1885,52 @@ onBeforeUnmount(() => {
   if (reducedMotionMediaQuery && handleReducedMotionChange) {
     reducedMotionMediaQuery.removeEventListener('change', handleReducedMotionChange);
   }
-  if (audioPlayer) {
-    audioPlayer.pause();
-    audioPlayer = null;
-  }
-  finishFx.pause();
-  revokeCurrentTtsObjectUrl();
-  typingFxPool.length = 0;
+  destroyAudio();
   restoreRootThemeFromSnapshot();
 });
 </script>
 
 <template>
   <main class="practice-screen" :class="practiceThemeClass">
-    <header class="flex h-[48px] items-center justify-between border-b border-base-300/80 px-3 md:h-[52px] md:px-5">
-      <div class="flex min-w-0 items-center gap-3">
-        <button class="btn btn-ghost btn-sm -ml-1 rounded-md shadow-none hover:bg-base-200/70 md:-ml-1.5" type="button" @click="openExitPrompt">
-          <Icon icon="solar:alt-arrow-left-linear" class="text-lg" />
-        </button>
-        <div class="flex min-w-0 flex-wrap items-center gap-2.5">
-          <strong class="truncate text-base font-black md:text-lg">{{ currentChapter?.title || 'Chapter' }}</strong>
-          <span class="shrink-0 text-sm text-base-content/55">({{ currentSourceSentenceIndex + 1 }} / {{ sentences.length || 0 }})</span>
-        </div>
-      </div>
-      <div class="flex shrink-0 items-center gap-1.5 md:gap-2">
-        <div
-          class="inline-flex h-8 items-center gap-1.5 rounded-md border border-base-300/70 bg-base-100/86 px-2.5 text-sm font-semibold"
-          :class="pageInactivePaused ? 'text-error border-error/35' : 'text-base-content/72'"
-          title="练习时长"
-        >
-          <Icon icon="solar:clock-circle-linear" class="text-base" />
-          <span>{{ formatTime(elapsedSeconds) }}</span>
-        </div>
-        <div class="dropdown dropdown-bottom dropdown-end">
-          <button
-            type="button"
-            tabindex="0"
-            class="btn btn-ghost btn-sm h-8 min-h-0 gap-1.5 rounded-md px-2 text-sm font-semibold shadow-none hover:bg-base-200/70"
-          >
-            <Icon :icon="currentPracticeModeMenuItem.icon" class="text-lg" />
-            <span class="hidden sm:inline">{{ currentPracticeModeMenuItem.label }}</span>
-            <Icon icon="solar:alt-arrow-down-linear" class="text-sm text-base-content/55" />
-          </button>
-          <ul
-            tabindex="0"
-            class="dropdown-content menu z-[120] mt-2 w-48 overflow-hidden rounded-xl border border-base-300 bg-base-100 p-2 shadow-xl"
-          >
-            <li v-for="item in practiceModeMenuItems" :key="item.key">
-              <button
-                type="button"
-                class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left"
-                :class="[
-                  item.disabled ? 'pointer-events-none opacity-45' : '',
-                  item.mode === practiceMode ? 'bg-primary/12 text-primary' : 'text-base-content hover:bg-base-200/70',
-                ]"
-                :disabled="item.disabled"
-                @click="item.mode && requestPracticeModeSwitch(item.mode)"
-              >
-                <Icon :icon="item.icon" class="text-lg" />
-                <span class="min-w-0 flex-1">
-                  <span class="block text-sm font-bold">{{ item.label }}</span>
-                  <span class="block truncate text-xs opacity-65">{{ item.description }}</span>
-                </span>
-              </button>
-            </li>
-          </ul>
-        </div>
-        <div class="tooltip tooltip-bottom" data-tip="练习内容">
-          <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="openLearningContent">
-            <Icon icon="solar:list-check-linear" class="text-lg" />
-          </button>
-        </div>
-        <div class="practice-settings-anchor">
-          <div class="tooltip tooltip-bottom" data-tip="设置">
-            <button
-              ref="settingsButtonRef"
-              type="button"
-              data-practice-settings-toggle="true"
-              class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70"
-              :class="settingsVisible ? 'bg-base-200/80 text-primary' : ''"
-              @click="toggleSettingsMenu"
-            >
-              <Icon icon="solar:settings-linear" class="text-lg" />
-            </button>
-          </div>
-          <Transition name="practice-settings">
-            <section
-              v-if="settingsVisible"
-              ref="settingsMenuRef"
-              class="practice-settings-menu"
-              role="menu"
-              aria-label="练习设置"
-            >
-              <div class="practice-settings-head">
-                <strong>练习设置</strong>
-                <span>只影响当前浏览器的练习体验</span>
-              </div>
-
-              <div class="practice-settings-grid">
-                <div class="practice-settings-block">
-                  <p class="practice-settings-label">答案显示风格</p>
-                  <div class="practice-settings-segment">
-                    <button
-                      v-for="item in answerDisplayStyleOptions"
-                      :key="item.value"
-                      type="button"
-                      :class="['practice-settings-choice', answerDisplayStyle === item.value ? 'is-active' : '']"
-                      @click="setAnswerDisplayStyle(item.value)"
-                    >
-                      <span>{{ item.label }}</span>
-                      <small>{{ item.description }}</small>
-                    </button>
-                  </div>
-
-                  <div class="practice-settings-subblock">
-                    <p class="practice-settings-label">练习页面主题</p>
-                    <div class="practice-settings-theme-grid">
-                      <button
-                        v-for="item in practiceThemeOptions"
-                        :key="item.value"
-                        type="button"
-                        :class="['practice-settings-choice practice-settings-theme-choice', practicePageTheme === item.value ? 'is-active' : '']"
-                        @click="setPracticePageTheme(item.value)"
-                      >
-                        <span>{{ item.label }}</span>
-                        <small>{{ item.description }}</small>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="practice-settings-block">
-                  <p class="practice-settings-label">发音偏好</p>
-                  <select class="practice-settings-select" :value="pronunciation.ttsVoice" @change="setTtsVoiceFromEvent">
-                    <option v-for="item in pronunciationOptions" :key="item.value" :value="item.value">
-                      {{ item.label }} · {{ item.accent }}
-                    </option>
-                  </select>
-                  <div class="practice-settings-sliders">
-                    <label>
-                      <span>语速 {{ pronunciation.ttsRate.toFixed(1) }}x</span>
-                      <input
-                        type="range"
-                        min="0.7"
-                        max="1.3"
-                        step="0.1"
-                        :value="pronunciation.ttsRate"
-                        @input="setTtsRate"
-                      />
-                    </label>
-                    <label>
-                      <span>音量 {{ pronunciation.ttsVolume }}%</span>
-                      <input
-                        type="range"
-                        min="40"
-                        max="100"
-                        step="5"
-                        :value="pronunciation.ttsVolume"
-                        @input="setTtsVolume"
-                      />
-                    </label>
-                  </div>
-                  <button type="button" class="practice-settings-ghost-btn" @click="previewSettingsVoice">
-                    <Icon icon="solar:volume-loud-linear" />
-                    试听当前句
-                  </button>
-                </div>
-
-                <div class="practice-settings-block">
-                  <p class="practice-settings-label">自动播放次数</p>
-                  <div class="practice-settings-counts">
-                    <button
-                      v-for="count in playCountOptions"
-                      :key="`auto-${count}`"
-                      type="button"
-                      :class="['practice-settings-count', autoPlayCount === count ? 'is-active' : '']"
-                      @click="setAutoPlayCount(count)"
-                    >
-                      {{ count }}次
-                    </button>
-                  </div>
-                  <p class="practice-settings-note">每题出现时自动朗读。</p>
-                </div>
-
-                <div class="practice-settings-block">
-                  <p class="practice-settings-label">答对播放次数</p>
-                  <div class="practice-settings-counts">
-                    <button
-                      v-for="count in playCountOptions"
-                      :key="`correct-${count}`"
-                      type="button"
-                      :class="['practice-settings-count', correctReplayCount === count ? 'is-active' : '']"
-                      @click="setCorrectReplayCount(count)"
-                    >
-                      {{ count }}次
-                    </button>
-                  </div>
-                  <p class="practice-settings-note">答对后再次朗读巩固。</p>
-                </div>
-
-                <div class="practice-settings-block">
-                  <p class="practice-settings-label">练习配额</p>
-                  <p class="practice-settings-note">尊贵会员每日 {{ freeDailyQuotaMinutes }} 分钟，VIP 不限时。</p>
-                </div>
-
-                <div class="practice-settings-block practice-settings-row">
-                  <div>
-                    <p class="practice-settings-label">分段练习</p>
-                    <p class="practice-settings-note">
-                      {{ canUseSegmentedPractice ? '按练习单元逐步完成。' : '当前章节暂无拆分数据。' }}
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    class="toggle toggle-primary toggle-sm"
-                    :checked="segmentedPracticeEnabled"
-                    :disabled="!canUseSegmentedPractice"
-                    @change="handlePracticeSettingsSegmentedChange"
-                  />
-                </div>
-
-                <div class="practice-settings-block">
-                  <p class="practice-settings-label">字体</p>
-                  <div class="practice-settings-counts">
-                    <button
-                      type="button"
-                      :class="['practice-settings-count', fontFamily === 'system' ? 'is-active' : '']"
-                      @click="setFontFamily('system')"
-                    >
-                      系统
-                    </button>
-                    <button
-                      type="button"
-                      :class="['practice-settings-count', fontFamily === 'anonymouspro' ? 'is-active' : '']"
-                      @click="setFontFamily('anonymouspro')"
-                    >
-                      等宽
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </section>
-          </Transition>
-        </div>
-        <div class="tooltip tooltip-bottom" data-tip="暂停练习">
-          <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="openPausePrompt">
-            <Icon icon="solar:pause-circle-linear" class="text-lg" />
-          </button>
-        </div>
-        <div class="tooltip tooltip-bottom" data-tip="重置进度">
-          <button type="button" class="btn btn-ghost btn-sm btn-circle text-error shadow-none hover:bg-error/10" @click="openResetPrompt">
-            <Icon icon="solar:restart-linear" class="text-lg" />
-          </button>
-        </div>
-      </div>
-    </header>
+    <PracticeTopBar
+      :chapter-title="currentChapter?.title || 'Chapter'"
+      :current-index="currentSourceSentenceIndex"
+      :total="sentences.length || 0"
+      :elapsed-label="formatTime(elapsedSeconds)"
+      :page-inactive-paused="pageInactivePaused"
+      :current-mode="practiceMode"
+      :mode-items="practiceModeMenuItems"
+      :current-mode-item="currentPracticeModeMenuItem"
+      :settings-visible="settingsVisible"
+      :answer-display-style-options="answerDisplayStyleOptions"
+      :answer-display-style="answerDisplayStyle"
+      :practice-theme-options="practiceThemeOptions"
+      :practice-theme="practicePageTheme"
+      :tts-rate="pronunciation.ttsRate"
+      :tts-volume="pronunciation.ttsVolume"
+      :play-count-options="playCountOptions"
+      :auto-play-count="autoPlayCount"
+      :correct-replay-count="correctReplayCount"
+      :can-use-segmented-practice="canUseSegmentedPractice"
+      :segmented-practice-enabled="segmentedPracticeEnabled"
+      :font-family="fontFamily"
+      :progress-percent="progressPercent"
+      @open-exit="openExitPrompt"
+      @switch-mode="requestPracticeModeSwitch"
+      @open-content="openLearningContent"
+      @toggle-settings="toggleSettingsMenu"
+      @set-answer-style="setAnswerDisplayStyle"
+      @set-theme="setPracticePageTheme"
+      @set-tts-rate="setTtsRate"
+      @set-tts-volume="setTtsVolume"
+      @preview-voice="previewSettingsVoice"
+      @set-auto-play-count="setAutoPlayCount"
+      @set-correct-replay-count="setCorrectReplayCount"
+      @change-segmented="handlePracticeSettingsSegmentedChange"
+      @set-font-family="setFontFamily"
+      @open-pause="openPausePrompt"
+      @open-reset="openResetPrompt"
+    />
 
     <div v-if="modeSwitchPromptVisible" class="modal modal-open">
       <div class="modal-box w-11/12 max-w-lg rounded-[1.5rem] border border-base-300 bg-base-100 p-0 shadow-2xl">
@@ -2743,10 +2064,6 @@ onBeforeUnmount(() => {
       </form>
     </div>
 
-    <div class="mt-1 px-3 leading-none md:px-5">
-      <progress class="progress progress-primary block h-[6px] w-full" :value="progressPercent" max="100"></progress>
-    </div>
-
     <Transition name="answer-preview">
       <div v-if="answerPreviewVisible && currentSentence && (!showAnswer || forcedRevealMistakes)" class="answer-preview-float">
         <PracticeAnswerCard
@@ -2823,82 +2140,26 @@ onBeforeUnmount(() => {
       <p class="text-lg text-base-content/60">该章节暂无句子。</p>
     </section>
 
-    <div
-      v-if="segmentedStatusMeta.visible"
-      class="mx-3 mb-1.5 flex items-center justify-center gap-2 md:mx-5"
-    >
-      <span class="seg-progress-tag">分段练习</span>
-      <span class="seg-progress-text">{{ segmentedStatusMeta.current }}/{{ segmentedStatusMeta.total }}</span>
-      <button
-        v-if="segmentedStatusMeta.canSkip"
-        type="button"
-        class="seg-skip-btn"
-        @click="skipSegmentedPartsForCurrentSentence"
-      >
-        <span>跳过</span>
-        <Icon icon="mdi:arrow-right" class="seg-skip-icon" />
-      </button>
-    </div>
+    <PracticeSegmentStatus
+      :visible="segmentedStatusMeta.visible"
+      :current="segmentedStatusMeta.current"
+      :total="segmentedStatusMeta.total"
+      :can-skip="segmentedStatusMeta.canSkip"
+      @skip="skipSegmentedPartsForCurrentSentence"
+    />
 
-    <footer class="mt-3 px-3 pb-3 md:mt-4 md:px-5 md:pb-4">
-      <div class="mx-auto flex max-w-6xl flex-wrap justify-center gap-2.5 md:gap-3">
-        <button
-          v-if="practiceItemIndex > 0"
-          type="button"
-          class="btn btn-ghost h-10 w-10 min-h-0 rounded-lg border border-base-300/70 bg-base-100 p-0 text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary"
-          title="上一句 (Shift + ←)"
-          @click="prevSentence"
-        >
-          <Icon icon="solar:alt-arrow-left-linear" class="text-base text-base-content/66" />
-        </button>
-
-        <button
-          type="button"
-          class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary"
-          @click="replaySentence"
-        >
-          <span class="flex items-center gap-0.5">
-            <span class="badge badge-ghost badge-sm font-mono">Ctrl</span>
-            <span class="badge badge-ghost badge-sm font-mono">'</span>
-          </span>
-          <span class="font-medium">播放发音</span>
-        </button>
-
-        <button
-          v-if="!isListeningMode"
-          type="button"
-          data-answer-preview-toggle="true"
-          class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary"
-          @click="toggleAnswerPreview"
-        >
-          <span class="flex items-center gap-0.5">
-            <span class="badge badge-ghost badge-sm font-mono">Ctrl</span>
-            <span class="badge badge-ghost badge-sm font-mono">;</span>
-          </span>
-          <span class="font-medium">{{ answerPreviewVisible ? '隐藏答案' : '显示答案' }}</span>
-        </button>
-
-        <button
-          v-if="!isListeningMode && !isPuzzleMode"
-          type="button"
-          class="btn btn-ghost h-10 min-h-0 gap-1.5 rounded-lg border border-base-300/70 bg-base-100 px-3 py-0 normal-case text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary"
-          @click="checkWord(activeWordIndex)"
-        >
-          <span class="badge badge-ghost badge-sm font-mono">Enter</span>
-          <span class="font-medium">提交</span>
-        </button>
-
-        <button
-          v-if="practiceItemIndex < practiceItems.length - 1"
-          type="button"
-          class="btn btn-ghost h-10 w-10 min-h-0 rounded-lg border border-base-300/70 bg-base-100 p-0 text-sm shadow-none transition-all hover:border-primary/60 hover:bg-primary/8 hover:text-primary"
-          title="下一句 (Shift + →)"
-          @click="nextSentence"
-        >
-          <Icon icon="solar:alt-arrow-right-linear" class="text-base text-base-content/66" />
-        </button>
-      </div>
-    </footer>
+    <PracticeFooterControls
+      :show-prev="practiceItemIndex > 0"
+      :show-next="practiceItemIndex < practiceItems.length - 1"
+      :show-toggle-answer="!isListeningMode"
+      :show-submit="!isListeningMode && !isPuzzleMode"
+      :answer-visible="answerPreviewVisible"
+      @prev="prevSentence"
+      @next="nextSentence"
+      @replay="replaySentence"
+      @toggle-answer="toggleAnswerPreview"
+      @submit="checkWord(activeWordIndex)"
+    />
 
     <div v-if="currentSentence" class="tooltip tooltip-left practice-feedback-fab-wrap" data-tip="错误反馈">
       <button
@@ -3357,219 +2618,6 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-.practice-settings-anchor {
-  position: relative;
-}
-
-.practice-settings-menu {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  z-index: 130;
-  width: min(680px, calc(100vw - 24px));
-  border: 1px solid color-mix(in srgb, var(--color-base-content) 10%, transparent);
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--color-base-100) 96%, transparent);
-  box-shadow: 0 22px 52px color-mix(in srgb, #10233f 18%, transparent);
-  backdrop-filter: blur(18px);
-  overflow: hidden;
-}
-
-.practice-settings-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px 18px 14px;
-  border-bottom: 1px solid color-mix(in srgb, var(--color-base-content) 8%, transparent);
-}
-
-.practice-settings-head strong {
-  font-size: 16px;
-  font-weight: 900;
-  color: var(--color-base-content);
-}
-
-.practice-settings-head span {
-  font-size: 12px;
-  font-weight: 700;
-  color: color-mix(in srgb, var(--color-base-content) 52%, transparent);
-}
-
-.practice-settings-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  padding: 14px;
-}
-
-.practice-settings-block {
-  min-width: 0;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--color-base-200) 56%, transparent);
-  padding: 12px;
-}
-
-.practice-settings-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.practice-settings-label {
-  margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 900;
-  color: color-mix(in srgb, var(--color-base-content) 82%, transparent);
-}
-
-.practice-settings-note {
-  margin: 8px 0 0;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.45;
-  color: color-mix(in srgb, var(--color-base-content) 48%, transparent);
-}
-
-.practice-settings-subblock {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid color-mix(in srgb, var(--color-base-content) 8%, transparent);
-}
-
-.practice-settings-segment,
-.practice-settings-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.practice-settings-theme-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.practice-settings-theme-choice {
-  flex: none;
-}
-
-.practice-settings-choice,
-.practice-settings-count,
-.practice-settings-ghost-btn {
-  border: 0;
-  cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
-}
-
-.practice-settings-choice {
-  flex: 1 1 76px;
-  border-radius: 12px;
-  padding: 9px 10px;
-  text-align: left;
-  color: color-mix(in srgb, var(--color-base-content) 68%, transparent);
-  background: color-mix(in srgb, var(--color-base-100) 82%, transparent);
-}
-
-.practice-settings-choice span {
-  display: block;
-  font-size: 12px;
-  font-weight: 900;
-}
-
-.practice-settings-choice small {
-  display: block;
-  margin-top: 3px;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1.35;
-  opacity: 0.7;
-}
-
-.practice-settings-choice.is-active,
-.practice-settings-count.is-active {
-  color: var(--color-primary);
-  background: color-mix(in srgb, var(--color-primary) 13%, var(--color-base-100));
-}
-
-.practice-settings-choice:hover,
-.practice-settings-count:hover,
-.practice-settings-ghost-btn:hover {
-  transform: translateY(-1px);
-  background: color-mix(in srgb, var(--color-primary) 9%, var(--color-base-100));
-}
-
-.practice-settings-count {
-  min-width: 52px;
-  border-radius: 999px;
-  padding: 7px 10px;
-  font-size: 12px;
-  font-weight: 900;
-  color: color-mix(in srgb, var(--color-base-content) 66%, transparent);
-  background: color-mix(in srgb, var(--color-base-100) 82%, transparent);
-}
-
-.practice-settings-select {
-  width: 100%;
-  height: 34px;
-  border: 0;
-  border-radius: 10px;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--color-base-content);
-  background: color-mix(in srgb, var(--color-base-100) 88%, transparent);
-  outline: none;
-}
-
-.practice-settings-select:focus {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 30%, transparent);
-}
-
-.practice-settings-sliders {
-  display: grid;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.practice-settings-sliders label {
-  display: grid;
-  gap: 5px;
-  font-size: 11px;
-  font-weight: 800;
-  color: color-mix(in srgb, var(--color-base-content) 55%, transparent);
-}
-
-.practice-settings-sliders input {
-  width: 100%;
-  accent-color: var(--color-primary);
-}
-
-.practice-settings-ghost-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-  border-radius: 999px;
-  padding: 7px 10px;
-  font-size: 12px;
-  font-weight: 900;
-  color: var(--color-primary);
-  background: color-mix(in srgb, var(--color-primary) 9%, transparent);
-}
-
-.practice-settings-enter-active,
-.practice-settings-leave-active {
-  transition: opacity 0.16s ease, transform 0.16s ease;
-}
-
-.practice-settings-enter-from,
-.practice-settings-leave-to {
-  opacity: 0;
-  transform: translateY(-6px) scale(0.985);
-}
-
 .practice-stage {
   position: relative;
   flex: 1;
@@ -3620,52 +2668,6 @@ onBeforeUnmount(() => {
 
 .segmented-toggle:hover {
   border-color: color-mix(in srgb, var(--color-primary) 28%, rgba(148, 163, 184, 0.22));
-}
-
-.seg-progress-tag {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--color-primary) 18%, transparent);
-  padding: 3px 10px;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.2;
-  color: color-mix(in srgb, var(--color-primary) 82%, var(--color-base-content));
-  background: color-mix(in srgb, var(--color-primary) 8%, var(--color-base-100));
-}
-
-.seg-progress-text {
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.2;
-  color: color-mix(in srgb, var(--color-base-content) 64%, transparent);
-}
-
-.seg-skip-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid color-mix(in srgb, var(--color-base-content) 20%, transparent);
-  border-radius: 999px;
-  padding: 2px 10px;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.25;
-  color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
-  background: transparent;
-  cursor: pointer;
-  transition: all 0.16s ease;
-}
-
-.seg-skip-btn:hover {
-  color: var(--color-primary);
-  border-color: color-mix(in srgb, var(--color-primary) 42%, transparent);
-  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
-}
-
-.seg-skip-icon {
-  font-size: 12px;
 }
 
 .practice-feedback-fab-wrap {

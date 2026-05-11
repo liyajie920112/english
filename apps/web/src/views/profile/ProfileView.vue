@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import WebShell from '../components/WebShell.vue';
-import { useAuth } from '../composables/useAuth';
+import WebShell from '../../components/WebShell.vue';
+import { useAuth } from '../../composables/useAuth';
 
 type PresetAvatar = {
   label: string;

@@ -134,3 +134,23 @@ export interface DailyQuote {
   createdAt: string;
   updatedAt: string;
 }
+
+export type ReviewItemType = 'sentence' | 'word';
+export type ReviewSourceType = 'wrong_sentence' | 'wrong_word' | 'fav_sentence' | 'fav_word';
+
+export interface AdminReviewItem {
+  id: number;
+  userId: number;
+  itemType: ReviewItemType;
+  sourceType: ReviewSourceType;
+  targetText: string;
+  targetMeaning?: string | null;
+  status: 'active' | 'archived';
+  srsStep: number;
+  nextReviewAt: string;
+  lastReviewedAt?: string | null;
+  reviewCount: number;
+  passCount: number;
+  failCount: number;
+  updatedAt: string;
+}

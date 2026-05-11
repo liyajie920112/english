@@ -92,7 +92,8 @@ type MenuItem = {
 };
 
 type MenuSection = {
-  title: string;
+  title?: string;
+  divider?: boolean;
   items: MenuItem[];
 };
 
@@ -112,11 +113,9 @@ const menuSections = computed<MenuSection[]>(() => [
     ],
   },
   {
-    title: '学习档案',
+    divider: true,
     items: [
-      { key: 'mastery', label: '掌握列表', icon: 'solar:checklist-minimalistic-linear' },
       { key: 'review', label: '复习本', route: '/review-book', icon: 'solar:notebook-bookmark-linear' },
-      { key: 'vocab', label: '生词本', icon: 'solar:book-bookmark-linear' },
     ],
   },
 ]);
@@ -369,6 +368,7 @@ onBeforeUnmount(() => {
 
         <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           <template v-for="section in menuSections" :key="section.title || section.items[0]?.key">
+            <div v-if="section.divider" class="my-2 border-t border-base-300/70"></div>
             <div class="menu menu-md w-full gap-1 rounded-box bg-transparent p-0">
               <div v-if="section.title && !sidebarCollapsed" class="menu-title px-3 pb-1 pt-2.5 text-[11px] font-semibold text-base-content/38">
                 {{ section.title }}

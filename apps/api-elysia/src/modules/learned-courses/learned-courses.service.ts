@@ -4,6 +4,112 @@ import { StorageService } from '../storage/storage.service';
 
 export class LearnedCoursesService {
   private readonly storageService = new StorageService();
+  private readonly shanghaiDayFormatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+
+  private toShanghaiDayKey(date: Date) {
+    return this.shanghaiDayFormatter.format(date);
+  }
+
+  private shiftDayKey(dayKey: string, offset: number) {
+    const base = new Date(`${dayKey}T00:00:00+08:00`);
+    base.setDate(base.getDate() + offset);
+    return this.toShanghaiDayKey(base);
+  }
+
+  private computeRangeKeys(range: 'today' | 'week' | 'month', todayKey: string) {
+    if (range === 'today') return { startKey: todayKey, endKey: todayKey };
+    if (range === 'week') return { startKey: this.shiftDayKey(todayKey, -6), endKey: todayKey };
+    return {
+      startKey: `${todayKey.slice(0, 8)}01`,
+      endKey: todayKey,
+    };
+  }
+
+  async getLearningStats(userId: number) {
+    const todayKey = this.toShanghaiDayKey(new Date());
+    const weekRange = this.computeRangeKeys('week', todayKey);
+    const monthRange = this.computeRangeKeys('month', todayKey);
+
+    const [dailyUsageRows, chapterProgressRows] = await Promise.all([
+      prisma.userDailyPracticeUsage.findMany({
+        where: {
+          userId,
+          dayKey: {
+            gte: monthRange.startKey,
+            lte: monthRange.endKey,
+          },
+        },
+        select: {
+          dayKey: true,
+          practiceSeconds: true,
+        },
+        orderBy: { dayKey: 'asc' },
+      }),
+      prisma.userChapterProgress.findMany({
+        where: { userId },
+        select: {
+          chapterId: true,
+          lastPracticedAt: true,
+        },
+      }),
+    ]);
+
+    const sumSeconds = (startKey: string, endKey: string) =>
+      dailyUsageRows
+        .filter((row) => row.dayKey >= startKey && row.dayKey <= endKey)
+        .reduce((sum, row) => sum + row.practiceSeconds, 0);
+
+    const activeDays = (startKey: string, endKey: string) =>
+      dailyUsageRows.filter((row) => row.dayKey >= startKey && row.dayKey <= endKey && row.practiceSeconds > 0).length;
+
+    const practicedChapterCount = (range: { start: Date; end: Date }) =>
+      new Set(
+        chapterProgressRows
+          .filter((row) => row.lastPracticedAt && row.lastPracticedAt >= range.start && row.lastPracticedAt <= range.end)
+          .map((row) => row.chapterId),
+      ).size;
+
+    let streakDays = 0;
+    for (let offset = 0; ; offset += 1) {
+      const key = this.shiftDayKey(todayKey, -offset);
+      const used = dailyUsageRows.find((row) => row.dayKey === key)?.practiceSeconds ?? 0;
+      if (used <= 0) break;
+      streakDays += 1;
+    }
+
+    const now = new Date();
+    const dayStart = new Date(now);
+    dayStart.setHours(0, 0, 0, 0);
+    const weekStart = new Date(dayStart);
+    weekStart.setDate(weekStart.getDate() - 6);
+    const monthStart = new Date(dayStart.getFullYear(), dayStart.getMonth(), 1);
+
+    return {
+      today: {
+        practiceSeconds: sumSeconds(todayKey, todayKey),
+        activeDays: activeDays(todayKey, todayKey),
+        practicedChapterCount: practicedChapterCount({ start: dayStart, end: now }),
+        streakDays,
+      },
+      week: {
+        practiceSeconds: sumSeconds(weekRange.startKey, weekRange.endKey),
+        activeDays: activeDays(weekRange.startKey, weekRange.endKey),
+        practicedChapterCount: practicedChapterCount({ start: weekStart, end: now }),
+        streakDays,
+      },
+      month: {
+        practiceSeconds: sumSeconds(monthRange.startKey, monthRange.endKey),
+        activeDays: activeDays(monthRange.startKey, monthRange.endKey),
+        practicedChapterCount: practicedChapterCount({ start: monthStart, end: now }),
+        streakDays,
+      },
+    };
+  }
 
   async findOverviewByUser(userId: number, query?: { page?: number; pageSize?: number }) {
     const todayStart = new Date();

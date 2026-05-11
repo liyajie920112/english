@@ -5,8 +5,12 @@ import type {
   Course,
   CourseCategoryTreeNode,
   LearnedCourseOverview,
+  LearningStatsResponse,
   PaginatedResult,
   ReviewBookItem,
+  ReviewSourceType,
+  ReviewTodayResponse,
+  ReviewItemType,
   Sentence,
   SentenceFeedbackPayload,
   CourseRequestPayload,
@@ -77,6 +81,11 @@ export async function getLearnedCoursesOverview() {
     ),
   );
   return [first, ...rest].flatMap((page) => page.items);
+}
+
+export async function getLearnedCoursesStats() {
+  const { data } = await http.get<LearningStatsResponse>('/me/learned-courses/stats');
+  return data;
 }
 
 export async function addLearnedCourse(coursePublicId: string) {
@@ -158,6 +167,26 @@ export async function recordReviewSentence(sentencePublicId: string, wrongCount:
 
 export async function getReviewBook() {
   const { data } = await http.get<ReviewBookItem[]>('/me/review-book');
+  return data;
+}
+
+export async function getTodayReviewBook(params?: { itemType?: ReviewItemType; sourceType?: ReviewSourceType }) {
+  const { data } = await http.get<ReviewTodayResponse>('/me/review-book/today', {
+    params: {
+      itemType: params?.itemType,
+      sourceType: params?.sourceType,
+    },
+  });
+  return data;
+}
+
+export async function submitReviewBookItem(reviewItemId: number, result: 'pass' | 'fail') {
+  const { data } = await http.post('/me/review-book/submit', { reviewItemId, result });
+  return data;
+}
+
+export async function archiveReviewBookItem(reviewItemId: number) {
+  const { data } = await http.delete(`/me/review-book/items/${reviewItemId}`);
   return data;
 }
 

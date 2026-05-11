@@ -2,10 +2,10 @@
 import { Icon } from '@iconify/vue';
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import WebShell from '../components/WebShell.vue';
-import { useAuth } from '../composables/useAuth';
-import { useFontPreference, type AppFontFamily } from '../composables/useFontPreference';
-import { useTheme, type ThemeMode } from '../composables/useTheme';
+import WebShell from '../../components/WebShell.vue';
+import { useAuth } from '../../composables/useAuth';
+import { useFontPreference, type AppFontFamily } from '../../composables/useFontPreference';
+import { useTheme, type ThemeMode } from '../../composables/useTheme';
 
 type SettingsSection = 'profile' | 'answer' | 'appearance';
 

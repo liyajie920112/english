@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { BatchSplitUnit, Chapter, Course, CourseCategory, DailyQuote, GrammarUnit, LearningUnit, Sentence, SentenceWordMeta, User } from './types';
+import type { AdminReviewItem, BatchSplitUnit, Chapter, Course, CourseCategory, DailyQuote, GrammarUnit, LearningUnit, Sentence, SentenceWordMeta, User } from './types';
 
 export const userApi = {
   list: async () => (await http.get<User[]>('/users')).data,
@@ -172,4 +172,9 @@ export const dailyQuoteApi = {
       }>('/admin/daily-quotes/bootstrap')
     ).data,
   getToday: async () => (await http.get<DailyQuote>('/daily-quote/today')).data,
+};
+
+export const reviewBookApi = {
+  listAdminItems: async (params?: { userId?: number; status?: 'active' | 'archived' }) =>
+    (await http.get<AdminReviewItem[]>('/admin/review-book/items', { params })).data,
 };

@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router';
 import UserSettingsModal from './UserSettingsModal.vue';
 import { useAuth } from '../composables/useAuth';
 import { useTheme, type ThemeMode } from '../composables/useTheme';
+import { getMembershipTierLabel } from '../config/membership';
 
 const props = withDefaults(
   defineProps<{
@@ -78,9 +79,7 @@ const userTier = computed<'FREE' | 'VIP' | 'PERMANENT_VIP'>(() => {
   return 'FREE';
 });
 const userTierLabel = computed(() => {
-  if (userTier.value === 'PERMANENT_VIP') return '永久VIP';
-  if (userTier.value === 'VIP') return 'VIP';
-  return '免费用户';
+  return getMembershipTierLabel(userTier.value);
 });
 const desktopSidebarWidthClass = computed(() => (sidebarCollapsed.value ? 'w-[76px]' : 'w-[186px]'));
 
@@ -402,7 +401,7 @@ onBeforeUnmount(() => {
           </template>
         </div>
 
-        <div class="relative shrink-0 border-t border-base-300/70 px-2 py-2">
+        <div class="relative shrink-0 px-2 py-2">
           <Transition name="profile-pop">
             <div
               v-if="profileMenuOpen"
@@ -459,11 +458,19 @@ onBeforeUnmount(() => {
           <button
             ref="desktopTriggerRef"
             type="button"
-            class="flex w-full items-center rounded-xl border border-base-300/70 bg-base-100/70 px-2.5 py-2 text-left transition hover:border-primary/25 hover:bg-primary/5"
+            class="relative flex w-full items-center rounded-xl border border-base-300/70 bg-base-100/70 px-2.5 py-2 text-left transition hover:border-primary/25 hover:bg-primary/5"
             :class="sidebarCollapsed ? 'justify-center' : 'gap-2.5'"
             :title="sidebarCollapsed ? userDisplayName : undefined"
             @click="toggleProfileMenu"
           >
+            <span
+              v-if="!sidebarCollapsed"
+              class="user-tier-indicator"
+              :class="userTier === 'PERMANENT_VIP' ? 'tier-permanent' : userTier === 'VIP' ? 'tier-vip' : 'tier-free'"
+              :title="userTierLabel"
+            >
+              {{ userTierLabel }}
+            </span>
             <div class="avatar">
               <div class="w-9 rounded-full">
                 <img :src="userAvatar" alt="用户头像" />
@@ -471,18 +478,7 @@ onBeforeUnmount(() => {
             </div>
             <div v-if="!sidebarCollapsed" class="min-w-0 flex-1">
               <p class="truncate text-sm font-bold text-base-content">{{ userDisplayName }}</p>
-              <p class="mt-1">
-                <span class="user-tier-badge" :class="userTier === 'PERMANENT_VIP' ? 'tier-permanent' : userTier === 'VIP' ? 'tier-vip' : 'tier-free'">
-                  {{ userTierLabel }}
-                </span>
-              </p>
             </div>
-            <Icon
-              v-if="!sidebarCollapsed"
-              icon="solar:alt-arrow-up-linear"
-              class="text-base text-base-content/38 transition"
-              :class="profileMenuOpen ? 'rotate-180 text-primary' : ''"
-            />
           </button>
         </div>
 
@@ -561,6 +557,44 @@ onBeforeUnmount(() => {
 .theme-icon-btn svg {
   width: 18px;
   height: 18px;
+}
+
+.user-tier-indicator {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-height: 18px;
+  padding: 0 8px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  border: 1px solid transparent;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-base-100) 88%, transparent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.user-tier-indicator.tier-free {
+  border-color: #d8e1ef;
+  background: linear-gradient(145deg, #f7f9fd, #eff4fb);
+  color: #5b6b84;
+}
+
+.user-tier-indicator.tier-vip {
+  border-color: #f3d08c;
+  background: linear-gradient(140deg, #fff7de, #ffe6b3);
+  color: #8e5b10;
+}
+
+.user-tier-indicator.tier-permanent {
+  border-color: #e8a74a;
+  background: linear-gradient(140deg, #ffe8b0, #ffc86b);
+  color: #6d3f05;
 }
 
 .user-tier-badge {

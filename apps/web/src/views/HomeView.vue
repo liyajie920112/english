@@ -6,6 +6,7 @@ import type { CheckinPanel, LearnedCourseOverview } from '../api/types';
 import WebShell from '../components/WebShell.vue';
 import { useAuth } from '../composables/useAuth';
 import { useRouter } from 'vue-router';
+import { getMembershipTierLabel } from '../config/membership';
 
 const { currentUser, appConfig, ensureAuthLoaded, checkinVipToday, loadCheckinPanel } = useAuth();
 const router = useRouter();
@@ -92,9 +93,7 @@ const userTier = computed<'FREE' | 'VIP' | 'PERMANENT_VIP'>(() => {
 });
 
 const userTierLabel = computed(() => {
-  if (userTier.value === 'PERMANENT_VIP') return '永久VIP';
-  if (userTier.value === 'VIP') return 'VIP';
-  return '免费用户';
+  return getMembershipTierLabel(userTier.value);
 });
 
 const todayPracticeSeconds = computed(() =>

@@ -70,7 +70,7 @@ export class ChapterProgressService {
       const remainingSeconds = Math.max(0, quotaSeconds - usedSeconds);
       throw new HttpError(
         403,
-        `免费用户每日练习时长上限为${Math.floor(quotaSeconds / 60)}分钟，今日剩余${remainingSeconds}秒。开通VIP可解锁不限时练习与全部功能。`,
+        `尊贵会员每日练习时长上限为${Math.floor(quotaSeconds / 60)}分钟，今日剩余${remainingSeconds}秒。开通VIP可解锁不限时练习与全部功能。`,
       );
     }
 

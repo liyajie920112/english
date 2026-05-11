@@ -2556,7 +2556,7 @@ onBeforeUnmount(() => {
 
                 <div class="practice-settings-block">
                   <p class="practice-settings-label">练习配额</p>
-                  <p class="practice-settings-note">免费用户每日 {{ freeDailyQuotaMinutes }} 分钟，VIP 不限时。</p>
+                  <p class="practice-settings-note">尊贵会员每日 {{ freeDailyQuotaMinutes }} 分钟，VIP 不限时。</p>
                 </div>
 
                 <div class="practice-settings-block practice-settings-row">

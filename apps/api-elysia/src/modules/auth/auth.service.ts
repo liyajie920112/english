@@ -178,6 +178,8 @@ export class AuthService {
     return {
       freeDailyQuotaSeconds: Math.max(0, env.freeDailyQuotaSeconds),
       dailyQuotaEnabled: true,
+      chapterSecureModeEnabled: env.chapterSecureModeEnabled,
+      chapterSecureFallbackEnabled: env.chapterSecureForceFallback,
     };
   }
 

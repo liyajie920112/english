@@ -541,6 +541,17 @@ const ttsPrewarmMutation = useMutation({
   onError: (error) => message.error(resolveApiError(error)),
 });
 
+const publishSecurePayloadMutation = useMutation({
+  mutationFn: async () => {
+    if (!chapterPublicId.value) throw new Error('章节标识缺失');
+    return chapterApi.publishSecurePayload(chapterPublicId.value);
+  },
+  onSuccess: (result) => {
+    message.success(`章节密文发布成功：v${result.version}，共 ${result.sentenceCount} 句`);
+  },
+  onError: (error) => message.error(resolveApiError(error)),
+});
+
 async function runBatchSplit() {
   if (!batchLines.value.length) {
     message.warning('请先输入英文句子');
@@ -635,6 +646,7 @@ watch(batchInput, () => {
       <div class="hero-actions">
         <NButton secondary :disabled="!canEditChapterSentences" @click="batchVisible = true"><template #icon><Icon icon="lucide:list-plus" /></template>批量录入</NButton>
         <NButton secondary :disabled="!canEditChapterSentences" @click="openTtsPrewarmModal"><template #icon><Icon icon="lucide:audio-lines" /></template>批量生成TTS</NButton>
+        <NButton secondary :disabled="!canEditChapterSentences" :loading="publishSecurePayloadMutation.isPending.value" @click="publishSecurePayloadMutation.mutate()"><template #icon><Icon icon="lucide:shield-check" /></template>发布章节密文</NButton>
         <NButton type="primary" :disabled="!canEditChapterSentences" :loading="aiBatchMutation.isPending.value" @click="aiBatchMutation.mutate()"><template #icon><Icon icon="lucide:sparkles" /></template>批量 AI 补全（已选 {{ selectedSentenceGroupIndexes.length }} 组）</NButton>
       </div>
     </header>

@@ -194,11 +194,41 @@ export interface UserProfile {
 export interface AppConfig {
   freeDailyQuotaSeconds: number;
   dailyQuotaEnabled: boolean;
+  chapterSecureModeEnabled?: boolean;
+  chapterSecureFallbackEnabled?: boolean;
 }
 
 export interface MeResponse {
   user: UserProfile;
   appConfig: AppConfig;
+}
+
+export interface SecureChapterSessionTicket {
+  ticket: string;
+  nonce: string;
+  expiresAt: string;
+  chapterPublicId: string;
+}
+
+export interface SecureChapterPayloadMeta {
+  chapterPublicId: string;
+  version: number;
+  cosKey: string;
+  iv: string;
+  aad: string;
+  payloadSize: number;
+  contentHash: string;
+  ciphertextBase64: string;
+  encryptedAt: string;
+}
+
+export interface SecureChapterKeyMaterial {
+  chapterPublicId: string;
+  version: number;
+  keyBase64: string;
+  ivBase64: string;
+  aad: string;
+  expiresAt: string;
 }
 
 export interface CheckinPanel {

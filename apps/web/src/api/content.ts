@@ -13,9 +13,13 @@ import type {
   ReviewItemType,
   Sentence,
   SentenceFeedbackPayload,
+  SecureChapterKeyMaterial,
+  SecureChapterPayloadMeta,
+  SecureChapterSessionTicket,
   CourseRequestPayload,
   DailyQuote,
 } from './types';
+import { WEB_CRYPTO_ALGORITHM_AES_GCM } from '../config/crypto';
 
 export async function getCoursePage(params?: { page?: number; pageSize?: number; keyword?: string; categoryPublicId?: string | null }) {
   const { data } = await http.get<PaginatedResult<Course>>('/courses', {
@@ -47,8 +51,85 @@ export async function getCourse(coursePublicId: string) {
 }
 
 export async function getChapterSentences(chapterPublicId: string) {
-  const { data } = await http.get<Sentence[]>('/sentences', { params: { chapterPublicId } });
-  return data;
+  try {
+    return await getChapterSentencesSecure(chapterPublicId);
+  } catch {
+    const { data } = await http.get<Sentence[]>('/sentences', { params: { chapterPublicId } });
+    return data;
+  }
+}
+
+function toUint8ArrayFromBase64(value: string) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function splitCipherAndTag(cipherWithTag: Uint8Array) {
+  if (cipherWithTag.length <= 16) throw new Error('密文长度不合法');
+  const cipher = cipherWithTag.slice(0, cipherWithTag.length - 16);
+  const tag = cipherWithTag.slice(cipherWithTag.length - 16);
+  return { cipher, tag };
+}
+
+async function getChapterSentencesSecure(chapterPublicId: string) {
+  const deviceIdKey = 'english.secure.device.v1';
+  let deviceId = localStorage.getItem(deviceIdKey);
+  if (!deviceId) {
+    deviceId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(deviceIdKey, deviceId);
+  }
+
+  const session = await http
+    .post<SecureChapterSessionTicket>('/me/chapter-secure-session', {
+      chapterPublicId,
+      deviceId,
+    })
+    .then((res) => res.data);
+
+  const payload = await http
+    .get<SecureChapterPayloadMeta>(`/chapters/${chapterPublicId}/secure-payload`)
+    .then((res) => res.data);
+
+  const keyMaterial = await http
+    .post<SecureChapterKeyMaterial>(`/chapters/${chapterPublicId}/secure-key`, {
+      ticket: session.ticket,
+      nonce: session.nonce,
+      deviceId,
+    })
+    .then((res) => res.data);
+
+  const keyBytes = toUint8ArrayFromBase64(keyMaterial.keyBase64);
+  const iv = toUint8ArrayFromBase64(keyMaterial.ivBase64);
+  const aad = new TextEncoder().encode(keyMaterial.aad);
+  const cipherWithTag = toUint8ArrayFromBase64(payload.ciphertextBase64);
+  const { cipher, tag } = splitCipherAndTag(cipherWithTag);
+  const encrypted = new Uint8Array(cipher.length + tag.length);
+  encrypted.set(cipher);
+  encrypted.set(tag, cipher.length);
+
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    keyBytes,
+    WEB_CRYPTO_ALGORITHM_AES_GCM,
+    false,
+    ['decrypt'],
+  );
+  const plainBuffer = await crypto.subtle.decrypt(
+    {
+      name: WEB_CRYPTO_ALGORITHM_AES_GCM,
+      iv,
+      additionalData: aad,
+      tagLength: 128,
+    },
+    cryptoKey,
+    encrypted,
+  );
+  const raw = new TextDecoder().decode(plainBuffer);
+  const parsed = JSON.parse(raw) as { sentences?: Sentence[] };
+  if (!Array.isArray(parsed.sentences)) throw new Error('章节密文数据结构错误');
+  return parsed.sentences;
 }
 
 export async function getChapters(coursePublicId: string) {

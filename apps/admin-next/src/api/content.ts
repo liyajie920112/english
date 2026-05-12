@@ -50,6 +50,17 @@ export const chapterApi = {
   create: async (payload: Partial<Chapter>) => (await http.post<Chapter>('/admin/chapters', payload)).data,
   update: async (id: number, payload: Partial<Chapter>) => (await http.patch<Chapter>(`/admin/chapters/${id}`, payload)).data,
   remove: async (id: number) => (await http.delete(`/admin/chapters/${id}`)).data,
+  publishSecurePayload: async (chapterPublicId: string) =>
+    (
+      await http.post<{
+        chapterPublicId: string;
+        version: number;
+        cosKey: string;
+        payloadSize: number;
+        contentHash: string;
+        sentenceCount: number;
+      }>(`/admin/chapters/${chapterPublicId}/secure-publish`)
+    ).data,
 };
 
 export const sentenceApi = {

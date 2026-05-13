@@ -19,6 +19,7 @@ const router = createRouter({
       children: [
         { path: 'dashboard', name: 'dashboard', component: () => import('@/pages/DashboardPage.vue'), meta: { title: '仪表盘' } },
         { path: 'courses', name: 'courses', component: () => import('@/pages/CoursesPage.vue'), meta: { title: '课程管理' } },
+        { path: 'course-import', name: 'course-import', component: () => import('@/pages/CourseImportPage.vue'), meta: { title: '课程导入' } },
         { path: 'daily-quotes', name: 'daily-quotes', component: () => import('@/pages/DailyQuotesPage.vue'), meta: { title: '每日金句' } },
         { path: 'review-book', name: 'review-book-admin', component: () => import('@/pages/ReviewBookPage.vue'), meta: { title: '复习池管理', wide: true } },
         { path: 'categories', name: 'categories', component: () => import('@/pages/CategoriesPage.vue'), meta: { title: '分类管理' } },

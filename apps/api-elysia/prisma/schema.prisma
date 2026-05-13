@@ -37,6 +37,7 @@ model User {
   sessions            UserSession[]
   checkins            UserCheckin[]
   dailyPracticeUsages UserDailyPracticeUsage[]
+  importTasks         CourseImportTask[]
 }
 
 model Course {
@@ -277,4 +278,31 @@ model DailyQuote {
   updatedAt   DateTime @updatedAt
 
   @@index([status, quoteDate])
+}
+
+model CourseImportTask {
+  id                 Int      @id @default(autoincrement())
+  taskId             String   @unique
+  status             String   @default("pending")
+  fileName           String?
+  dryRun             Boolean  @default(false)
+  conflictStrategy   String   @default("overwrite")
+  totalCourses       Int      @default(0)
+  totalChapters      Int      @default(0)
+  totalSentences     Int      @default(0)
+  totalSecurePayloads Int     @default(0)
+  successCount       Int      @default(0)
+  skippedCount       Int      @default(0)
+  failedCount        Int      @default(0)
+  summary            Json?
+  failedItems        Json?
+  startedAt          DateTime?
+  finishedAt         DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  operatorId         Int?
+  operator           User?    @relation(fields: [operatorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([status, createdAt])
+  @@index([operatorId, createdAt])
 }

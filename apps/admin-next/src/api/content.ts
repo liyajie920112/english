@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { AdminReviewItem, BatchSplitUnit, Chapter, Course, CourseCategory, DailyQuote, GrammarUnit, LearningUnit, Sentence, SentenceWordMeta, User } from './types';
+import type { AdminReviewItem, BatchSplitUnit, Chapter, Course, CourseCategory, CourseImportTaskStatus, DailyQuote, GrammarUnit, LearningUnit, Sentence, SentenceWordMeta, User } from './types';
 
 export const userApi = {
   list: async () => (await http.get<User[]>('/users')).data,
@@ -188,4 +188,41 @@ export const dailyQuoteApi = {
 export const reviewBookApi = {
   listAdminItems: async (params?: { userId?: number; status?: 'active' | 'archived' }) =>
     (await http.get<AdminReviewItem[]>('/admin/review-book/items', { params })).data,
+};
+
+export const importApi = {
+  uploadBundle: async (
+    file: File,
+    options?: { dryRun?: boolean; conflictStrategy?: 'overwrite' | 'skip' },
+  ) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return (
+      await http.post<{ taskId: string; status: 'pending' | 'running' }>(
+        '/admin/import/courses',
+        formData,
+        {
+          params: {
+            dryRun: options?.dryRun ? 'true' : 'false',
+            conflictStrategy: options?.conflictStrategy || 'overwrite',
+          },
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: 5 * 60 * 1000,
+        },
+      )
+    ).data;
+  },
+  getTaskStatus: async (taskId: string) =>
+    (await http.get<CourseImportTaskStatus>(`/admin/import/courses/${taskId}`)).data,
+  exportBundle: async (options?: { coursePublicIds?: string[]; includeSecurePayloads?: boolean }) => {
+    const res = await http.get<Blob>('/admin/export/courses', {
+      params: {
+        coursePublicIds: options?.coursePublicIds?.join(',') || undefined,
+        includeSecurePayloads: options?.includeSecurePayloads === false ? 'false' : 'true',
+      },
+      responseType: 'blob',
+      timeout: 5 * 60 * 1000,
+    });
+    return res.data;
+  },
 };

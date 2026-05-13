@@ -154,3 +154,24 @@ export interface AdminReviewItem {
   failCount: number;
   updatedAt: string;
 }
+
+export interface CourseImportTaskStatus {
+  taskId: string;
+  status: 'pending' | 'running' | 'succeeded' | 'failed' | 'partial';
+  fileName?: string | null;
+  dryRun: boolean;
+  conflictStrategy: 'overwrite' | 'skip';
+  totalCourses: number;
+  totalChapters: number;
+  totalSentences: number;
+  totalSecurePayloads: number;
+  successCount: number;
+  skippedCount: number;
+  failedCount: number;
+  summary?: unknown;
+  failedItems?: Array<{ scope: string; publicId?: string; message: string }> | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

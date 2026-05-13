@@ -24,6 +24,7 @@ import { ttsModule } from './modules/tts/tts.module';
 import { usersModule } from './modules/users/users.module';
 import { dailyQuotesModule } from './modules/daily-quotes/daily-quotes.module';
 import { chapterSecureModule } from './modules/chapter-secure/chapter-secure.module';
+import { courseImportModule } from './modules/course-import/course-import.module';
 
 const app = new Elysia({ adapter: node() })
   .use(cors())
@@ -61,6 +62,7 @@ const app = new Elysia({ adapter: node() })
   .use(courseCategoriesModule())
   .use(dailyQuotesModule())
   .use(chapterSecureModule())
+  .use(courseImportModule())
   .use(ttsModule())
   .use(storageModule())
   .use(aiModule());

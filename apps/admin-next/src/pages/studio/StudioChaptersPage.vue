@@ -64,6 +64,11 @@ function openEdit(item: Chapter) {
       <article v-for="chapter in chapterRows" :key="chapter.id" class="chapter-card page-card">
         <span>{{ String(chapter.order).padStart(2, '0') }}</span>
         <h3>{{ chapter.title }}</h3>
+        <div class="chapter-status-row">
+          <NTag size="small" :type="(chapter.securePublishStatus || 0) === 1 ? 'success' : 'warning'" round>
+            {{ (chapter.securePublishStatus || 0) === 1 ? '密文已发布' : '密文未发布' }}
+          </NTag>
+        </div>
         <p>{{ chapter.description || '暂无章节描述' }}</p>
         <div>
           <NButton size="small" secondary @click="openEdit(chapter)">编辑</NButton>
@@ -90,6 +95,7 @@ function openEdit(item: Chapter) {
 .chapter-card { display: grid; gap: 12px; padding: 18px; }
 .chapter-card > span { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 10px; background: #f2f9ff; color: var(--admin-blue); font-weight: 700; }
 .chapter-card h3 { margin: 0; font-size: 18px; }
+.chapter-status-row { display: flex; justify-content: flex-start; }
 .chapter-card p { min-height: 44px; margin: 0; color: var(--admin-muted); line-height: 1.6; }
 .chapter-card div, .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .form-modal { max-width: 520px; }

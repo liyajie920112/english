@@ -39,6 +39,7 @@ export interface Course {
   description?: string | null;
   coverKey?: string | null;
   coverUrl?: string | null;
+  publishStatus?: number;
   categoryId?: number | null;
   category?: CourseCategory | null;
 }
@@ -49,6 +50,7 @@ export interface Chapter {
   title: string;
   description?: string | null;
   order: number;
+  securePublishStatus?: number;
   courseId: number;
 }
 
@@ -118,6 +120,22 @@ export interface BatchSplitUnit {
   zh?: string;
   type: 'WORD' | 'NP' | 'VP' | 'PP' | 'ADJP' | 'ADVP' | 'CLAUSE' | 'SENTENCE';
   typeName: string;
+}
+
+export type TtsProviderType = 'edge' | 'kokoro';
+
+export interface TtsProviderOption {
+  id: string;
+  label: string;
+  provider: TtsProviderType;
+  baseUrl?: string;
+  langCode?: string;
+  defaultVoice?: string;
+}
+
+export interface TtsVoiceOption {
+  value: string;
+  label: string;
 }
 
 export type DailyQuoteSource = 'ai' | 'manual';

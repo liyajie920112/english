@@ -1,4 +1,4 @@
-import { type CreateChapterInput, type UpdateChapterInput } from '@english/schemas';
+import { COURSE_PUBLISH_STATUS, type CreateChapterInput, type UpdateChapterInput } from '@english/schemas';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 import { createUniqueChapterPublicId } from '../../lib/public-id';
@@ -38,11 +38,13 @@ export class ChaptersService {
               course: {
                 publicId: coursePublicId,
                 deletedAt: null,
+                publishStatus: COURSE_PUBLISH_STATUS.PUBLISHED,
               },
             }
           : {
               course: {
                 deletedAt: null,
+                publishStatus: COURSE_PUBLISH_STATUS.PUBLISHED,
               },
             }),
       },
@@ -57,6 +59,7 @@ export class ChaptersService {
       title: chapter.title,
       description: chapter.description,
       order: chapter.order,
+      securePublishStatus: chapter.securePublishStatus,
       coursePublicId: course.publicId,
       sentenceCount: _count?.sentences ?? 0,
     }));

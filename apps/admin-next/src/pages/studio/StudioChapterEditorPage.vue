@@ -6,7 +6,15 @@ import { useRoute } from 'vue-router';
 import { useMessage } from 'naive-ui';
 import { aiApi, chapterApi, courseApi, sentenceApi } from '@/api/content';
 import { resolveApiError } from '@/api/http';
-import type { GrammarUnit, LearningUnit, Sentence, SentenceWordMeta } from '@/api/types';
+import type {
+  GrammarUnit,
+  LearningUnit,
+  Sentence,
+  SentenceWordMeta,
+  TtsProviderOption,
+  TtsProviderType,
+  TtsVoiceOption,
+} from '@/api/types';
 import GrammarUnitsVisualEditor from '@/components/studio/GrammarUnitsVisualEditor.vue';
 import LearningUnitsVisualEditor from '@/components/studio/LearningUnitsVisualEditor.vue';
 import WordMetaVisualEditor from '@/components/studio/WordMetaVisualEditor.vue';
@@ -37,6 +45,10 @@ const selectedBatchGroupIndexes = ref<number[]>([]);
 const selectedSentenceGroupIndexes = ref<number[]>([]);
 const ttsPrewarmVisible = ref(false);
 const ttsSelectedKeys = ref<string[]>([]);
+const ttsProviderSelection = ref<TtsProviderType>('edge');
+const ttsServiceBaseUrl = ref('');
+const ttsVoice = ref('');
+const TTS_PREWARM_PREF_KEY = 'admin-next.tts-prewarm-preferences';
 
 const editor = reactive<EditorState>({
   englishText: '',
@@ -158,6 +170,30 @@ const ttsPrewarmRows = computed(() => {
   return rows;
 });
 const ttsSelectedCount = computed(() => ttsSelectedKeys.value.length);
+const ttsProviderOptions = computed(() =>
+  (ttsProvidersQuery.data.value?.providers || []).map((item) => ({
+    label: item.label,
+    value: `${item.provider}::${item.baseUrl || ''}`,
+    provider: item.provider,
+    baseUrl: item.baseUrl || '',
+  })),
+);
+const selectedProviderOptionValue = computed({
+  get() {
+    const matched = ttsProviderOptions.value.find(
+      (item) => item.provider === ttsProviderSelection.value && (item.baseUrl || '') === (ttsServiceBaseUrl.value || ''),
+    );
+    if (matched) return matched.value;
+    return `${ttsProviderSelection.value}::${ttsServiceBaseUrl.value || ''}`;
+  },
+  set(value: string) {
+    const matched = ttsProviderOptions.value.find((item) => item.value === value);
+    if (!matched) return;
+    ttsProviderSelection.value = matched.provider;
+    ttsServiceBaseUrl.value = matched.baseUrl;
+  },
+});
+const ttsVoiceOptions = computed(() => (ttsVoicesQuery.data.value?.voices || []).map((item) => ({ label: item.label, value: item.value })));
 
 function cloneWordMeta(value?: SentenceWordMeta[] | null) {
   return (value || []).map((item) => ({ ...item }));
@@ -339,7 +375,38 @@ function toggleSelectAllBatchGroups() {
 
 function openTtsPrewarmModal() {
   ttsSelectedKeys.value = ttsPrewarmRows.value.map((item) => item.key);
+  applySavedTtsPreferences();
   ttsPrewarmVisible.value = true;
+}
+
+function applySavedTtsPreferences() {
+  const raw = localStorage.getItem(TTS_PREWARM_PREF_KEY);
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw) as { provider?: TtsProviderType; serviceBaseUrl?: string; voice?: string };
+    if (parsed.provider === 'edge' || parsed.provider === 'kokoro') {
+      ttsProviderSelection.value = parsed.provider;
+    }
+    if (parsed.serviceBaseUrl) {
+      ttsServiceBaseUrl.value = parsed.serviceBaseUrl;
+    }
+    if (parsed.voice) {
+      ttsVoice.value = parsed.voice;
+    }
+  } catch {
+    // ignore invalid cache
+  }
+}
+
+function saveTtsPreferences() {
+  localStorage.setItem(
+    TTS_PREWARM_PREF_KEY,
+    JSON.stringify({
+      provider: ttsProviderSelection.value,
+      serviceBaseUrl: ttsServiceBaseUrl.value || undefined,
+      voice: ttsVoice.value || undefined,
+    }),
+  );
 }
 
 function toggleTtsItem(key: string) {
@@ -517,9 +584,17 @@ const ttsPrewarmMutation = useMutation({
     const selectedItems = ttsPrewarmRows.value
       .filter((item) => ttsSelectedKeys.value.includes(item.key))
       .map((item) => ({ key: item.key, text: item.text }));
-    return aiApi.prewarmTtsByChapter(chapterPublicId.value, true, selectedItems);
+    if (!ttsVoice.value) {
+      throw new Error('请先选择发音人');
+    }
+    return aiApi.prewarmTtsByChapter(chapterPublicId.value, true, selectedItems, {
+      provider: ttsProviderSelection.value,
+      serviceBaseUrl: ttsServiceBaseUrl.value || undefined,
+      voice: ttsVoice.value,
+    });
   },
   onSuccess: (result) => {
+    saveTtsPreferences();
     const durationSec = Math.max(0, Math.round((result.summary.durationMs || 0) / 1000));
     message.success(`TTS预热完成：成功 ${result.summary.success}/${result.summary.total}，耗时 ${durationSec}s`);
     const successItems = result.items.filter((item) => item.success);
@@ -539,6 +614,26 @@ const ttsPrewarmMutation = useMutation({
     }
   },
   onError: (error) => message.error(resolveApiError(error)),
+});
+
+const ttsProvidersQuery = useQuery({
+  queryKey: ['ai', 'tts', 'providers'],
+  queryFn: () => aiApi.getTtsProviders(),
+  staleTime: 5 * 60 * 1000,
+});
+
+const ttsVoicesQuery = useQuery({
+  queryKey: computed(() => ['ai', 'tts', 'voices', ttsProviderSelection.value, ttsServiceBaseUrl.value] as const),
+  queryFn: () =>
+    aiApi.getTtsVoices({
+      provider: ttsProviderSelection.value,
+      serviceBaseUrl: ttsServiceBaseUrl.value || undefined,
+    }),
+  enabled: computed(() => {
+    if (ttsProviderSelection.value === 'kokoro') return Boolean(ttsServiceBaseUrl.value);
+    return true;
+  }),
+  staleTime: 60 * 1000,
 });
 
 const publishSecurePayloadMutation = useMutation({
@@ -634,6 +729,38 @@ watch(batchInput, () => {
   batchSplitTexts.value = batchLines.value.map((_, index) => batchSplitTexts.value[index] || '');
   selectedBatchGroupIndexes.value = batchGroups.value.map((group) => group.index);
 });
+
+watch(
+  () => ttsProvidersQuery.data.value,
+  (value) => {
+    if (!value) return;
+    const hasCurrent = value.providers.some(
+      (item) =>
+        item.provider === ttsProviderSelection.value
+        && (item.baseUrl || '') === (ttsServiceBaseUrl.value || ''),
+    );
+    if (!hasCurrent) {
+      ttsProviderSelection.value = value.defaultProvider.provider;
+      ttsServiceBaseUrl.value = value.defaultProvider.serviceBaseUrl || '';
+    }
+  },
+  { immediate: true },
+);
+
+watch(
+  () => ttsVoicesQuery.data.value?.voices,
+  (voices) => {
+    if (!voices?.length) {
+      ttsVoice.value = '';
+      return;
+    }
+    const exists = voices.some((item) => item.value === ttsVoice.value);
+    if (!exists) {
+      ttsVoice.value = voices[0].value;
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -781,6 +908,25 @@ watch(batchInput, () => {
     </NModal>
 
     <NModal v-model:show="ttsPrewarmVisible" preset="card" title="批量生成TTS" class="batch-modal">
+      <div class="tts-config-grid">
+        <NFormItem label="服务地址（预设）" size="small">
+          <NSelect
+            v-model:value="selectedProviderOptionValue"
+            :options="ttsProviderOptions"
+            :loading="ttsProvidersQuery.isLoading.value"
+            placeholder="请选择服务地址"
+          />
+        </NFormItem>
+        <NFormItem label="发音人" size="small">
+          <NSelect
+            v-model:value="ttsVoice"
+            :options="ttsVoiceOptions"
+            :loading="ttsVoicesQuery.isLoading.value"
+            :disabled="!ttsVoiceOptions.length"
+            placeholder="请选择发音人"
+          />
+        </NFormItem>
+      </div>
       <div class="batch-group-toolbar">
         <div class="batch-group-toolbar-left">
           <span class="batch-group-label">默认全选，可取消不需要生成的项</span>
@@ -811,7 +957,7 @@ watch(batchInput, () => {
       <template #footer>
         <div class="modal-actions">
           <NButton @click="ttsPrewarmVisible = false">关闭</NButton>
-          <NButton type="primary" :disabled="!ttsSelectedCount" :loading="ttsPrewarmMutation.isPending.value" @click="ttsPrewarmMutation.mutate()">
+          <NButton type="primary" :disabled="!ttsSelectedCount || !ttsVoice" :loading="ttsPrewarmMutation.isPending.value" @click="ttsPrewarmMutation.mutate()">
             生成选中项TTS
           </NButton>
         </div>
@@ -874,6 +1020,12 @@ watch(batchInput, () => {
 .pipe-empty { display: block; color: var(--admin-muted); margin-top: 8px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .tts-select-list { height: min(56vh, 540px); }
+.tts-config-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 10px;
+}
 .tts-select-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -893,4 +1045,7 @@ watch(batchInput, () => {
 .tts-select-head small { color: var(--admin-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tts-select-content p { margin: 4px 0 0; line-height: 1.45; word-break: break-word; }
 @media (max-width: 1180px) { .workspace, .tab-grid, .batch-layout { grid-template-columns: 1fr; } .batch-center { justify-content: center; } }
+@media (max-width: 760px) {
+  .tts-config-grid { grid-template-columns: 1fr; }
+}
 </style>

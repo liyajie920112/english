@@ -1,4 +1,4 @@
-import { type CreateSentenceInput, type UpdateSentenceInput } from '@english/schemas';
+import { COURSE_PUBLISH_STATUS, type CreateSentenceInput, type UpdateSentenceInput } from '@english/schemas';
 import type { Prisma } from '@prisma/client';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
@@ -59,11 +59,19 @@ export class SentencesService {
               chapter: {
                 publicId: chapterPublicId,
                 deletedAt: null,
+                course: {
+                  deletedAt: null,
+                  publishStatus: COURSE_PUBLISH_STATUS.PUBLISHED,
+                },
               },
             }
           : {
               chapter: {
                 deletedAt: null,
+                course: {
+                  deletedAt: null,
+                  publishStatus: COURSE_PUBLISH_STATUS.PUBLISHED,
+                },
               },
             }),
       },

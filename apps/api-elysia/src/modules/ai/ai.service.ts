@@ -16,7 +16,11 @@ import { HttpError } from '../../lib/http';
 import { isPublicId } from '../../lib/public-id';
 import { prisma } from '../../lib/prisma';
 import { StorageService } from '../storage/storage.service';
+import { KokoroTtsService } from '../tts/kokoro-tts.service';
 import { TtsService } from '../tts/tts.service';
+
+const KOKORO_DEFAULT_LANG_CODE = 'a';
+const KOKORO_DEFAULT_FORMAT = 'mp3';
 
 type SpacyPosCode = keyof typeof SPACY_POS_NAME_MAP;
 type SpacyTagCode = keyof typeof SPACY_TAG_NAME_MAP;
@@ -109,6 +113,15 @@ interface RequestModelJsonOptions {
   maxTokens?: number;
 }
 
+type TtsProviderOption = {
+  id: string;
+  label: string;
+  provider: 'edge' | 'kokoro';
+  baseUrl: string;
+  langCode?: string;
+  defaultVoice?: string;
+};
+
 export const generateWordMetaBodySchema = z.object({
   englishText: z
     .string()
@@ -128,6 +141,9 @@ export const regenerateWordMetaByWordBodySchema = z.object({
 export const prewarmChapterTtsBodySchema = z.object({
   chapterPublicId: z.string().trim().min(1, { message: 'chapterPublicId不能为空' }),
   includeLearningUnits: z.boolean().optional(),
+  provider: z.enum(['edge', 'kokoro']).optional(),
+  serviceBaseUrl: z.string().trim().url().max(300).optional(),
+  voice: z.string().trim().max(120).optional(),
   selectedItems: z
     .array(
       z.object({
@@ -150,6 +166,11 @@ export const batchSplitLearningUnitsBodySchema = z.object({
     )
     .min(1, { message: '至少需要一条句子' })
     .max(200, { message: '一次最多拆分200条句子' }),
+});
+
+export const ttsVoicesQuerySchema = z.object({
+  provider: z.enum(['edge', 'kokoro']).optional(),
+  serviceBaseUrl: z.string().trim().url().max(300).optional(),
 });
 
 const batchWordMetaWordRowSchema = z
@@ -260,6 +281,79 @@ function normalizeSurfaceText(value: string) {
 export class AiService {
   private readonly storageService = new StorageService();
   private readonly ttsService = new TtsService();
+  private readonly kokoroTtsService = new KokoroTtsService();
+
+  private parseTtsProviderEndpoints() {
+    const fallback: TtsProviderOption[] = [
+      { id: 'edge-default', label: 'Edge TTS（内置）', provider: 'edge' as const, baseUrl: '' },
+      { id: 'kokoro-local', label: 'Kokoro Local', provider: 'kokoro' as const, baseUrl: 'http://127.0.0.1:8880' },
+    ];
+    const raw = String(env.ttsProviderEndpoints || '').trim();
+    if (!raw) return fallback;
+    try {
+      const parsed = JSON.parse(raw) as Array<Record<string, unknown>>;
+      if (!Array.isArray(parsed)) return fallback;
+      const endpoints: TtsProviderOption[] = parsed
+        .map((item, index) => {
+          const provider: 'edge' | 'kokoro' = trimString(item.provider) === 'kokoro' ? 'kokoro' : 'edge';
+          return {
+          id: trimString(item.id) || `provider-${index + 1}`,
+          label: trimString(item.label) || trimString(item.id) || `Provider ${index + 1}`,
+          provider,
+          baseUrl: trimString(item.baseUrl),
+          langCode: trimString(item.langCode) || undefined,
+          defaultVoice: trimString(item.defaultVoice) || undefined,
+          };
+        })
+        .filter((item) => item.provider === 'edge' || item.baseUrl);
+      return endpoints.length ? endpoints : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  listTtsProviders() {
+    const providers = this.parseTtsProviderEndpoints();
+    const defaultProvider = providers.find((item) => item.provider === 'edge') || providers[0];
+    return {
+      providers,
+      defaultProvider: defaultProvider
+        ? {
+          provider: defaultProvider.provider,
+          serviceBaseUrl: defaultProvider.baseUrl || undefined,
+        }
+        : {
+          provider: 'edge' as const,
+          serviceBaseUrl: undefined,
+        },
+    };
+  }
+
+  async listTtsVoices(input: { provider?: 'edge' | 'kokoro'; serviceBaseUrl?: string }) {
+    const provider = input.provider || 'edge';
+    if (provider === 'kokoro') {
+      const serviceBaseUrl = trimString(input.serviceBaseUrl);
+      const allowed = this.parseTtsProviderEndpoints()
+        .filter((item) => item.provider === 'kokoro')
+        .map((item) => item.baseUrl)
+        .filter(Boolean);
+      if (!serviceBaseUrl || !allowed.includes(serviceBaseUrl)) {
+        throw new HttpError(400, 'TTS服务地址不在允许列表中');
+      }
+      const voices = await this.kokoroTtsService.listVoices(serviceBaseUrl);
+      return {
+        provider,
+        serviceBaseUrl,
+        voices: voices.map((voice) => ({ value: voice, label: voice })),
+      };
+    }
+
+    const voices = Object.entries(TTS_VOICE_CODE_MAP).map(([value, label]) => ({ value, label }));
+    return {
+      provider: 'edge' as const,
+      voices,
+    };
+  }
 
   private normalizeLearningUnitTextKey(value: string) {
     const normalized = normalizeSurfaceText(normalizeApostropheVariants(value))
@@ -2360,30 +2454,97 @@ export class AiService {
     }
 
     const startedAt = Date.now();
-    const voice = this.getDefaultTtsVoiceCode();
+    const provider = input.provider || 'edge';
+    const providerEndpoints = this.parseTtsProviderEndpoints();
+    const resolvedEndpoint = providerEndpoints.find((item) => {
+      if (item.provider !== provider) return false;
+      if (provider === 'edge') return true;
+      return item.baseUrl === trimString(input.serviceBaseUrl);
+    });
+    if (provider === 'kokoro' && !resolvedEndpoint) {
+      throw new HttpError(400, 'TTS服务地址不在允许列表中');
+    }
+    const serviceBaseUrl = provider === 'kokoro' ? trimString(resolvedEndpoint?.baseUrl || input.serviceBaseUrl) : undefined;
+    const voice = trimString(input.voice)
+      || trimString(resolvedEndpoint?.defaultVoice)
+      || (provider === 'edge' ? this.getDefaultTtsVoiceCode() : 'af_heart');
     const itemResults: Array<{ key: string; text: string; success: boolean; error?: string }> = [];
+    const requestIntervalMs = provider === 'kokoro' ? 0 : 120;
+    const retryDelayMs = provider === 'kokoro' ? 900 : 500;
 
-    await this.runWithConcurrency(targetItems, 3, async (item) => {
-      try {
-        await this.ttsService.fetchAudioUrl({
-          text: item.text,
+    const wait = async (ms: number) => {
+      await new Promise<void>((resolve) => setTimeout(resolve, ms));
+    };
+
+    const shouldRetry = (error: unknown) => {
+      const message = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+      return (
+        message.includes('429')
+        || message.includes('too many')
+        || message.includes('频繁')
+        || message.includes('rate limit')
+        || message.includes('timeout')
+        || message.includes('504')
+      );
+    };
+
+    const prewarmOne = async (text: string) => {
+      if (provider === 'kokoro') {
+        await this.kokoroTtsService.fetchAudioUrl({
+          baseUrl: serviceBaseUrl || '',
+          text,
           voice,
-          accent: 'us',
+          langCode: trimString(resolvedEndpoint?.langCode) || KOKORO_DEFAULT_LANG_CODE,
+          format: KOKORO_DEFAULT_FORMAT,
         });
+        return;
+      }
+      await this.ttsService.fetchAudioUrl({
+        text,
+        voice,
+        accent: 'us',
+      });
+    };
+
+    for (const item of targetItems) {
+      try {
+        await prewarmOne(item.text);
         itemResults.push({
           key: item.key,
           text: selectedTextMap.get(item.key) || item.text,
           success: true,
         });
       } catch (error) {
-        itemResults.push({
-          key: item.key,
-          text: selectedTextMap.get(item.key) || item.text,
-          success: false,
-          error: error instanceof Error ? error.message : 'unknown error',
-        });
+        if (shouldRetry(error)) {
+          try {
+            await wait(retryDelayMs);
+            await prewarmOne(item.text);
+            itemResults.push({
+              key: item.key,
+              text: selectedTextMap.get(item.key) || item.text,
+              success: true,
+            });
+            if (requestIntervalMs > 0) await wait(requestIntervalMs);
+            continue;
+          } catch (retryError) {
+            itemResults.push({
+              key: item.key,
+              text: selectedTextMap.get(item.key) || item.text,
+              success: false,
+              error: retryError instanceof Error ? retryError.message : 'unknown error',
+            });
+          }
+        } else {
+          itemResults.push({
+            key: item.key,
+            text: selectedTextMap.get(item.key) || item.text,
+            success: false,
+            error: error instanceof Error ? error.message : 'unknown error',
+          });
+        }
       }
-    });
+      if (requestIntervalMs > 0) await wait(requestIntervalMs);
+    }
 
     const successCount = itemResults.filter((item) => item.success).length;
     const failedDetails = itemResults
@@ -2398,6 +2559,8 @@ export class AiService {
       chapterPublicId: chapter.publicId,
       chapterTitle: chapter.title,
       includeLearningUnits,
+      provider,
+      serviceBaseUrl,
       voice,
       items: itemResults,
       summary: {

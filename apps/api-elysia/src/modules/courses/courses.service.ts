@@ -1,8 +1,9 @@
 import { HttpError } from '../../lib/http';
-import { type CreateCourseInput, type UpdateCourseInput } from '@english/schemas';
+import { COURSE_PUBLISH_STATUS, type CreateCourseInput, type UpdateCourseInput } from '@english/schemas';
 import { prisma } from '../../lib/prisma';
 import { createUniqueCoursePublicId } from '../../lib/public-id';
 import { StorageService } from '../storage/storage.service';
+import { CHAPTER_SECURE_PUBLISH_STATUS } from '../../constants/chapter-secure-status';
 import type { Prisma } from '@prisma/client';
 
 type PublicCourseListQuery = {
@@ -55,6 +56,7 @@ export class CoursesService {
     const where: Prisma.CourseWhereInput = {
       deletedAt: null,
       publicId: { not: null },
+      publishStatus: COURSE_PUBLISH_STATUS.PUBLISHED,
       ...(keyword
         ? {
             OR: [
@@ -119,7 +121,7 @@ export class CoursesService {
 
   async findOnePublic(publicId: string) {
     const course = await prisma.course.findFirst({
-      where: { publicId, deletedAt: null },
+      where: { publicId, deletedAt: null, publishStatus: COURSE_PUBLISH_STATUS.PUBLISHED },
       include: {
         category: true,
         chapters: {
@@ -225,6 +227,7 @@ export class CoursesService {
       title: chapter.title,
       description: chapter.description,
       order: chapter.order,
+      securePublishStatus: chapter.securePublishStatus ?? CHAPTER_SECURE_PUBLISH_STATUS.UNPUBLISHED,
       sentenceCount: chapter.sentenceCount ?? 0,
     };
   }

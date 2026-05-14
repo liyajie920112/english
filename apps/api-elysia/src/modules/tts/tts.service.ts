@@ -56,6 +56,13 @@ type TtsServiceDependencies = {
 
 const SPEAK_SCRIPT_PATH = resolve(process.cwd(), 'scripts/edge_tts_speak.py');
 const LIST_VOICES_SCRIPT_PATH = resolve(process.cwd(), 'scripts/edge_tts_list_voices.py');
+const EDGE_TTS_MAX_RETRIES = 3;
+const EDGE_TTS_RETRY_BASE_DELAY_MS = 700;
+const EDGE_TTS_MIN_REQUEST_GAP_MS = 300;
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function toSignedPercent(value: number) {
   const delta = Math.round(value - 100);
@@ -176,6 +183,8 @@ export class InMemoryTtsRateLimiter {
 }
 
 export class TtsService {
+  private static edgeTtsChain: Promise<void> = Promise.resolve();
+  private static lastEdgeTtsAt = 0;
   private readonly storageService: TtsStorageLike;
   private readonly generateAudioBufferImpl: (normalized: NormalizedTtsRequest) => Promise<Buffer>;
   private readonly limiter = new InMemoryTtsRateLimiter({
@@ -255,7 +264,7 @@ export class TtsService {
     const tempFile = join(tmpdir(), `edge-tts-${randomUUID()}.mp3`);
 
     try {
-      await this.runPython(
+      await this.runSpeakWithRetry(
         [
           SPEAK_SCRIPT_PATH,
           '--text',
@@ -336,6 +345,57 @@ export class TtsService {
         reject(this.mapPythonExit(code, stderr));
       });
     });
+  }
+
+  private async runSpeakWithRetry(args: string[], timeoutMs: number): Promise<PythonResult> {
+    let attempt = 0;
+    let lastError: unknown;
+    while (attempt <= EDGE_TTS_MAX_RETRIES) {
+      try {
+        return await this.runEdgeTtsPaced(() => this.runPython(args, timeoutMs));
+      } catch (error) {
+        lastError = error;
+        if (!this.shouldRetryEdgeTts(error) || attempt >= EDGE_TTS_MAX_RETRIES) {
+          throw error;
+        }
+        const backoff = EDGE_TTS_RETRY_BASE_DELAY_MS * 2 ** attempt;
+        const jitter = Math.floor(Math.random() * 250);
+        await sleep(backoff + jitter);
+        attempt += 1;
+      }
+    }
+    throw lastError;
+  }
+
+  private async runEdgeTtsPaced<T>(job: () => Promise<T>): Promise<T> {
+    let result: T | undefined;
+    TtsService.edgeTtsChain = TtsService.edgeTtsChain.then(async () => {
+      const now = Date.now();
+      const waitMs = Math.max(0, EDGE_TTS_MIN_REQUEST_GAP_MS - (now - TtsService.lastEdgeTtsAt));
+      if (waitMs > 0) {
+        await sleep(waitMs);
+      }
+      TtsService.lastEdgeTtsAt = Date.now();
+      result = await job();
+    });
+    await TtsService.edgeTtsChain;
+    return result as T;
+  }
+
+  private shouldRetryEdgeTts(error: unknown) {
+    if (!(error instanceof HttpError)) return false;
+    if (error.status === 504 || error.status === 429) return true;
+    if (error.status !== 502) return false;
+    const details = (error.details ?? {}) as Record<string, unknown>;
+    const raw = String(details.stderr ?? details.cause ?? '').toLowerCase();
+    return (
+      raw.includes('429')
+      || raw.includes('too many requests')
+      || raw.includes('rate limit')
+      || raw.includes('timeout')
+      || raw.includes('connection reset')
+      || raw.includes('temporarily unavailable')
+    );
   }
 
   private mapPythonError(error: Error, stderr: string) {

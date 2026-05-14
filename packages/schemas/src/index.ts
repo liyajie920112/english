@@ -19,6 +19,13 @@ export type ApiFailure = {
 export type ApiResponse<T> = ApiSuccess<T> | ApiFailure;
 export type ApiErrorPayload = ApiFailure;
 
+export const COURSE_PUBLISH_STATUS = {
+  DRAFT: 0,
+  PUBLISHED: 1,
+} as const;
+
+export type CoursePublishStatus = (typeof COURSE_PUBLISH_STATUS)[keyof typeof COURSE_PUBLISH_STATUS];
+
 const FIELD_LABELS: Record<string, string> = {
   id: 'ID',
   name: '名称',
@@ -649,6 +656,11 @@ export const createCourseSchema = z.object({
   description: optionalTrimmedString('课程描述', 500),
   categoryId: optionalCategoryId,
   coverKey: optionalCoverKey,
+  publishStatus: z
+    .number({ error: '发布状态必须是数字' })
+    .int({ message: '发布状态必须是整数' })
+    .refine((value) => value === 0 || value === 1, { message: '发布状态仅支持 0(草稿) 或 1(已发布)' })
+    .optional(),
 });
 
 export const updateCourseSchema = createCourseSchema.partial();

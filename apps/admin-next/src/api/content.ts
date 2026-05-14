@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { AdminReviewItem, BatchSplitUnit, Chapter, Course, CourseCategory, CourseImportTaskStatus, DailyQuote, GrammarUnit, LearningUnit, Sentence, SentenceWordMeta, User } from './types';
+import type { AdminReviewItem, BatchSplitUnit, Chapter, Course, CourseCategory, CourseImportTaskStatus, DailyQuote, GrammarUnit, LearningUnit, Sentence, SentenceWordMeta, TtsProviderOption, TtsProviderType, TtsVoiceOption, User } from './types';
 
 export const userApi = {
   list: async () => (await http.get<User[]>('/users')).data,
@@ -122,12 +122,19 @@ export const aiApi = {
     chapterPublicId: string,
     includeLearningUnits = true,
     selectedItems?: Array<{ key: string; text: string }>,
+    options?: {
+      provider?: TtsProviderType;
+      serviceBaseUrl?: string;
+      voice?: string;
+    },
   ) =>
     (
       await http.post<{
         chapterPublicId: string;
         chapterTitle: string;
         includeLearningUnits: boolean;
+        provider: TtsProviderType;
+        serviceBaseUrl?: string;
         voice: string;
         items: Array<{ key: string; text: string; success: boolean; error?: string }>;
         summary: {
@@ -137,7 +144,36 @@ export const aiApi = {
           durationMs: number;
         };
         failedDetails: Array<{ key: string; text: string; error: string }>;
-      }>('/ai/tts/prewarm', { chapterPublicId, includeLearningUnits, selectedItems }, { timeout: 15 * 60 * 1000 })
+      }>(
+        '/ai/tts/prewarm',
+        {
+          chapterPublicId,
+          includeLearningUnits,
+          selectedItems,
+          provider: options?.provider,
+          serviceBaseUrl: options?.serviceBaseUrl,
+          voice: options?.voice,
+        },
+        { timeout: 15 * 60 * 1000 },
+      )
+    ).data,
+  getTtsProviders: async () =>
+    (
+      await http.get<{
+        providers: TtsProviderOption[];
+        defaultProvider: {
+          provider: TtsProviderType;
+          serviceBaseUrl?: string;
+        };
+      }>('/ai/tts/providers')
+    ).data,
+  getTtsVoices: async (params?: { provider?: TtsProviderType; serviceBaseUrl?: string }) =>
+    (
+      await http.get<{
+        provider: TtsProviderType;
+        serviceBaseUrl?: string;
+        voices: TtsVoiceOption[];
+      }>('/ai/tts/voices', { params })
     ).data,
   batchSplitLearningUnits: async (englishTexts: string[]) =>
     (

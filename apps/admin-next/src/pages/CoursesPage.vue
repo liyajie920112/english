@@ -45,6 +45,16 @@ const saveMutation = useMutation({
   onError: (error) => message.error(resolveApiError(error)),
 });
 
+const publishMutation = useMutation({
+  mutationFn: async ({ course, status }: { course: Course; status: number }) =>
+    courseApi.update(course.id, { publishStatus: status }),
+  onSuccess: async (_data, variables) => {
+    message.success(variables.status === 1 ? '课程已发布' : '课程已下线为草稿');
+    await queryClient.invalidateQueries({ queryKey: ['courses'] });
+  },
+  onError: (error) => message.error(resolveApiError(error)),
+});
+
 function openCreate() {
   editing.value = null;
   Object.assign(form, { title: '', description: '', coverKey: '', coverUrl: '', categoryId: null });
@@ -124,9 +134,21 @@ function clearCover() {
           </div>
           <div class="course-body">
             <NTag size="small" round>{{ course.category?.name || '未分类' }}</NTag>
+            <NTag size="small" :type="(course.publishStatus || 0) === 1 ? 'success' : 'warning'" round>
+              {{ (course.publishStatus || 0) === 1 ? '已发布' : '草稿' }}
+            </NTag>
             <h3>{{ course.title }}</h3>
             <p>{{ course.description || '暂无课程描述' }}</p>
             <div class="card-actions">
+              <NButton
+                size="small"
+                :type="(course.publishStatus || 0) === 1 ? 'warning' : 'success'"
+                secondary
+                :loading="publishMutation.isPending.value"
+                @click="publishMutation.mutate({ course, status: (course.publishStatus || 0) === 1 ? 0 : 1 })"
+              >
+                {{ (course.publishStatus || 0) === 1 ? '下线' : '发布' }}
+              </NButton>
               <NButton size="small" secondary @click="openEdit(course)">编辑</NButton>
               <NButton size="small" text type="primary" :disabled="!course.publicId" @click="$router.push(`/studio/courses/${course.publicId}`)">进入工作台</NButton>
             </div>

@@ -77,6 +77,7 @@ export const env = {
   edgeTtsPythonBin: process.env.EDGE_TTS_PYTHON_BIN?.trim() || 'python3',
   edgeTtsDefaultUsVoice: process.env.EDGE_TTS_DEFAULT_US_VOICE?.trim() || 'en-US-JennyNeural',
   edgeTtsDefaultUkVoice: process.env.EDGE_TTS_DEFAULT_UK_VOICE?.trim() || 'en-GB-SoniaNeural',
+  ttsProviderEndpoints: process.env.TTS_PROVIDER_ENDPOINTS?.trim() || '',
   authSmsTestCode: process.env.AUTH_SMS_TEST_CODE?.trim() || '123456',
   authSmsProvider: process.env.AUTH_SMS_PROVIDER?.trim().toLowerCase() || 'tencent',
   authSmsAllowTestFallback:

@@ -1,6 +1,8 @@
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 import { StorageService } from '../storage/storage.service';
+import { CHAPTER_SECURE_PUBLISH_STATUS } from '../../constants/chapter-secure-status';
+import { COURSE_PUBLISH_STATUS } from '@english/schemas';
 
 export class LearnedCoursesService {
   private readonly storageService = new StorageService();
@@ -121,6 +123,7 @@ export class LearnedCoursesService {
 
     const where = {
       deletedAt: null,
+      publishStatus: COURSE_PUBLISH_STATUS.PUBLISHED,
       learnedByUsers: {
         some: { userId },
       },
@@ -148,6 +151,7 @@ export class LearnedCoursesService {
               publicId: true,
               title: true,
               order: true,
+              securePublishStatus: true,
               _count: { select: { sentences: true } },
               userProgresses: {
                 where: { userId },
@@ -245,6 +249,7 @@ export class LearnedCoursesService {
     const courses = await prisma.course.findMany({
       where: {
         deletedAt: null,
+        publishStatus: COURSE_PUBLISH_STATUS.PUBLISHED,
         learnedByUsers: {
           some: { userId },
         },
@@ -286,6 +291,7 @@ export class LearnedCoursesService {
             title: chapter.title,
             description: chapter.description,
             order: chapter.order,
+            securePublishStatus: chapter.securePublishStatus ?? CHAPTER_SECURE_PUBLISH_STATUS.UNPUBLISHED,
             sentenceCount: _count?.sentences ?? 0,
             userProgress: chapter.userProgresses[0]
               ? {

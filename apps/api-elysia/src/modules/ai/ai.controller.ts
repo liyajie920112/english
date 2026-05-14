@@ -11,11 +11,17 @@ import {
   generateWordMetaBodySchema,
   prewarmChapterTtsBodySchema,
   regenerateWordMetaByWordBodySchema,
+  ttsVoicesQuerySchema,
 } from './ai.service';
 
 export function aiController(service: AiService) {
   return new Elysia({ name: 'ai.controller' }).use(adminGuard('ai.guard')).group('/ai', (app) =>
     app
+      .get('/tts/providers', () => service.listTtsProviders())
+      .get('/tts/voices', ({ query }) => {
+        const parsed = parseOrThrow(ttsVoicesQuerySchema, query);
+        return service.listTtsVoices(parsed);
+      })
       .post('/word-meta', ({ body }) => {
         const parsed = parseOrThrow(generateWordMetaBodySchema, body);
         return service.generateWordMeta(parsed.englishText);

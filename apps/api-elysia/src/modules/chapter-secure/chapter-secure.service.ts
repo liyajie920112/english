@@ -5,6 +5,7 @@ import { prisma } from '../../lib/prisma';
 import { StorageService } from '../storage/storage.service';
 import { toSentenceApiShape } from '../sentences/sentence-structure';
 import { AuthService } from '../auth/auth.service';
+import { CHAPTER_SECURE_PUBLISH_STATUS } from '../../constants/chapter-secure-status';
 
 type SecureSession = {
   ticket: string;
@@ -170,6 +171,11 @@ export class ChapterSecureService {
           payloadSize: cipherWithTag.length,
           status: 'active',
         },
+      });
+
+      await tx.chapter.update({
+        where: { id: chapter.id },
+        data: { securePublishStatus: CHAPTER_SECURE_PUBLISH_STATUS.PUBLISHED },
       });
     });
 

@@ -13,15 +13,16 @@ export function ttsController(service: TtsService) {
         const accent = query.accent === 'us' || query.accent === 'uk' ? query.accent : undefined;
         return service.listVoices(accent);
       })
-      .get('/', async ({ query, headers }) => {
+      .get('/', async ({ query, headers, set }) => {
         const user = await authService.requireUser(headers.authorization);
         const parsed = parseOrThrow<TtsQuery>(ttsQuerySchema, query);
         service.assertCanSpeak(user.id);
-        const { url } = await service.fetchAudioUrl({
+        const { url, cacheStatus } = await service.fetchAudioUrl({
           text: parsed.text,
           voice: parsed.voice || user.ttsVoice,
           accent: parsed.accent,
         });
+        set.headers['X-TTS-Cache-Status'] = cacheStatus;
         return { url };
       }),
   );

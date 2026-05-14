@@ -78,6 +78,17 @@ export const env = {
   edgeTtsDefaultUsVoice: process.env.EDGE_TTS_DEFAULT_US_VOICE?.trim() || 'en-US-JennyNeural',
   edgeTtsDefaultUkVoice: process.env.EDGE_TTS_DEFAULT_UK_VOICE?.trim() || 'en-GB-SoniaNeural',
   authSmsTestCode: process.env.AUTH_SMS_TEST_CODE?.trim() || '123456',
+  authSmsProvider: process.env.AUTH_SMS_PROVIDER?.trim().toLowerCase() || 'tencent',
+  authSmsAllowTestFallback:
+    process.env.AUTH_SMS_ALLOW_TEST_FALLBACK === undefined
+      ? true
+      : process.env.AUTH_SMS_ALLOW_TEST_FALLBACK === 'true',
+  tencentSmsSecretId: process.env.TENCENT_SMS_SECRET_ID?.trim() || '',
+  tencentSmsSecretKey: process.env.TENCENT_SMS_SECRET_KEY?.trim() || '',
+  tencentSmsSdkAppId: process.env.TENCENT_SMS_SDK_APP_ID?.trim() || '',
+  tencentSmsSignName: process.env.TENCENT_SMS_SIGN_NAME?.trim() || '',
+  tencentSmsTemplateIdLogin: process.env.TENCENT_SMS_TEMPLATE_ID_LOGIN?.trim() || '',
+  tencentSmsRegion: process.env.TENCENT_SMS_REGION?.trim() || 'ap-guangzhou',
   phoneEncryptionSecret:
     process.env.PHONE_ENCRYPTION_SECRET?.trim() || process.env.AUTH_PHONE_SECRET?.trim() || 'english-phone-secret-dev',
   sentryDsn: process.env.SENTRY_DSN?.trim() || '',

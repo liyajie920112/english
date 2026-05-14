@@ -20,6 +20,7 @@ import {
   hashPhone,
   verifyPassword,
 } from '../../lib/auth';
+import { SmsService } from './sms.service';
 
 const AUTH_CODE_EXPIRE_MS = 5 * 60 * 1000;
 const AUTH_CODE_COOLDOWN_MS = 60 * 1000;
@@ -173,6 +174,7 @@ function publicUser(user: {
 
 export class AuthService {
   private mailTransporter: Transporter | null = null;
+  private readonly smsService = new SmsService();
 
   private buildAppConfig() {
     return {
@@ -387,7 +389,7 @@ export class AuthService {
     throw new HttpError(400, '请输入正确的手机号或邮箱');
   }
 
-  private assertAuthCode(account: string, code: string) {
+  private assertAuthCode(account: string, code: string, accountType: AccountType) {
     const normalizedAccount = this.normalizeAccount(account);
     const now = Date.now();
     const record = authCodeStore.get(normalizedAccount);
@@ -398,7 +400,8 @@ export class AuthService {
       return;
     }
 
-    if (inputCode !== env.authSmsTestCode) {
+    const allowTestFallback = accountType === 'phone' && env.authSmsAllowTestFallback && (env.isDevelopment || env.isTest);
+    if (!allowTestFallback || inputCode !== env.authSmsTestCode) {
       throw new HttpError(401, '验证码错误');
     }
   }
@@ -469,6 +472,9 @@ export class AuthService {
   async sendSmsCode(dto: { account: string; scene?: 'login' | 'register' | 'reset-password' }) {
     const { account, accountType } = this.resolveAccount(dto.account);
     const scene = dto.scene || 'login';
+    if (accountType === 'phone') {
+      this.smsService.assertSmsSendReady();
+    }
     const existingUser = await this.findUserByAccount(account);
 
     if (scene === 'register' && existingUser) {
@@ -488,14 +494,18 @@ export class AuthService {
     }
 
     const channel = accountType === 'email' ? 'email' : 'sms';
-    const code = channel === 'email' ? this.generateVerifyCode() : env.authSmsTestCode;
+    const code = this.generateVerifyCode();
 
     if (channel === 'email') {
       await this.sendEmailCode(account, code);
       console.info(`[auth:email] scene=${scene} email=${this.maskAccount(account)} code=${code}`);
     } else {
-      // 短信通道先预留，后续接入真实 SMS Provider。
-      console.info(`[auth:sms:pending] scene=${scene} phone=${this.maskAccount(account)} code=${code}`);
+      await this.smsService.sendCode({
+        phone: account,
+        code,
+        scene,
+      });
+      console.info(`[auth:sms] scene=${scene} phone=${this.maskAccount(account)} code=${code}`);
     }
 
     authCodeStore.set(account, {
@@ -509,7 +519,6 @@ export class AuthService {
       retryAfterSeconds: Math.ceil(AUTH_CODE_COOLDOWN_MS / 1000),
       expireAfterSeconds: Math.ceil(AUTH_CODE_EXPIRE_MS / 1000),
       channel,
-      notice: channel === 'sms' ? '短信服务待接入，当前可使用测试验证码' : undefined,
     };
   }
 
@@ -677,7 +686,7 @@ export class AuthService {
   async registerByPhone(dto: { account: string; code: string; password: string }) {
     const { account, accountType } = this.resolveAccount(dto.account);
     const accountHash = hashPhone(account);
-    this.assertAuthCode(account, dto.code);
+    this.assertAuthCode(account, dto.code, accountType);
 
     const exists = await this.findUserByAccount(account);
     if (exists) throw new HttpError(409, '手机号/邮箱已注册');
@@ -721,7 +730,7 @@ export class AuthService {
 
   async loginByPhoneCode(dto: { account: string; code: string }) {
     const { account, accountType } = this.resolveAccount(dto.account);
-    this.assertAuthCode(account, dto.code);
+    this.assertAuthCode(account, dto.code, accountType);
 
     const user = await this.findUserByAccount(account);
 
@@ -736,8 +745,8 @@ export class AuthService {
   }
 
   async verifyResetCode(dto: VerifyResetCodeInput) {
-    const { account } = this.resolveAccount(dto.account);
-    this.assertAuthCode(account, dto.code);
+    const { account, accountType } = this.resolveAccount(dto.account);
+    this.assertAuthCode(account, dto.code, accountType);
 
     const user = await this.findUserByAccount(account);
     if (!user) {

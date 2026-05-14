@@ -345,7 +345,7 @@ export class LearnedCoursesService {
       select: { userId: true },
     });
 
-    if (!existing) throw new HttpError(404, '课程不在我的课程包中');
+    if (!existing) throw new HttpError(404, '课程不在我的课程中');
 
     await prisma.userLearnedCourse.delete({
       where: { userId_courseId: { userId, courseId } },

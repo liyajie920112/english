@@ -79,8 +79,23 @@
               <span>只影响当前浏览器的练习体验</span>
             </div>
 
+            <div class="practice-settings-tabs" role="tablist" aria-label="练习设置分类">
+              <button
+                v-for="tab in settingsTabs"
+                :key="tab.key"
+                type="button"
+                class="practice-settings-tab"
+                :class="activeSettingsTab === tab.key ? 'is-active' : ''"
+                role="tab"
+                :aria-selected="activeSettingsTab === tab.key"
+                @click="activeSettingsTab = tab.key"
+              >
+                {{ tab.label }}
+              </button>
+            </div>
+
             <div class="practice-settings-grid">
-              <div class="practice-settings-block">
+              <div v-if="activeSettingsTab === 'display'" class="practice-settings-block">
                 <p class="practice-settings-label">答案显示风格</p>
                 <div class="practice-settings-segment">
                   <button
@@ -112,7 +127,7 @@
                 </div>
               </div>
 
-              <div class="practice-settings-block">
+              <div v-if="activeSettingsTab === 'voice'" class="practice-settings-block">
                 <p class="practice-settings-label">发音偏好</p>
                 <p class="practice-settings-static">美式女声 · 美式</p>
                 <div class="practice-settings-sliders">
@@ -131,7 +146,7 @@
                 </button>
               </div>
 
-              <div class="practice-settings-block">
+              <div v-if="activeSettingsTab === 'practice'" class="practice-settings-block">
                 <p class="practice-settings-label">自动播放次数</p>
                 <div class="practice-settings-counts">
                   <button
@@ -147,7 +162,7 @@
                 <p class="practice-settings-note">每题出现时自动朗读。</p>
               </div>
 
-              <div class="practice-settings-block">
+              <div v-if="activeSettingsTab === 'practice'" class="practice-settings-block">
                 <p class="practice-settings-label">答对播放次数</p>
                 <div class="practice-settings-counts">
                   <button
@@ -163,7 +178,7 @@
                 <p class="practice-settings-note">答对后再次朗读巩固。</p>
               </div>
 
-              <div class="practice-settings-block practice-settings-row">
+              <div v-if="activeSettingsTab === 'practice'" class="practice-settings-block practice-settings-row">
                 <div>
                   <p class="practice-settings-label">分段练习</p>
                   <p class="practice-settings-note">
@@ -179,7 +194,26 @@
                 />
               </div>
 
-              <div class="practice-settings-block">
+              <div v-if="activeSettingsTab === 'practice'" class="practice-settings-block">
+                <p class="practice-settings-label">判题规则</p>
+                <div class="practice-settings-rule-list">
+                  <label class="practice-settings-rule-item">
+                    <span>忽略大小写</span>
+                    <input type="checkbox" class="toggle toggle-primary toggle-sm" :checked="ignoreCase" @change="$emit('change-ignore-case', $event)" />
+                  </label>
+                  <label class="practice-settings-rule-item">
+                    <span>忽略人名</span>
+                    <input
+                      type="checkbox"
+                      class="toggle toggle-primary toggle-sm"
+                      :checked="ignorePersonNames"
+                      @change="$emit('change-ignore-person-names', $event)"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div v-if="activeSettingsTab === 'display'" class="practice-settings-block">
                 <div class="practice-settings-inline-head">
                   <p class="practice-settings-label">字体</p>
                   <div class="practice-settings-counts">
@@ -193,6 +227,7 @@
                 </div>
                 <p class="practice-settings-note">预览字体：<span class="practice-settings-font-preview">Hello! Nice to meet you.</span></p>
               </div>
+
             </div>
           </section>
         </Transition>
@@ -253,6 +288,8 @@ defineProps({
   correctReplayCount: { type: Number, required: true },
   canUseSegmentedPractice: { type: Boolean, required: true },
   segmentedPracticeEnabled: { type: Boolean, required: true },
+  ignoreCase: { type: Boolean, required: true },
+  ignorePersonNames: { type: Boolean, required: true },
   fontFamily: { type: String as PropType<'system' | 'anonymouspro'>, required: true },
   progressPercent: { type: Number, required: true },
 });
@@ -270,6 +307,8 @@ defineEmits<{
   (e: 'set-auto-play-count', count: number): void;
   (e: 'set-correct-replay-count', count: number): void;
   (e: 'change-segmented', event: Event): void;
+  (e: 'change-ignore-case', event: Event): void;
+  (e: 'change-ignore-person-names', event: Event): void;
   (e: 'set-font-family', value: 'system' | 'anonymouspro'): void;
   (e: 'open-pause'): void;
   (e: 'open-reset'): void;
@@ -277,6 +316,12 @@ defineEmits<{
 
 const settingsMenuRef = ref<HTMLElement | null>(null);
 const settingsButtonRef = ref<HTMLButtonElement | null>(null);
+const settingsTabs = [
+  { key: 'display', label: '显示' },
+  { key: 'practice', label: '练习' },
+  { key: 'voice', label: '发音' },
+] as const;
+const activeSettingsTab = ref<(typeof settingsTabs)[number]['key']>('display');
 defineExpose({ settingsMenuRef, settingsButtonRef });
 </script>
 
@@ -290,7 +335,7 @@ defineExpose({ settingsMenuRef, settingsButtonRef });
   top: calc(100% + 10px);
   right: 0;
   z-index: 130;
-  width: min(680px, calc(100vw - 24px));
+  width: min(300px, calc(100vw - 24px));
   border: 1px solid color-mix(in srgb, var(--color-base-content) 10%, transparent);
   border-radius: 18px;
   background: color-mix(in srgb, var(--color-base-100) 96%, transparent);
@@ -322,9 +367,33 @@ defineExpose({ settingsMenuRef, settingsButtonRef });
 
 .practice-settings-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 14px;
+}
+
+.practice-settings-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 14px 0;
+}
+
+.practice-settings-tab {
+  border: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-base-200) 45%, transparent);
+  color: color-mix(in srgb, var(--color-base-content) 64%, transparent);
+  font-size: 12px;
+  font-weight: 900;
+  height: 32px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.practice-settings-tab.is-active {
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-base-100));
+  color: var(--color-primary);
 }
 
 .practice-settings-block {
@@ -339,6 +408,24 @@ defineExpose({ settingsMenuRef, settingsButtonRef });
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.practice-settings-rule-list {
+  display: grid;
+  gap: 8px;
+}
+
+.practice-settings-rule-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--color-base-100) 84%, transparent);
+  font-size: 12px;
+  font-weight: 800;
+  color: color-mix(in srgb, var(--color-base-content) 74%, transparent);
 }
 
 .practice-settings-label {

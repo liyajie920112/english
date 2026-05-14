@@ -36,3 +36,22 @@ pnpm dev
 - API: `http://localhost:3000`
 - Practice web: `http://localhost:5173`
 - Admin Next: `http://localhost:5180`
+
+## 腾讯云短信验证码配置（登录）
+
+在 `apps/api-elysia/.env*` 中配置以下变量：
+
+- `AUTH_SMS_PROVIDER=tencent`
+- `AUTH_SMS_ALLOW_TEST_FALLBACK=true|false`
+- `TENCENT_SMS_SECRET_ID`
+- `TENCENT_SMS_SECRET_KEY`
+- `TENCENT_SMS_SDK_APP_ID`
+- `TENCENT_SMS_SIGN_NAME`
+- `TENCENT_SMS_TEMPLATE_ID_LOGIN`
+- `TENCENT_SMS_REGION=ap-guangzhou`
+
+说明：
+
+- `development/test` 可开启 `AUTH_SMS_ALLOW_TEST_FALLBACK=true`，未配置腾讯云时回退 `AUTH_SMS_TEST_CODE`。
+- `production` 必须关闭回退（`false`），并完整配置腾讯云参数。
+- 短信模板变量顺序需与代码 `TemplateParamSet=[验证码, 有效分钟]` 保持一致。

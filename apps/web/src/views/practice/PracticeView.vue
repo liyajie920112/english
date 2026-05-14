@@ -46,7 +46,7 @@ import { type PracticeLaunchOptions } from '../../utils/practiceLaunch';
 
 const route = useRoute();
 const router = useRouter();
-const { currentUser } = useAuth();
+const { currentUser, saveProfile } = useAuth();
 const { fontFamily, setFontFamily } = useFontPreference();
 const { practiceSettings, setPracticeSettings } = usePracticeSettings();
 const { pronunciation, setPronunciationPreference } = usePronunciationPreference();
@@ -1421,6 +1421,16 @@ function handlePracticeSettingsSegmentedChange(event: Event) {
   setSegmentedPracticePreference(Boolean(target?.checked));
 }
 
+function handleIgnoreCaseChange(event: Event) {
+  const target = event.target as HTMLInputElement | null;
+  void saveProfile({ ignoreCase: Boolean(target?.checked) });
+}
+
+function handleIgnorePersonNamesChange(event: Event) {
+  const target = event.target as HTMLInputElement | null;
+  void saveProfile({ ignorePersonNames: Boolean(target?.checked) });
+}
+
 function setChapterProgressIndexByMode(mode: PracticeMode, index: number) {
   if (!chapterProgress.value) return;
   if (mode === 'translate') {
@@ -1913,6 +1923,8 @@ onBeforeUnmount(() => {
       :correct-replay-count="correctReplayCount"
       :can-use-segmented-practice="canUseSegmentedPractice"
       :segmented-practice-enabled="segmentedPracticeEnabled"
+      :ignore-case="ignoreCaseEnabled"
+      :ignore-person-names="ignorePersonNamesEnabled"
       :font-family="fontFamily"
       :progress-percent="progressPercent"
       @open-exit="openExitPrompt"
@@ -1927,6 +1939,8 @@ onBeforeUnmount(() => {
       @set-auto-play-count="setAutoPlayCount"
       @set-correct-replay-count="setCorrectReplayCount"
       @change-segmented="handlePracticeSettingsSegmentedChange"
+      @change-ignore-case="handleIgnoreCaseChange"
+      @change-ignore-person-names="handleIgnorePersonNamesChange"
       @set-font-family="setFontFamily"
       @open-pause="openPausePrompt"
       @open-reset="openResetPrompt"
@@ -2085,6 +2099,18 @@ onBeforeUnmount(() => {
       ref="practiceStageRef"
       class="practice-stage mt-1 gap-4 px-3 py-6 md:gap-5 md:px-5 md:py-8"
     >
+      <div class="practice-feedback-entry">
+        <button
+          type="button"
+          class="practice-feedback-entry-btn"
+          aria-label="错误反馈"
+          @click="openSentenceFeedback"
+        >
+          <Icon icon="solar:flag-2-linear" class="text-base" />
+          <span>错误反馈</span>
+        </button>
+      </div>
+
       <p
         v-if="!showAnswer && shouldShowChineseHint && displayChineseHint"
         class="practice-hint max-w-4xl text-center text-lg font-semibold leading-8 text-base-content/70 md:text-[1.75rem]"
@@ -2160,17 +2186,6 @@ onBeforeUnmount(() => {
       @toggle-answer="toggleAnswerPreview"
       @submit="checkWord(activeWordIndex)"
     />
-
-    <div v-if="currentSentence" class="tooltip tooltip-left practice-feedback-fab-wrap" data-tip="错误反馈">
-      <button
-        type="button"
-        class="practice-feedback-fab"
-        aria-label="错误反馈"
-        @click="openSentenceFeedback"
-      >
-        <Icon icon="solar:flag-2-linear" class="text-[1.05rem]" />
-      </button>
-    </div>
 
     <div v-if="sentenceFeedbackVisible" class="modal modal-open z-[150]">
       <div class="modal-box practice-feedback-modal">
@@ -2670,37 +2685,32 @@ onBeforeUnmount(() => {
   border-color: color-mix(in srgb, var(--color-primary) 28%, rgba(148, 163, 184, 0.22));
 }
 
-.practice-feedback-fab-wrap {
-  position: fixed;
-  right: 18px;
-  bottom: 16px;
-  z-index: 35;
+.practice-feedback-entry {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 6;
 }
 
-.practice-feedback-fab {
+.practice-feedback-entry-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border: 1px solid color-mix(in srgb, var(--color-primary) 34%, transparent);
-  border-radius: 50%;
-  color: color-mix(in srgb, var(--color-primary) 85%, var(--color-base-content));
-  background: color-mix(in srgb, var(--color-base-100) 90%, transparent);
-  box-shadow:
-    0 10px 22px rgba(15, 23, 42, 0.12),
-    0 2px 6px rgba(15, 23, 42, 0.08);
-  backdrop-filter: blur(6px);
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+  gap: 6px;
+  height: 34px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 30%, transparent);
+  border-radius: 999px;
+  padding: 0 12px;
+  color: color-mix(in srgb, var(--color-primary) 84%, var(--color-base-content));
+  background: color-mix(in srgb, var(--color-base-100) 88%, transparent);
+  font-size: 12px;
+  font-weight: 800;
+  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
 }
 
-.practice-feedback-fab:hover {
+.practice-feedback-entry-btn:hover {
   transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--color-primary) 56%, transparent);
-  background: color-mix(in srgb, var(--color-primary) 8%, var(--color-base-100));
-  box-shadow:
-    0 14px 26px rgba(15, 23, 42, 0.16),
-    0 4px 10px rgba(15, 23, 42, 0.1);
+  border-color: color-mix(in srgb, var(--color-primary) 52%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 9%, var(--color-base-100));
 }
 
 .practice-feedback-modal {
@@ -3334,14 +3344,15 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 768px) {
-  .practice-feedback-fab-wrap {
-    right: 12px;
-    bottom: 12px;
+  .practice-feedback-entry {
+    top: 8px;
+    right: 8px;
   }
 
-  .practice-feedback-fab {
-    width: 38px;
-    height: 38px;
+  .practice-feedback-entry-btn {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 11px;
   }
 
   .practice-stage__statusbar {

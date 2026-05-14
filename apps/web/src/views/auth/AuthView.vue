@@ -30,7 +30,6 @@ const agreementConfirmTarget = ref<AgreementTarget | null>(null);
 const agreedCodeLogin = ref(false);
 const agreedPasswordLogin = ref(false);
 const agreedRegister = ref(false);
-const rememberPassword = ref(true);
 const showPasswordLogin = ref(false);
 const showRegisterPassword = ref(false);
 const showRegisterConfirmPassword = ref(false);
@@ -38,13 +37,13 @@ const showResetPassword = ref(false);
 const showResetConfirmPassword = ref(false);
 
 const codeLoginForm = ref({
-  account: '13800000000',
-  code: '123456',
+  account: '',
+  code: '',
 });
 
 const passwordLoginForm = ref({
-  account: '13800000000',
-  password: '123456',
+  account: '',
+  password: '',
 });
 
 const registerForm = ref({
@@ -145,6 +144,14 @@ function validateAccount(account: string) {
   if (!account.trim()) return '请输入手机号或邮箱';
   if (!isPhoneAccount(account.trim()) && !isEmailAccount(account.trim())) {
     return '请输入正确的手机号或邮箱';
+  }
+  return '';
+}
+
+function validatePhoneOnly(account: string) {
+  if (!account.trim()) return '请输入手机号';
+  if (!isPhoneAccount(account.trim())) {
+    return '注册仅支持中国大陆手机号（11位）';
   }
   return '';
 }
@@ -253,7 +260,7 @@ async function doSubmitPasswordLogin() {
 
 async function doSubmitRegister() {
   clearAllFieldErrors();
-  const accountError = validateAccount(registerForm.value.account);
+  const accountError = validatePhoneOnly(registerForm.value.account);
   if (accountError) {
     fieldErrors.register.account = accountError;
     return;
@@ -443,10 +450,12 @@ async function handleSendSmsCode(target: 'code-login' | 'register' | 'reset-pass
         ? registerForm.value.account.trim()
         : resetPasswordForm.value.account.trim();
   const accountError = validateAccount(account);
-  if (accountError) {
-    if (target === 'code-login') fieldErrors.codeLogin.account = accountError;
-    if (target === 'register') fieldErrors.register.account = accountError;
-    if (target === 'reset-password') fieldErrors.resetVerify.account = accountError;
+  const registerPhoneError = target === 'register' ? validatePhoneOnly(account) : '';
+  const resolvedAccountError = target === 'register' ? registerPhoneError : accountError;
+  if (resolvedAccountError) {
+    if (target === 'code-login') fieldErrors.codeLogin.account = resolvedAccountError;
+    if (target === 'register') fieldErrors.register.account = resolvedAccountError;
+    if (target === 'reset-password') fieldErrors.resetVerify.account = resolvedAccountError;
     return;
   }
 
@@ -703,10 +712,6 @@ onBeforeUnmount(() => {
               </label>
 
               <div class="form-row">
-                <label class="remember-row">
-                  <input v-model="rememberPassword" type="checkbox" />
-                  <span>记住我</span>
-                </label>
                 <button type="button" class="forgot-link" @click="openForgotPassword">忘记密码?</button>
               </div>
 
@@ -781,7 +786,7 @@ onBeforeUnmount(() => {
               <label class="form-field">
                 <div class="input-wrap">
                   <Icon icon="solar:user-plus-linear" />
-                  <input v-model="registerForm.account" type="text" placeholder="请输入手机号或邮箱" />
+                  <input v-model="registerForm.account" type="text" placeholder="请输入手机号" />
                 </div>
                 <small>{{ fieldErrors.register.account || ' ' }}</small>
               </label>
@@ -1113,7 +1118,7 @@ onBeforeUnmount(() => {
   margin: -2px 0 18px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 16px;
   color: #607184;
   font-size: 14px;
@@ -1139,9 +1144,9 @@ onBeforeUnmount(() => {
 
 .agreement-row {
   margin-bottom: 18px;
-  align-items: flex-start;
+  align-items: center;
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.45;
 }
 
 .agreement-row a {

@@ -108,7 +108,7 @@ const menuSections = computed<MenuSection[]>(() => [
     title: '',
     items: [
       { key: 'home', label: '主页', route: '/home', icon: 'solar:home-2-linear' },
-      { key: 'mine', label: '我的课程包', route: '/mine', icon: 'solar:folder-with-files-linear' },
+      { key: 'mine', label: '我的课程', route: '/mine', icon: 'solar:folder-with-files-linear' },
       { key: 'market', label: '课程商店', route: '/plaza', icon: 'solar:shop-2-linear' },
     ],
   },

@@ -26,6 +26,16 @@ export const COURSE_PUBLISH_STATUS = {
 
 export type CoursePublishStatus = (typeof COURSE_PUBLISH_STATUS)[keyof typeof COURSE_PUBLISH_STATUS];
 
+export const ABNORMAL_BEHAVIOR_TYPE = {
+  DEVTOOLS: 'DEVTOOLS',
+} as const;
+export type AbnormalBehaviorType = (typeof ABNORMAL_BEHAVIOR_TYPE)[keyof typeof ABNORMAL_BEHAVIOR_TYPE];
+
+export const ABNORMAL_ACTION = {
+  TERMINATE_SESSION: 'TERMINATE_SESSION',
+} as const;
+export type AbnormalAction = (typeof ABNORMAL_ACTION)[keyof typeof ABNORMAL_ACTION];
+
 const FIELD_LABELS: Record<string, string> = {
   id: 'ID',
   name: '名称',
@@ -581,6 +591,17 @@ export const phoneSendCodeSchema = z.object({
   scene: z.enum(['login', 'register', 'reset-password']).optional(),
 });
 
+export const abnormalBehaviorReportSchema = z.object({
+  type: z.enum(
+    Object.values(ABNORMAL_BEHAVIOR_TYPE) as [AbnormalBehaviorType, ...AbnormalBehaviorType[]],
+    { message: '异常行为类型不合法' },
+  ),
+  signals: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
+  score: z.number().min(0).max(100),
+  detectedAt: z.string().trim().min(1).max(64),
+  clientFingerprint: z.string().trim().min(1).max(128).optional(),
+});
+
 export const phoneRegisterSchema = z
   .object({
     account: accountSchema,
@@ -899,6 +920,7 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export type PhonePasswordLoginInput = z.infer<typeof phonePasswordLoginSchema>;
 export type PhoneCodeLoginInput = z.infer<typeof phoneCodeLoginSchema>;
 export type PhoneSendCodeInput = z.infer<typeof phoneSendCodeSchema>;
+export type AbnormalBehaviorReportInput = z.infer<typeof abnormalBehaviorReportSchema>;
 export type PhoneRegisterInput = z.infer<typeof phoneRegisterSchema>;
 export type VerifyResetCodeInput = z.infer<typeof verifyResetCodeSchema>;
 export type ResetPasswordByCodeInput = z.infer<typeof resetPasswordByCodeSchema>;

@@ -106,4 +106,9 @@ export const env = {
   redisSessionPrefix: process.env.REDIS_SESSION_PREFIX?.trim() || 'sess:',
   redisActiveSessionPrefix: process.env.REDIS_ACTIVE_SESSION_PREFIX?.trim() || 'auth:active:',
   redisSessionTtlSeconds: Number(process.env.REDIS_SESSION_TTL_SECONDS || 1800),
+  abnormalGuardEnabled:
+    process.env.ABNORMAL_GUARD_ENABLED === undefined ? true : process.env.ABNORMAL_GUARD_ENABLED === 'true',
+  abnormalGuardScoreThreshold: Number(process.env.ABNORMAL_GUARD_SCORE_THRESHOLD || 3),
+  abnormalGuardConfirmMs: Number(process.env.ABNORMAL_GUARD_CONFIRM_MS || 2000),
+  abnormalGuardRedirectSeconds: Number(process.env.ABNORMAL_GUARD_REDIRECT_SECONDS || 5),
 };

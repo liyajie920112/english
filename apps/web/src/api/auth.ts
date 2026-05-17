@@ -1,4 +1,5 @@
 import type {
+  AbnormalBehaviorReportInput,
   LoginInput,
   PhoneCodeLoginInput,
   PhonePasswordLoginInput,
@@ -85,5 +86,10 @@ export async function getCheckinPanel(year?: number, month?: number) {
       ...(month ? { month } : {}),
     },
   });
+  return response.data;
+}
+
+export async function reportAbnormalBehavior(data: AbnormalBehaviorReportInput) {
+  const response = await http.post<{ success: boolean; action: string | null; type?: string }>('/auth/abnormal-behavior', data);
   return response.data;
 }

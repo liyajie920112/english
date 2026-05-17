@@ -8,10 +8,12 @@ import { initFontPreference } from './composables/useFontPreference';
 import { initPronunciationPreference } from './composables/usePronunciationPreference';
 import { initWebSentry } from './lib/sentry';
 import { initAgentationToolbar } from './lib/agentation';
+import { initAbnormalBehaviorGuard } from './composables/useAbnormalBehaviorGuard';
 
 initTheme();
 initFontPreference();
 initPronunciationPreference();
+initAbnormalBehaviorGuard();
 const app = createApp(App);
 
 initWebSentry(app, router);

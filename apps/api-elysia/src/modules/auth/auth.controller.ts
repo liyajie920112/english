@@ -1,4 +1,5 @@
 import {
+  abnormalBehaviorReportSchema,
   loginSchema,
   phoneCodeLoginSchema,
   phonePasswordLoginSchema,
@@ -9,6 +10,7 @@ import {
   updateProfileSchema,
   verifyResetCodeSchema,
   type LoginInput,
+  type AbnormalBehaviorReportInput,
   type PhoneCodeLoginInput,
   type PhonePasswordLoginInput,
   type PhoneSendCodeInput,
@@ -42,6 +44,12 @@ export function authController(service: AuthService) {
       )
       .post('/password-reset', ({ body }) =>
         service.resetPasswordByCode(parseOrThrow<ResetPasswordByCodeInput>(resetPasswordByCodeSchema, body)),
+      )
+      .post('/abnormal-behavior', ({ headers, body }) =>
+        service.reportAbnormalBehavior(
+          headers.authorization,
+          parseOrThrow<AbnormalBehaviorReportInput>(abnormalBehaviorReportSchema, body),
+        ),
       )
       .get('/me', ({ headers }) => service.me(headers.authorization))
       .patch('/me', ({ headers, body }) =>

@@ -1,5 +1,8 @@
 import {
+  ABNORMAL_ACTION,
+  ABNORMAL_BEHAVIOR_TYPE,
   TTS_VOICE_CODE_MAP,
+  type AbnormalBehaviorReportInput,
   type LoginInput,
   type RegisterInput,
   type ResetPasswordByCodeInput,
@@ -987,6 +990,44 @@ export class AuthService {
       alreadyCheckedIn,
       user: publicUser(updated),
       checkinPanel,
+    };
+  }
+
+  async reportAbnormalBehavior(authorization: string | null | undefined, input: AbnormalBehaviorReportInput) {
+    if (!env.abnormalGuardEnabled) {
+      return { success: true, action: null };
+    }
+
+    const token = extractBearerToken(authorization);
+    if (!token) throw new HttpError(401, '未登录');
+
+    const user = await this.requireSessionUser(authorization, { skipCache: true });
+    await prisma.userSession.deleteMany({ where: { token } });
+    await this.deleteSessionCache(token);
+    await this.deleteActiveSessionToken(user.id, token);
+
+    const normalizedSignals = Array.from(
+      new Set((input.signals || []).map((item) => String(item).trim()).filter(Boolean)),
+    ).slice(0, 20);
+
+    console.warn(
+      JSON.stringify({
+        event: 'abnormal_behavior_terminated',
+        userId: user.id,
+        type: input.type || ABNORMAL_BEHAVIOR_TYPE.DEVTOOLS,
+        action: ABNORMAL_ACTION.TERMINATE_SESSION,
+        score: input.score,
+        signals: normalizedSignals,
+        detectedAt: input.detectedAt,
+        clientFingerprint: input.clientFingerprint || null,
+        terminatedAt: new Date().toISOString(),
+      }),
+    );
+
+    return {
+      success: true,
+      action: ABNORMAL_ACTION.TERMINATE_SESSION,
+      type: input.type || ABNORMAL_BEHAVIOR_TYPE.DEVTOOLS,
     };
   }
 

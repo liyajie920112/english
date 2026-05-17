@@ -1,0 +1,6 @@
+ALTER TABLE "User"
+DROP COLUMN IF EXISTS "ignoreCase",
+DROP COLUMN IF EXISTS "ignorePersonNames",
+DROP COLUMN IF EXISTS "autoShowAnswerAfter",
+DROP COLUMN IF EXISTS "autoAddReviewAfter",
+DROP COLUMN IF EXISTS "ttsVoice";

@@ -15,14 +15,8 @@ model User {
   emailHash           String?             @unique
   emailEncrypted      String?
   avatarUrl           String?
+  settings            Json                @default("{}")
   passwordHash        String              @default("")
-  ignoreCase          Boolean             @default(true)
-  ignorePersonNames   Boolean             @default(false)
-  autoShowAnswerAfter Int?
-  autoAddReviewAfter  Int?
-  ttsVoice            String              @default("en-US-JennyNeural")
-  ttsRate             Float               @default(1)
-  ttsVolume           Int                 @default(100)
   vipPermanent        Boolean             @default(false)
   vipExpireAt         DateTime?
   vipLastCheckinAt    DateTime?

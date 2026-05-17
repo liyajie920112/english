@@ -13,13 +13,16 @@ import { Elysia } from 'elysia';
 import { adminGuard } from '../../lib/admin-auth';
 import { HttpError, parseOrThrow } from '../../lib/http';
 import { isPublicId } from '../../lib/public-id';
+import { AuthService } from '../auth/auth.service';
 import type { ChaptersService } from './chapters.service';
 
 export function chaptersController(service: ChaptersService) {
+  const authService = new AuthService();
   const publicChapterListQuerySchema = z.object({ coursePublicId: z.string().optional() }).strict();
   return new Elysia({ name: 'chapters.controller' })
     .group('/chapters', (app) =>
-      app.get('/', ({ query }) => {
+      app.get('/', async ({ headers, query }) => {
+        await authService.requireUser(headers.authorization);
         const parsed = parseOrThrow<{ coursePublicId?: string }>(publicChapterListQuerySchema, query);
         if (parsed.coursePublicId && !isPublicId('course', parsed.coursePublicId)) {
           throw new HttpError(404, '课程不存在');

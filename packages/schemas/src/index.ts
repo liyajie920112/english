@@ -629,16 +629,44 @@ export const updateProfileSchema = z
     autoShowAnswerAfter: optionalPracticeThreshold('自动显示答案'),
     autoAddReviewAfter: optionalPracticeThreshold('记录到复习本'),
     ttsVoice: ttsVoiceCodeSchema.optional(),
-    ttsRate: z
-      .preprocess((value) => (value === undefined || value === '' ? undefined : Number(value)), z.number().optional())
-      .refine((value) => value === undefined || (Number.isFinite(value) && value >= 0.5 && value <= 2), {
-        message: '发音人语速必须是 0.5 到 2 之间的数字',
-      })
-      .optional(),
-    ttsVolume: z
-      .preprocess((value) => (value === undefined || value === '' ? undefined : Number(value)), z.number().optional())
-      .refine((value) => value === undefined || (Number.isFinite(value) && value >= 0 && value <= 100), {
-        message: '发音人音量必须是 0 到 100 之间的数字',
+    settings: z
+      .object({
+        appearance: z
+          .object({
+            themeMode: z.enum(['light', 'dark', 'system']).optional(),
+            fontFamily: z.enum(['system', 'anonymouspro']).optional(),
+          })
+          .optional(),
+        pronunciation: z
+          .object({
+            ttsVoice: ttsVoiceCodeSchema.optional(),
+            ttsRate: z
+              .number()
+              .finite()
+              .min(0.5)
+              .max(2)
+              .optional(),
+            ttsVolume: z
+              .number()
+              .int()
+              .min(0)
+              .max(100)
+              .optional(),
+          })
+          .optional(),
+        practice: z
+          .object({
+            answerDisplayStyle: z.enum(['compact', 'standard', 'detailed']).optional(),
+            theme: z.enum(['light', 'dark', 'lightEyeCare', 'darkEyeCare']).optional(),
+            autoPlayCount: z.number().int().min(0).max(3).optional(),
+            correctReplayCount: z.number().int().min(0).max(3).optional(),
+            segmented: z.boolean().optional(),
+            ignoreCase: z.boolean().optional(),
+            ignorePersonNames: z.boolean().optional(),
+            autoShowAnswerAfter: optionalPracticeThreshold('自动显示答案'),
+            autoAddReviewAfter: optionalPracticeThreshold('记录到复习本'),
+          })
+          .optional(),
       })
       .optional(),
   })

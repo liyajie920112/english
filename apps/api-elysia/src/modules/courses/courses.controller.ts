@@ -12,9 +12,11 @@ import { Elysia } from 'elysia';
 import { adminGuard } from '../../lib/admin-auth';
 import { HttpError, parseOrThrow } from '../../lib/http';
 import { isPublicId } from '../../lib/public-id';
+import { AuthService } from '../auth/auth.service';
 import type { CoursesService } from './courses.service';
 
 export function coursesController(service: CoursesService) {
+  const authService = new AuthService();
   const publicCourseListQuerySchema = z
     .object({
       page: z.coerce.number().int().positive().optional(),
@@ -27,8 +29,12 @@ export function coursesController(service: CoursesService) {
   return new Elysia({ name: 'courses.controller' })
     .group('/courses', (app) =>
       app
-        .get('/', ({ query }) => service.findAllPublic(parseOrThrow(publicCourseListQuerySchema, query)))
-        .get('/:coursePublicId', ({ params }) => {
+        .get('/', async ({ headers, query }) => {
+          await authService.requireUser(headers.authorization);
+          return service.findAllPublic(parseOrThrow(publicCourseListQuerySchema, query));
+        })
+        .get('/:coursePublicId', async ({ headers, params }) => {
+          await authService.requireUser(headers.authorization);
           const coursePublicId = String(params.coursePublicId || '');
           if (!isPublicId('course', coursePublicId)) throw new HttpError(404, '课程不存在');
           return service.findOnePublic(coursePublicId);

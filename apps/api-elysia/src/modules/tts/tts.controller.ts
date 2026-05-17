@@ -17,9 +17,10 @@ export function ttsController(service: TtsService) {
         const user = await authService.requireUser(headers.authorization);
         const parsed = parseOrThrow<TtsQuery>(ttsQuerySchema, query);
         service.assertCanSpeak(user.id);
+        const pronunciation = ((user.settings as { pronunciation?: { ttsVoice?: string } } | undefined)?.pronunciation) || {};
         const { url, cacheStatus } = await service.fetchAudioUrl({
           text: parsed.text,
-          voice: parsed.voice || user.ttsVoice,
+          voice: parsed.voice || pronunciation.ttsVoice || 'us_female',
           accent: parsed.accent,
         });
         set.headers['X-TTS-Cache-Status'] = cacheStatus;

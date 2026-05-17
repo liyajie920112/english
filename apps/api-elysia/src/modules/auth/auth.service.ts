@@ -11,6 +11,7 @@ import nodemailer from 'nodemailer';
 import { env } from '../../lib/env';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
+import { buildSessionCacheKey, buildUserActiveSessionKey, getRedisClient } from '../../lib/redis';
 import {
   createSessionToken,
   decryptPhone,
@@ -25,6 +26,8 @@ import { SmsService } from './sms.service';
 const AUTH_CODE_EXPIRE_MS = 5 * 60 * 1000;
 const AUTH_CODE_COOLDOWN_MS = 60 * 1000;
 const RESET_TOKEN_EXPIRE_MS = 10 * 60 * 1000;
+const SESSION_EXPIRE_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_RENEW_THRESHOLD_MS = 3 * 24 * 60 * 60 * 1000;
 
 const authCodeStore = new Map<
   string,
@@ -51,13 +54,7 @@ const USER_PUBLIC_SELECT = {
   emailHash: true,
   emailEncrypted: true,
   avatarUrl: true,
-  ignoreCase: true,
-  ignorePersonNames: true,
-  autoShowAnswerAfter: true,
-  autoAddReviewAfter: true,
-  ttsVoice: true,
-  ttsRate: true,
-  ttsVolume: true,
+  settings: true,
   vipPermanent: true,
   vipExpireAt: true,
   vipLastCheckinAt: true,
@@ -103,6 +100,14 @@ function maskAccount(account: string) {
   return account;
 }
 
+function toIsoOrNull(value: unknown) {
+  if (!value) return null;
+  if (value instanceof Date) return value.toISOString();
+  const parsed = new Date(String(value));
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString();
+}
+
 type AccountType = 'phone' | 'email';
 
 type CheckinPanel = {
@@ -119,6 +124,74 @@ type ShanghaiDateParts = {
   day: number;
 };
 
+type UserPreferenceSettings = {
+  appearance?: {
+    themeMode?: 'light' | 'dark' | 'system';
+    fontFamily?: 'system' | 'anonymouspro';
+  };
+  practice?: {
+    answerDisplayStyle?: 'compact' | 'standard' | 'detailed';
+    theme?: 'light' | 'dark' | 'lightEyeCare' | 'darkEyeCare';
+    autoPlayCount?: number;
+    correctReplayCount?: number;
+    segmented?: boolean;
+    ignoreCase?: boolean;
+    ignorePersonNames?: boolean;
+    autoShowAnswerAfter?: number | null;
+    autoAddReviewAfter?: number | null;
+  };
+  pronunciation?: {
+    ttsVoice?: string;
+    ttsRate?: number;
+    ttsVolume?: number;
+  };
+};
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readUserPreferenceSettings(input: unknown): UserPreferenceSettings {
+  if (!isObjectRecord(input)) return {};
+  return input as UserPreferenceSettings;
+}
+
+function buildNextUserSettings(
+  current: unknown,
+  patch: {
+    settings?: UserPreferenceSettings;
+    ignoreCase?: boolean;
+    ignorePersonNames?: boolean;
+    autoShowAnswerAfter?: number | null;
+    autoAddReviewAfter?: number | null;
+    ttsVoice?: string;
+  },
+): UserPreferenceSettings {
+  const currentSettings = readUserPreferenceSettings(current);
+  const patchSettings = isObjectRecord(patch.settings) ? patch.settings : {};
+  const patchPractice = patchSettings.practice || {};
+  const patchPronunciation = patchSettings.pronunciation || {};
+  const practice = {
+    ...(currentSettings.practice || {}),
+    ...patchPractice,
+    ...(patch.ignoreCase !== undefined ? { ignoreCase: patch.ignoreCase } : {}),
+    ...(patch.ignorePersonNames !== undefined ? { ignorePersonNames: patch.ignorePersonNames } : {}),
+    ...(patch.autoShowAnswerAfter !== undefined ? { autoShowAnswerAfter: patch.autoShowAnswerAfter } : {}),
+    ...(patch.autoAddReviewAfter !== undefined ? { autoAddReviewAfter: patch.autoAddReviewAfter } : {}),
+  };
+  const pronunciation = {
+    ...(currentSettings.pronunciation || {}),
+    ...patchPronunciation,
+    ...(patch.ttsVoice !== undefined ? { ttsVoice: patch.ttsVoice } : {}),
+  };
+  return {
+    ...currentSettings,
+    ...patchSettings,
+    practice,
+    pronunciation,
+  };
+}
+
 function publicUser(user: {
   id: number;
   name: string;
@@ -127,13 +200,7 @@ function publicUser(user: {
   emailHash?: string | null;
   emailEncrypted?: string | null;
   avatarUrl: string | null;
-  ignoreCase: boolean;
-  ignorePersonNames: boolean;
-  autoShowAnswerAfter: number | null;
-  autoAddReviewAfter: number | null;
-  ttsVoice: string;
-  ttsRate: number;
-  ttsVolume: number;
+  settings?: unknown;
   vipPermanent: boolean;
   vipExpireAt?: Date | null;
   vipLastCheckinAt?: Date | null;
@@ -148,6 +215,7 @@ function publicUser(user: {
     emailHash: _emailHash,
     phoneEncrypted,
     emailEncrypted,
+    settings: _settings,
     ...safeUser
   } = user;
 
@@ -160,15 +228,43 @@ function publicUser(user: {
   const account = phone || email || legacyEmail;
   const maskedAccount = account ? maskAccount(account) : null;
 
+  const settings = readUserPreferenceSettings(_settings);
+  const practiceSettings = settings.practice || {};
+  const pronunciationSettings = settings.pronunciation || {};
+  const ignoreCase = practiceSettings.ignoreCase ?? true;
+  const ignorePersonNames = practiceSettings.ignorePersonNames ?? false;
+  const autoShowAnswerAfter = practiceSettings.autoShowAnswerAfter ?? null;
+  const autoAddReviewAfter = practiceSettings.autoAddReviewAfter ?? null;
+  const ttsVoice = normalizeUserTtsVoiceCode(pronunciationSettings.ttsVoice);
+  const mergedSettings: UserPreferenceSettings = {
+    ...settings,
+    practice: {
+      ...practiceSettings,
+      ignoreCase,
+      ignorePersonNames,
+      autoShowAnswerAfter,
+      autoAddReviewAfter,
+    },
+    pronunciation: {
+      ...pronunciationSettings,
+      ttsVoice,
+    },
+  };
+
   return {
     ...safeUser,
+    settings: mergedSettings,
     email: email || legacyEmail ? maskAccount(email || legacyEmail || '') : null,
     phone: maskedAccount,
     account: maskedAccount,
-    ttsVoice: normalizeUserTtsVoiceCode(safeUser.ttsVoice),
+    ignoreCase,
+    ignorePersonNames,
+    autoShowAnswerAfter,
+    autoAddReviewAfter,
+    ttsVoice,
     vipPermanent: safeUser.vipPermanent,
-    vipExpireAt: safeUser.vipExpireAt?.toISOString() || null,
-    vipLastCheckinAt: safeUser.vipLastCheckinAt?.toISOString() || null,
+    vipExpireAt: toIsoOrNull(safeUser.vipExpireAt),
+    vipLastCheckinAt: toIsoOrNull(safeUser.vipLastCheckinAt),
   };
 }
 
@@ -368,7 +464,7 @@ export class AuthService {
       signedToday,
       streakDays,
       monthSignedDateKeys,
-      vipExpireAt: user.vipExpireAt?.toISOString() || null,
+      vipExpireAt: toIsoOrNull(user.vipExpireAt),
       vipPermanent: user.vipPermanent,
     };
   }
@@ -797,7 +893,7 @@ export class AuthService {
   }
 
   async me(authorization?: string | null) {
-    const user = await this.requireSessionUser(authorization);
+    const user = await this.requireSessionUser(authorization, { skipCache: true });
     return {
       user: publicUser(user),
       appConfig: this.buildAppConfig(),
@@ -805,19 +901,22 @@ export class AuthService {
   }
 
   async updateMe(authorization: string | null | undefined, dto: UpdateProfileInput) {
-    const user = await this.requireSessionUser(authorization);
+    const user = await this.requireSessionUser(authorization, { skipCache: true });
+    const settingsPatch = (dto as UpdateProfileInput & { settings?: UserPreferenceSettings }).settings;
+    const nextSettings = buildNextUserSettings(user.settings, {
+      settings: settingsPatch,
+      ignoreCase: dto.ignoreCase,
+      ignorePersonNames: dto.ignorePersonNames,
+      autoShowAnswerAfter: dto.autoShowAnswerAfter,
+      autoAddReviewAfter: dto.autoAddReviewAfter,
+      ttsVoice: dto.ttsVoice,
+    });
     const updated = await prisma.user.update({
       where: { id: user.id },
       data: {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
         ...(dto.avatarUrl !== undefined ? { avatarUrl: dto.avatarUrl ?? null } : {}),
-        ...(dto.ignoreCase !== undefined ? { ignoreCase: dto.ignoreCase } : {}),
-        ...(dto.ignorePersonNames !== undefined ? { ignorePersonNames: dto.ignorePersonNames } : {}),
-        ...(dto.autoShowAnswerAfter !== undefined ? { autoShowAnswerAfter: dto.autoShowAnswerAfter } : {}),
-        ...(dto.autoAddReviewAfter !== undefined ? { autoAddReviewAfter: dto.autoAddReviewAfter } : {}),
-        ...(dto.ttsVoice !== undefined ? { ttsVoice: dto.ttsVoice } : {}),
-        ...(dto.ttsRate !== undefined ? { ttsRate: dto.ttsRate } : {}),
-        ...(dto.ttsVolume !== undefined ? { ttsVolume: dto.ttsVolume } : {}),
+        settings: nextSettings,
       },
       select: USER_PUBLIC_SELECT,
     });
@@ -894,7 +993,15 @@ export class AuthService {
   async logout(authorization?: string | null) {
     const token = extractBearerToken(authorization);
     if (!token) throw new HttpError(401, '未登录');
+    const currentSession = await prisma.userSession.findUnique({
+      where: { token },
+      select: { userId: true },
+    });
     await prisma.userSession.deleteMany({ where: { token } });
+    await this.deleteSessionCache(token);
+    if (currentSession?.userId) {
+      await this.deleteActiveSessionToken(currentSession.userId, token);
+    }
     return { success: true };
   }
 
@@ -902,9 +1009,17 @@ export class AuthService {
     return this.requireSessionUser(authorization);
   }
 
-  private async requireSessionUser(authorization?: string | null) {
+  private async requireSessionUser(authorization?: string | null, options?: { skipCache?: boolean }) {
     const token = extractBearerToken(authorization);
     if (!token) throw new HttpError(401, '未登录');
+
+    if (!options?.skipCache) {
+      const cached = await this.getCachedSessionUser(token);
+      if (cached) {
+        await this.ensureSingleActiveSession(cached.id, token);
+        return cached;
+      }
+    }
 
     const session = await prisma.userSession.findUnique({
       where: { token },
@@ -922,13 +1037,188 @@ export class AuthService {
       throw new HttpError(401, '登录已失效');
     }
 
+    await this.ensureSingleActiveSession(session.user.id, token);
+
+    const nextExpiresAt = await this.refreshSessionIfNeeded(token, session.expiresAt);
+    await this.setActiveSessionToken(session.user.id, token, nextExpiresAt);
+    await this.cacheSessionUser(token, session.user, nextExpiresAt);
     return session.user;
   }
 
   private async createSession(userId: number) {
     const token = createSessionToken();
-    const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30);
-    await prisma.userSession.create({ data: { token, userId, expiresAt } });
+    const expiresAt = new Date(Date.now() + SESSION_EXPIRE_MS);
+    const oldActiveToken = await this.getActiveSessionToken(userId);
+    await prisma.$transaction(async (tx) => {
+      await tx.userSession.deleteMany({ where: { userId } });
+      await tx.userSession.create({ data: { token, userId, expiresAt } });
+    });
+    if (oldActiveToken && oldActiveToken !== token) {
+      await this.deleteSessionCache(oldActiveToken);
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        ...USER_PUBLIC_SELECT,
+        deletedAt: true,
+      },
+    });
+    if (user && !user.deletedAt) {
+      await this.cacheSessionUser(token, user, expiresAt);
+    }
+    await this.setActiveSessionToken(userId, token, expiresAt);
     return token;
+  }
+
+  private async refreshSessionIfNeeded(token: string, expiresAt: Date) {
+    const remainingMs = expiresAt.getTime() - Date.now();
+    if (remainingMs >= SESSION_RENEW_THRESHOLD_MS) return expiresAt;
+    const nextExpiresAt = new Date(Date.now() + SESSION_EXPIRE_MS);
+    await prisma.userSession.update({
+      where: { token },
+      data: { expiresAt: nextExpiresAt },
+    });
+    return nextExpiresAt;
+  }
+
+  private async getCachedSessionUser(token: string) {
+    const redis = getRedisClient();
+    if (!redis) return null;
+    try {
+      await redis.connect().catch(() => undefined);
+      const raw = await redis.get(buildSessionCacheKey(token));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as {
+        expiresAt: string;
+        user: Record<string, unknown>;
+      };
+      if (!parsed?.expiresAt || !parsed?.user) return null;
+      if (new Date(parsed.expiresAt).getTime() <= Date.now()) {
+        await this.deleteSessionCache(token);
+        return null;
+      }
+      return parsed.user as {
+        id: number;
+        name: string;
+        phoneHash?: string | null;
+        phoneEncrypted?: string | null;
+        emailHash?: string | null;
+        emailEncrypted?: string | null;
+        avatarUrl: string | null;
+        settings?: unknown;
+        vipPermanent: boolean;
+        vipExpireAt?: Date | null;
+        vipLastCheckinAt?: Date | null;
+        deletedAt?: Date | null;
+        passwordHash?: string;
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private async cacheSessionUser(
+    token: string,
+    user: {
+      id: number;
+      name: string;
+      phoneHash?: string | null;
+      phoneEncrypted?: string | null;
+      emailHash?: string | null;
+      emailEncrypted?: string | null;
+      avatarUrl: string | null;
+      settings?: unknown;
+      vipPermanent: boolean;
+      vipExpireAt?: Date | null;
+      vipLastCheckinAt?: Date | null;
+      deletedAt?: Date | null;
+      passwordHash?: string;
+    },
+    expiresAt: Date,
+  ) {
+    const redis = getRedisClient();
+    if (!redis) return;
+    const ttlBySession = Math.floor((expiresAt.getTime() - Date.now()) / 1000);
+    const ttl = Math.max(1, Math.min(ttlBySession, Math.max(60, env.redisSessionTtlSeconds)));
+    const { settings: _settings, ...cacheUser } = user;
+    try {
+      await redis.connect().catch(() => undefined);
+      await redis.set(
+        buildSessionCacheKey(token),
+        JSON.stringify({ expiresAt: expiresAt.toISOString(), user: cacheUser }),
+        'EX',
+        ttl,
+      );
+    } catch {
+      // 静默降级回 DB
+    }
+  }
+
+  private async deleteSessionCache(token: string) {
+    const redis = getRedisClient();
+    if (!redis) return;
+    try {
+      await redis.connect().catch(() => undefined);
+      await redis.del(buildSessionCacheKey(token));
+    } catch {
+      // ignore
+    }
+  }
+
+  private async getActiveSessionToken(userId: number) {
+    const redis = getRedisClient();
+    if (!redis) return null;
+    try {
+      await redis.connect().catch(() => undefined);
+      return (await redis.get(buildUserActiveSessionKey(userId))) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async setActiveSessionToken(userId: number, token: string, expiresAt: Date) {
+    const redis = getRedisClient();
+    if (!redis) return;
+    const ttlBySession = Math.floor((expiresAt.getTime() - Date.now()) / 1000);
+    const ttl = Math.max(1, Math.min(ttlBySession, Math.max(60, env.redisSessionTtlSeconds)));
+    try {
+      await redis.connect().catch(() => undefined);
+      await redis.set(buildUserActiveSessionKey(userId), token, 'EX', ttl);
+    } catch {
+      // ignore
+    }
+  }
+
+  private async deleteActiveSessionToken(userId: number, token: string) {
+    const redis = getRedisClient();
+    if (!redis) return;
+    try {
+      await redis.connect().catch(() => undefined);
+      const key = buildUserActiveSessionKey(userId);
+      const current = await redis.get(key);
+      if (current === token) {
+        await redis.del(key);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private async ensureSingleActiveSession(userId: number, token: string) {
+    const activeToken = await this.getActiveSessionToken(userId);
+    if (!activeToken) {
+      const session = await prisma.userSession.findUnique({
+        where: { token },
+        select: { expiresAt: true },
+      });
+      if (session?.expiresAt) {
+        await this.setActiveSessionToken(userId, token, session.expiresAt);
+      }
+      return;
+    }
+    if (activeToken !== token) {
+      await this.deleteSessionCache(token);
+      throw new HttpError(401, '账号已在其他设备登录，请重新登录');
+    }
   }
 }

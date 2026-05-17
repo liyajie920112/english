@@ -12,6 +12,7 @@ import {
   z,
 } from '@english/schemas';
 import { Elysia } from 'elysia';
+import { requireAdmin } from '../../lib/admin-auth';
 import { parseOrThrow } from '../../lib/http';
 import { AuthService } from '../auth/auth.service';
 import type { LearnedCoursesService } from './learned-courses.service';
@@ -27,16 +28,19 @@ export function learnedCoursesController(service: LearnedCoursesService) {
     .strict();
 
   return new Elysia({ name: 'learned-courses.controller' })
-    .get('/users/:id/learned-courses', ({ params }) => {
+    .get('/users/:id/learned-courses', async ({ headers, params }) => {
+      await requireAdmin(headers.authorization);
       const { id } = parseOrThrow<IdParam>(idParamSchema, params);
       return service.findByUser(id);
     })
-    .post('/users/:id/learned-courses', ({ params, body }) => {
+    .post('/users/:id/learned-courses', async ({ headers, params, body }) => {
+      await requireAdmin(headers.authorization);
       const { id } = parseOrThrow<IdParam>(idParamSchema, params);
       const { courseId } = parseOrThrow<CreateLearnedCourseInput>(createLearnedCourseSchema, body);
       return service.add(id, courseId);
     })
-    .delete('/users/:id/learned-courses/:courseId', ({ params }) => {
+    .delete('/users/:id/learned-courses/:courseId', async ({ headers, params }) => {
+      await requireAdmin(headers.authorization);
       const { id, courseId } = parseOrThrow<IdParam & CourseIdParam>(idParamSchema.and(courseIdParamSchema), params);
       return service.remove(id, courseId);
     })

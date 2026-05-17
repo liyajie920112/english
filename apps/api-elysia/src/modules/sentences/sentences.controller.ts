@@ -13,13 +13,16 @@ import { Elysia } from 'elysia';
 import { adminGuard } from '../../lib/admin-auth';
 import { HttpError, parseOrThrow } from '../../lib/http';
 import { isPublicId } from '../../lib/public-id';
+import { AuthService } from '../auth/auth.service';
 import type { SentencesService } from './sentences.service';
 
 export function sentencesController(service: SentencesService) {
+  const authService = new AuthService();
   const publicSentenceListQuerySchema = z.object({ chapterPublicId: z.string().optional() }).strict();
   return new Elysia({ name: 'sentences.controller' })
     .group('/sentences', (app) =>
-      app.get('/', ({ query }) => {
+      app.get('/', async ({ headers, query }) => {
+        await authService.requireUser(headers.authorization);
         const parsed = parseOrThrow<{ chapterPublicId?: string }>(publicSentenceListQuerySchema, query);
         if (parsed.chapterPublicId && !isPublicId('chapter', parsed.chapterPublicId)) {
           throw new HttpError(404, '章节不存在');

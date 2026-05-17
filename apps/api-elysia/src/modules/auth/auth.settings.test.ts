@@ -5,17 +5,15 @@ import { updateProfileSchema } from '@english/schemas';
 test('updateProfileSchema accepts pronunciation settings', () => {
   const parsed = updateProfileSchema.safeParse({
     ttsVoice: 'uk_male',
-    ttsRate: 1.2,
-    ttsVolume: 80,
   });
 
   assert.equal(parsed.success, true);
 });
 
-test('updateProfileSchema rejects out-of-range pronunciation settings', () => {
+test('updateProfileSchema rejects deprecated tts rate and volume fields', () => {
   const parsed = updateProfileSchema.safeParse({
-    ttsRate: 2.5,
-    ttsVolume: 120,
+    ttsRate: 1.2,
+    ttsVolume: 80,
   });
 
   assert.equal(parsed.success, false);

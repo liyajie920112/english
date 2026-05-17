@@ -102,4 +102,8 @@ export const env = {
   chapterSecureKek: process.env.CHAPTER_SECURE_KEK?.trim() || '',
   chapterSecureTicketTtlSeconds: Number(process.env.CHAPTER_SECURE_TICKET_TTL_SECONDS || 300),
   chapterSecureSessionRateLimit: Number(process.env.CHAPTER_SECURE_SESSION_RATE_LIMIT || 30),
+  redisUrl: process.env.REDIS_URL?.trim() || '',
+  redisSessionPrefix: process.env.REDIS_SESSION_PREFIX?.trim() || 'sess:',
+  redisActiveSessionPrefix: process.env.REDIS_ACTIVE_SESSION_PREFIX?.trim() || 'auth:active:',
+  redisSessionTtlSeconds: Number(process.env.REDIS_SESSION_TTL_SECONDS || 1800),
 };

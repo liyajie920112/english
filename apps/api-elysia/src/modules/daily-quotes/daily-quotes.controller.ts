@@ -11,11 +11,18 @@ import {
 import { Elysia } from 'elysia';
 import { adminGuard } from '../../lib/admin-auth';
 import { parseOrThrow } from '../../lib/http';
+import { AuthService } from '../auth/auth.service';
 import type { DailyQuotesService } from './daily-quotes.service';
 
 export function dailyQuotesController(service: DailyQuotesService) {
+  const authService = new AuthService();
   return new Elysia({ name: 'daily-quotes.controller' })
-    .group('/daily-quote', (app) => app.get('/today', () => service.findTodayWithAutoGenerate()))
+    .group('/daily-quote', (app) =>
+      app.get('/today', async ({ headers }) => {
+        await authService.requireUser(headers.authorization);
+        return service.findTodayWithAutoGenerate();
+      }),
+    )
     .use(adminGuard('daily-quotes.guard'))
     .group('/admin/daily-quotes', (app) =>
       app
@@ -28,4 +35,3 @@ export function dailyQuotesController(service: DailyQuotesService) {
         }),
     );
 }
-

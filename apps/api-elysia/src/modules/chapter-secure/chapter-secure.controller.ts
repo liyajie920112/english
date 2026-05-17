@@ -3,6 +3,7 @@ import { Elysia } from 'elysia';
 import { HttpError, parseOrThrow } from '../../lib/http';
 import { isPublicId } from '../../lib/public-id';
 import { adminGuard } from '../../lib/admin-auth';
+import { AuthService } from '../auth/auth.service';
 import type { ChapterSecureService } from './chapter-secure.service';
 
 const secureSessionBodySchema = z
@@ -21,6 +22,7 @@ const decryptKeyBodySchema = z
   .strict();
 
 export function chapterSecureController(service: ChapterSecureService) {
+  const authService = new AuthService();
   return new Elysia({ name: 'chapter-secure.controller' })
     .post('/me/chapter-secure-session', ({ headers, body, request }) => {
       const parsed = parseOrThrow(secureSessionBodySchema, body);
@@ -29,7 +31,8 @@ export function chapterSecureController(service: ChapterSecureService) {
       }
       return service.createSecureSession(headers.authorization, parsed, request.headers.get('user-agent') || undefined);
     })
-    .get('/chapters/:chapterPublicId/secure-payload', ({ params }) => {
+    .get('/chapters/:chapterPublicId/secure-payload', async ({ headers, params }) => {
+      await authService.requireUser(headers.authorization);
       const chapterPublicId = String(params.chapterPublicId || '');
       if (!isPublicId('chapter', chapterPublicId)) throw new HttpError(404, '章节不存在');
       return service.getActivePayloadMeta(chapterPublicId);

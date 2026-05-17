@@ -102,6 +102,7 @@ const chapterProgress = ref<ChapterProgress | null>(null);
 const reviewRecordedSentenceIds = ref<Set<string>>(new Set());
 let timer: number | undefined;
 let puzzleRevealTimer: number | undefined;
+let persistPracticeSettingsTimer: number | undefined;
 const lastPersistedElapsedSeconds = ref(0);
 let lastPersistedCheckpointKey = '';
 let isPersistingProgress = false;
@@ -136,6 +137,66 @@ const practiceThemeOptions: Array<{ label: string; value: PracticePageTheme; des
   { label: '暗黑护眼', value: 'darkEyeCare', description: '低亮暖暗' },
 ];
 const playCountOptions = [0, 1, 2, 3];
+const practiceThresholdOptions: Array<{ label: string; value: number | null }> = [
+  { label: '不自动', value: null },
+  { label: '1次', value: 1 },
+  { label: '2次', value: 2 },
+  { label: '3次', value: 3 },
+  { label: '4次', value: 4 },
+  { label: '5次', value: 5 },
+];
+const practiceSettingsHydratedFromUser = ref(false);
+
+function queuePersistPracticeSettingsToUser(options: {
+  immediate?: boolean;
+  overrides?: {
+    ignoreCase?: boolean;
+    ignorePersonNames?: boolean;
+    autoShowAnswerAfter?: number | null;
+    autoAddReviewAfter?: number | null;
+  };
+} = {}) {
+  if (!currentUser.value) return;
+  const task = async () => {
+    try {
+      await saveProfile({
+        settings: {
+          appearance: {
+            fontFamily: fontFamily.value,
+          },
+          pronunciation: {
+            ttsVoice: pronunciation.value.ttsVoice,
+            ttsRate: pronunciation.value.ttsRate,
+            ttsVolume: pronunciation.value.ttsVolume,
+          },
+          practice: {
+            answerDisplayStyle: practiceSettings.value.answerDisplayStyle,
+            theme: practiceSettings.value.theme,
+            autoPlayCount: practiceSettings.value.autoPlayCount,
+            correctReplayCount: practiceSettings.value.correctReplayCount,
+            segmented: practiceSettings.value.segmented,
+            ignoreCase: options.overrides?.ignoreCase ?? ignoreCaseEnabled.value,
+            ignorePersonNames: options.overrides?.ignorePersonNames ?? ignorePersonNamesEnabled.value,
+            autoShowAnswerAfter: options.overrides?.autoShowAnswerAfter ?? autoShowAnswerAfter.value,
+            autoAddReviewAfter: options.overrides?.autoAddReviewAfter ?? autoAddReviewAfter.value,
+          },
+        },
+      });
+    } catch {
+      // 本地设置已生效，后端写入失败时静默，避免打断练习流程。
+    }
+  };
+
+  if (options.immediate) {
+    window.clearTimeout(persistPracticeSettingsTimer);
+    void task();
+    return;
+  }
+  window.clearTimeout(persistPracticeSettingsTimer);
+  persistPracticeSettingsTimer = window.setTimeout(() => {
+    void task();
+  }, 260);
+}
 function syncPracticeLaunchFromStorage() {
   syncPracticeLaunchState(route.query as Record<string, unknown>);
 }
@@ -639,10 +700,13 @@ const segmentedStatusMeta = computed(() => {
   const canSkip = current < total;
   return { visible: true, current, total, canSkip };
 });
-const ignoreCaseEnabled = computed(() => currentUser.value?.ignoreCase ?? true);
-const ignorePersonNamesEnabled = computed(() => currentUser.value?.ignorePersonNames ?? false);
-const autoShowAnswerAfter = computed(() => currentUser.value?.autoShowAnswerAfter ?? 3);
-const autoAddReviewAfter = computed(() => currentUser.value?.autoAddReviewAfter ?? null);
+const ignoreCaseEnabled = computed(() => currentUser.value?.settings?.practice?.ignoreCase ?? true);
+const ignorePersonNamesEnabled = computed(() => currentUser.value?.settings?.practice?.ignorePersonNames ?? false);
+const autoShowAnswerAfter = computed(() => {
+  const value = currentUser.value?.settings?.practice?.autoShowAnswerAfter;
+  return value === undefined ? 3 : value;
+});
+const autoAddReviewAfter = computed(() => currentUser.value?.settings?.practice?.autoAddReviewAfter ?? null);
 const shouldShowChineseHint = computed(() => practiceMode.value === 'translate' || practiceMode.value === 'puzzle');
 const isListeningMode = computed(() => practiceMode.value === 'listening');
 
@@ -1383,33 +1447,50 @@ function startPracticeAudio(mode: 'restart' | 'resume' = 'restart') {
 
 function setAnswerDisplayStyle(value: PracticeAnswerDisplayStyle) {
   setPracticeSettings({ answerDisplayStyle: value });
+  queuePersistPracticeSettingsToUser();
 }
 
 function setPracticePageTheme(value: PracticePageTheme) {
   setPracticeSettings({ theme: value });
+  queuePersistPracticeSettingsToUser();
 }
 
 function setAutoPlayCount(value: number) {
   setPracticeSettings({ autoPlayCount: value });
+  queuePersistPracticeSettingsToUser();
 }
 
 function setCorrectReplayCount(value: number) {
   setPracticeSettings({ correctReplayCount: value });
+  queuePersistPracticeSettingsToUser();
+}
+
+function cycleAutoPlayCount() {
+  const next = autoPlayCount.value >= 3 ? 0 : autoPlayCount.value + 1;
+  setAutoPlayCount(next);
+}
+
+function cycleCorrectReplayCount() {
+  const next = correctReplayCount.value >= 3 ? 0 : correctReplayCount.value + 1;
+  setCorrectReplayCount(next);
 }
 
 function setSegmentedPracticePreference(nextValue: boolean) {
   setPracticeSettings({ segmented: nextValue });
+  queuePersistPracticeSettingsToUser();
   void toggleSegmentedPractice(nextValue);
 }
 
 function setTtsRate(event: Event) {
   const target = event.target as HTMLInputElement | null;
   setPronunciationPreference({ ttsRate: Number(target?.value || 1) });
+  queuePersistPracticeSettingsToUser();
 }
 
 function setTtsVolume(event: Event) {
   const target = event.target as HTMLInputElement | null;
   setPronunciationPreference({ ttsVolume: Number(target?.value || 100) });
+  queuePersistPracticeSettingsToUser();
 }
 
 function previewSettingsVoice() {
@@ -1421,14 +1502,95 @@ function handlePracticeSettingsSegmentedChange(event: Event) {
   setSegmentedPracticePreference(Boolean(target?.checked));
 }
 
+function togglePracticeSettingsSegmented() {
+  setSegmentedPracticePreference(!segmentedPracticeEnabled.value);
+}
+
+function patchPracticeSettingsLocally(
+  patch: Partial<{
+    ignoreCase: boolean;
+    ignorePersonNames: boolean;
+    autoShowAnswerAfter: number | null;
+    autoAddReviewAfter: number | null;
+  }>,
+) {
+  const user = currentUser.value;
+  if (!user) return;
+  const nextSettings = {
+    ...(user.settings || {}),
+    practice: {
+      ...(user.settings?.practice || {}),
+      ...patch,
+    },
+  };
+  user.settings = nextSettings;
+  if (patch.ignoreCase !== undefined) user.ignoreCase = patch.ignoreCase;
+  if (patch.ignorePersonNames !== undefined) user.ignorePersonNames = patch.ignorePersonNames;
+  if (patch.autoShowAnswerAfter !== undefined) user.autoShowAnswerAfter = patch.autoShowAnswerAfter;
+  if (patch.autoAddReviewAfter !== undefined) user.autoAddReviewAfter = patch.autoAddReviewAfter;
+}
+
 function handleIgnoreCaseChange(event: Event) {
   const target = event.target as HTMLInputElement | null;
-  void saveProfile({ ignoreCase: Boolean(target?.checked) });
+  const nextValue = Boolean(target?.checked);
+  patchPracticeSettingsLocally({ ignoreCase: nextValue });
+  queuePersistPracticeSettingsToUser({ immediate: true, overrides: { ignoreCase: nextValue } });
 }
 
 function handleIgnorePersonNamesChange(event: Event) {
   const target = event.target as HTMLInputElement | null;
-  void saveProfile({ ignorePersonNames: Boolean(target?.checked) });
+  const nextValue = Boolean(target?.checked);
+  patchPracticeSettingsLocally({ ignorePersonNames: nextValue });
+  queuePersistPracticeSettingsToUser({ immediate: true, overrides: { ignorePersonNames: nextValue } });
+}
+
+function toggleIgnoreCase() {
+  const nextValue = !ignoreCaseEnabled.value;
+  patchPracticeSettingsLocally({ ignoreCase: nextValue });
+  queuePersistPracticeSettingsToUser({ immediate: true, overrides: { ignoreCase: nextValue } });
+}
+
+function toggleIgnorePersonNames() {
+  const nextValue = !ignorePersonNamesEnabled.value;
+  patchPracticeSettingsLocally({ ignorePersonNames: nextValue });
+  queuePersistPracticeSettingsToUser({ immediate: true, overrides: { ignorePersonNames: nextValue } });
+}
+
+function setAutoShowAnswerAfter(value: number | null) {
+  patchPracticeSettingsLocally({ autoShowAnswerAfter: value });
+  queuePersistPracticeSettingsToUser({ immediate: true, overrides: { autoShowAnswerAfter: value } });
+}
+
+function setAutoAddReviewAfter(value: number | null) {
+  patchPracticeSettingsLocally({ autoAddReviewAfter: value });
+  queuePersistPracticeSettingsToUser({ immediate: true, overrides: { autoAddReviewAfter: value } });
+}
+
+function cycleAutoShowAnswerAfter() {
+  const values = practiceThresholdOptions.map((item) => item.value);
+  const current = autoShowAnswerAfter.value;
+  const idx = values.findIndex((item) => {
+    if (item == null && current == null) return true;
+    return String(item) === String(current);
+  });
+  const next = values[(idx + 1 + values.length) % values.length];
+  setAutoShowAnswerAfter(next);
+}
+
+function cycleAutoAddReviewAfter() {
+  const values = practiceThresholdOptions.map((item) => item.value);
+  const current = autoAddReviewAfter.value;
+  const idx = values.findIndex((item) => {
+    if (item == null && current == null) return true;
+    return String(item) === String(current);
+  });
+  const next = values[(idx + 1 + values.length) % values.length];
+  setAutoAddReviewAfter(next);
+}
+
+function handleSetFontFamily(value: 'system' | 'anonymouspro') {
+  setFontFamily(value);
+  queuePersistPracticeSettingsToUser();
 }
 
 function setChapterProgressIndexByMode(mode: PracticeMode, index: number) {
@@ -1884,6 +2046,35 @@ watch(practicePageTheme, () => {
   applyPracticeScopedRootTheme();
 });
 
+watch(
+  () => currentUser.value?.settings,
+  (settings) => {
+    if (!settings || practiceSettingsHydratedFromUser.value) return;
+    const appearance = settings.appearance || {};
+    const pronunciationSettings = settings.pronunciation || {};
+    const practice = settings.practice || {};
+
+    if (appearance.fontFamily === 'system' || appearance.fontFamily === 'anonymouspro') {
+      setFontFamily(appearance.fontFamily);
+    }
+    setPracticeSettings({
+      answerDisplayStyle: practice.answerDisplayStyle ?? practiceSettings.value.answerDisplayStyle,
+      theme: practice.theme ?? practiceSettings.value.theme,
+      autoPlayCount: typeof practice.autoPlayCount === 'number' ? practice.autoPlayCount : practiceSettings.value.autoPlayCount,
+      correctReplayCount:
+        typeof practice.correctReplayCount === 'number' ? practice.correctReplayCount : practiceSettings.value.correctReplayCount,
+      segmented: typeof practice.segmented === 'boolean' ? practice.segmented : practiceSettings.value.segmented,
+    });
+    setPronunciationPreference({
+      ttsVoice: pronunciationSettings.ttsVoice ?? pronunciation.value.ttsVoice,
+      ttsRate: typeof pronunciationSettings.ttsRate === 'number' ? pronunciationSettings.ttsRate : pronunciation.value.ttsRate,
+      ttsVolume: typeof pronunciationSettings.ttsVolume === 'number' ? pronunciationSettings.ttsVolume : pronunciation.value.ttsVolume,
+    });
+    practiceSettingsHydratedFromUser.value = true;
+  },
+  { immediate: true },
+);
+
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
   window.removeEventListener('pointerdown', onGlobalPointerdown);
@@ -1892,6 +2083,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', handlePageInactive);
   if (timer) window.clearInterval(timer);
   if (puzzleRevealTimer) window.clearTimeout(puzzleRevealTimer);
+  if (persistPracticeSettingsTimer) window.clearTimeout(persistPracticeSettingsTimer);
   if (reducedMotionMediaQuery && handleReducedMotionChange) {
     reducedMotionMediaQuery.removeEventListener('change', handleReducedMotionChange);
   }
@@ -1925,6 +2117,9 @@ onBeforeUnmount(() => {
       :segmented-practice-enabled="segmentedPracticeEnabled"
       :ignore-case="ignoreCaseEnabled"
       :ignore-person-names="ignorePersonNamesEnabled"
+      :auto-show-answer-after="autoShowAnswerAfter"
+      :auto-add-review-after="autoAddReviewAfter"
+      :threshold-options="practiceThresholdOptions"
       :font-family="fontFamily"
       :progress-percent="progressPercent"
       @open-exit="openExitPrompt"
@@ -1938,10 +2133,19 @@ onBeforeUnmount(() => {
       @preview-voice="previewSettingsVoice"
       @set-auto-play-count="setAutoPlayCount"
       @set-correct-replay-count="setCorrectReplayCount"
+      @cycle-auto-play-count="cycleAutoPlayCount"
+      @cycle-correct-replay-count="cycleCorrectReplayCount"
+      @toggle-segmented="togglePracticeSettingsSegmented"
       @change-segmented="handlePracticeSettingsSegmentedChange"
       @change-ignore-case="handleIgnoreCaseChange"
       @change-ignore-person-names="handleIgnorePersonNamesChange"
-      @set-font-family="setFontFamily"
+      @toggle-ignore-case="toggleIgnoreCase"
+      @toggle-ignore-person-names="toggleIgnorePersonNames"
+      @set-auto-show-answer-after="setAutoShowAnswerAfter"
+      @set-auto-add-review-after="setAutoAddReviewAfter"
+      @cycle-auto-show-answer-after="cycleAutoShowAnswerAfter"
+      @cycle-auto-add-review-after="cycleAutoAddReviewAfter"
+      @set-font-family="handleSetFontFamily"
       @open-pause="openPausePrompt"
       @open-reset="openResetPrompt"
     />

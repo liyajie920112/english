@@ -131,8 +131,28 @@ export function useAuth() {
     autoShowAnswerAfter?: number | null;
     autoAddReviewAfter?: number | null;
     ttsVoice?: 'us_female' | 'us_male' | 'us_child' | 'uk_female' | 'uk_male' | 'uk_child';
-    ttsRate?: number;
-    ttsVolume?: number;
+    settings?: {
+      appearance?: {
+        themeMode?: 'light' | 'dark' | 'system';
+        fontFamily?: 'system' | 'anonymouspro';
+      };
+      pronunciation?: {
+        ttsVoice?: 'us_female' | 'us_male' | 'us_child' | 'uk_female' | 'uk_male' | 'uk_child';
+        ttsRate?: number;
+        ttsVolume?: number;
+      };
+      practice?: {
+        answerDisplayStyle?: 'compact' | 'standard' | 'detailed';
+        theme?: 'light' | 'dark' | 'lightEyeCare' | 'darkEyeCare';
+        autoPlayCount?: number;
+        correctReplayCount?: number;
+        segmented?: boolean;
+        ignoreCase?: boolean;
+        ignorePersonNames?: boolean;
+        autoShowAnswerAfter?: number | null;
+        autoAddReviewAfter?: number | null;
+      };
+    };
   }) {
     const user = await updateCurrentUser(input);
     currentUser.value = user;

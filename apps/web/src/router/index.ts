@@ -66,6 +66,10 @@ router.beforeEach(async (to) => {
     } catch (error: any) {
       const status = Number(error?.response?.status || 0);
       const message = String(error?.response?.data?.message || error?.message || '');
+      if (status === 401 || /未登录|登录已失效|其他设备登录/.test(message)) {
+        // 401 交给全局 http 拦截器弹“登录失效”并跳转；这里阻断导航即可。
+        return false;
+      }
       if (status === 403 || /练习时长上限|每日练习时长|今日已用尽|开通VIP/.test(message)) {
         showPracticeQuotaBlockModal(message || undefined);
         return false;

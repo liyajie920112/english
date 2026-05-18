@@ -24,6 +24,23 @@ function sentryEnabled() {
   return Boolean(Sentry.getClient());
 }
 
+function isExpectedAuthNoise(event: Sentry.Event, hint?: Sentry.EventHint) {
+  const original = (hint?.originalException || null) as
+    | {
+        response?: { status?: number; data?: { message?: string } };
+        message?: string;
+      }
+    | null;
+  const status = Number(original?.response?.status || 0);
+  const message =
+    String(original?.response?.data?.message || '') ||
+    String(original?.message || '') ||
+    String(event.message || '') ||
+    String(event.exception?.values?.[0]?.value || '');
+  if (status === 401) return true;
+  return /未登录|登录已失效|其他设备登录|重新登录/.test(message);
+}
+
 export function captureWebHttpError(error: unknown, context?: { feature?: string }) {
   if (!sentryEnabled()) return;
 
@@ -71,7 +88,8 @@ export function initWebSentry(app: App, router: Router) {
     release: resolveWebSentryRelease(import.meta.env.VITE_APP_RELEASE),
     tracesSampleRate: resolveWebTraceSampleRate(environment),
     integrations: [],
-    beforeSend(event) {
+    beforeSend(event, hint) {
+      if (isExpectedAuthNoise(event, hint)) return null;
       return sanitizeWebSentryEvent(event);
     },
   });

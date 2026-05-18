@@ -886,6 +886,16 @@ function isDailyQuotaExceededError(error: unknown) {
   return status === 403 && /练习时长上限|每日练习时长|开通VIP/.test(message);
 }
 
+function isAuthSessionInvalidError(error: unknown) {
+  const maybeError = error as {
+    response?: { status?: number; data?: { message?: string } };
+    message?: string;
+  };
+  const status = maybeError?.response?.status;
+  const message = maybeError?.response?.data?.message || maybeError?.message || '';
+  return status === 401 || /未登录|登录已失效|其他设备登录/.test(message);
+}
+
 function lockPracticeByQuota(error: unknown) {
   if (practiceQuotaBlocked.value) return;
   const maybeError = error as { response?: { data?: { message?: string } }; message?: string };
@@ -1377,6 +1387,10 @@ async function loadPracticeChapterData(publicId: string) {
       return;
     }
   } catch (error) {
+    if (isAuthSessionInvalidError(error)) {
+      practiceDataReady.value = true;
+      return;
+    }
     if (isDailyQuotaExceededError(error)) {
       lockPracticeByQuota(error);
       practiceDataReady.value = true;

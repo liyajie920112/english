@@ -218,6 +218,16 @@ export interface AppConfig {
   chapterSecureFallbackEnabled?: boolean;
 }
 
+export interface PracticeQuotaStatus {
+  dailyQuotaEnabled: boolean;
+  quotaSeconds: number;
+  usedSeconds: number;
+  remainingSeconds: number;
+  exceeded: boolean;
+  isVip: boolean;
+  message: string | null;
+}
+
 export interface MeResponse {
   user: UserProfile;
   appConfig: AppConfig;

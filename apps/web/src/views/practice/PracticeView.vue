@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router';
 import {
   addLearnedCourse,
   getChapterSentences,
+  getPracticeQuotaStatus,
   getMyChapterProgress,
   getCourse,
   getCourses,
@@ -90,6 +91,9 @@ const lessonChapters = ref<Chapter[]>([]);
 const navCoursePublicId = ref('');
 const chapterCompletionReported = ref(false);
 const puzzleError = ref(false);
+const practiceQuotaBlocked = ref(false);
+const quotaLimitModalVisible = ref(false);
+const quotaLimitMessage = ref('');
 const currentCourseTitle = ref('');
 const feedbackSubmitting = ref(false);
 const feedbackError = ref('');
@@ -660,8 +664,14 @@ function isReadyPromptItemCurrent(index: number) {
   }
   return index === currentSourceSentenceIndex.value;
 }
-const shouldAutoShowReadyPrompt = computed(() => !!currentSentence.value && !audioUnlocked.value);
-const readyPromptVisible = computed(() => (practiceDataReady.value && shouldAutoShowReadyPrompt.value) || learningContentVisible.value);
+const shouldAutoShowReadyPrompt = computed(
+  () => !!currentSentence.value && !audioUnlocked.value && !practiceQuotaBlocked.value,
+);
+const readyPromptVisible = computed(
+  () =>
+    !practiceQuotaBlocked.value &&
+    ((practiceDataReady.value && shouldAutoShowReadyPrompt.value) || learningContentVisible.value),
+);
 const readyPromptHasProgress = computed(() => canResumeFromCheckpoint.value);
 const readyPromptProgressText = computed(() => {
   if (!readyPromptHasProgress.value) return '';
@@ -866,6 +876,30 @@ function mergeChapterProgressCheckpoint(currentPracticeItemIndex: number, curren
   };
 }
 
+function isDailyQuotaExceededError(error: unknown) {
+  const maybeError = error as {
+    response?: { status?: number; data?: { message?: string } };
+    message?: string;
+  };
+  const status = maybeError?.response?.status;
+  const message = maybeError?.response?.data?.message || maybeError?.message || '';
+  return status === 403 && /练习时长上限|每日练习时长|开通VIP/.test(message);
+}
+
+function lockPracticeByQuota(error: unknown) {
+  if (practiceQuotaBlocked.value) return;
+  const maybeError = error as { response?: { data?: { message?: string } }; message?: string };
+  quotaLimitMessage.value =
+    maybeError?.response?.data?.message ||
+    maybeError?.message ||
+    '今日练习时长已用尽，当前练习已暂停。开通VIP可解锁不限时练习。';
+  practiceQuotaBlocked.value = true;
+  quotaLimitModalVisible.value = true;
+  learningContentVisible.value = false;
+  audioUnlocked.value = false;
+  closeSettingsMenu();
+}
+
 async function persistPracticeProgress(options?: { force?: boolean }) {
   if (!audioUnlocked.value) return;
   if (summaryVisible.value) return;
@@ -896,7 +930,11 @@ async function persistPracticeProgress(options?: { force?: boolean }) {
     lastPersistedElapsedSeconds.value = elapsedSeconds.value;
     lastPersistedCheckpointKey = snapshot.checkpointKey;
     mergeChapterProgressCheckpoint(snapshot.nextPracticeItemIndex, snapshot.nextSentenceIndex);
-  } catch {
+  } catch (error) {
+    if (isDailyQuotaExceededError(error)) {
+      lockPracticeByQuota(error);
+      return;
+    }
     // Ignore persistence failures; the next autosave/exit save will retry.
   } finally {
     isPersistingProgress = false;
@@ -918,36 +956,38 @@ async function reportChapterCompletionIfReady() {
   if (!snapshot) return;
 
   chapterCompletionReported.value = true;
-  await reportChapterCompletion(
-    chapterPublicId.value,
-    practiceMode.value,
-    elapsedSeconds.value,
-    snapshot.nextSentenceIndex,
-    snapshot.nextPracticeItemIndex,
-    false,
-    Array.from(completedSentencePublicIds.value),
-  )
-    .then(() => {
-      lastPersistedElapsedSeconds.value = elapsedSeconds.value;
-      lastPersistedCheckpointKey = snapshot.checkpointKey;
-      if (chapterProgress.value) {
-        chapterProgress.value = {
-          ...chapterProgress.value,
-          completionCount: chapterProgress.value.completionCount + 1,
-          totalPracticeSeconds: elapsedSeconds.value,
-          currentSentenceIndex: 0,
-          currentPracticeItemIndex: 0,
-          completedSentencesByTrack: {
-            ...(chapterProgress.value.completedSentencesByTrack || {}),
-            [currentProgressTrackKey.value]: Array.from(completedSentencePublicIds.value),
-          },
-          lastPracticedAt: new Date().toISOString(),
-        };
-      }
-    })
-    .catch(() => {
-      chapterCompletionReported.value = false;
-    });
+  try {
+    await reportChapterCompletion(
+      chapterPublicId.value,
+      practiceMode.value,
+      elapsedSeconds.value,
+      snapshot.nextSentenceIndex,
+      snapshot.nextPracticeItemIndex,
+      false,
+      Array.from(completedSentencePublicIds.value),
+    );
+    lastPersistedElapsedSeconds.value = elapsedSeconds.value;
+    lastPersistedCheckpointKey = snapshot.checkpointKey;
+    if (chapterProgress.value) {
+      chapterProgress.value = {
+        ...chapterProgress.value,
+        completionCount: chapterProgress.value.completionCount + 1,
+        totalPracticeSeconds: elapsedSeconds.value,
+        currentSentenceIndex: 0,
+        currentPracticeItemIndex: 0,
+        completedSentencesByTrack: {
+          ...(chapterProgress.value.completedSentencesByTrack || {}),
+          [currentProgressTrackKey.value]: Array.from(completedSentencePublicIds.value),
+        },
+        lastPracticedAt: new Date().toISOString(),
+      };
+    }
+  } catch (error) {
+    if (isDailyQuotaExceededError(error)) {
+      lockPracticeByQuota(error);
+    }
+    chapterCompletionReported.value = false;
+  }
 }
 
 function fireworkConfigForStage(stage: PracticeItem['stage']) {
@@ -1115,6 +1155,7 @@ function initPuzzleState() {
 }
 
 function choosePuzzleToken(tokenId: number) {
+  if (practiceQuotaBlocked.value) return;
   if (!audioUnlocked.value || showAnswer.value || !isPuzzleMode.value) return;
   if (!puzzleAvailableTokenIds.value.includes(tokenId)) return;
   if (puzzleSelectedTokenIds.value.includes(tokenId)) return;
@@ -1129,6 +1170,7 @@ function choosePuzzleToken(tokenId: number) {
 }
 
 function unchoosePuzzleToken(tokenId: number) {
+  if (practiceQuotaBlocked.value) return;
   if (!audioUnlocked.value || showAnswer.value || !isPuzzleMode.value) return;
   if (!puzzleSelectedTokenIds.value.includes(tokenId)) return;
   puzzleSelectedTokenIds.value = puzzleSelectedTokenIds.value.filter((id) => id !== tokenId);
@@ -1144,6 +1186,7 @@ function undoPuzzleStep() {
 }
 
 function clearPuzzleSelection() {
+  if (practiceQuotaBlocked.value) return;
   if (!audioUnlocked.value || showAnswer.value || !isPuzzleMode.value) return;
   puzzleSelectedTokenIds.value = [];
   puzzleAvailableTokenIds.value = [...puzzleShuffledTokenIds.value];
@@ -1151,6 +1194,7 @@ function clearPuzzleSelection() {
 }
 
 function submitPuzzleAnswer() {
+  if (practiceQuotaBlocked.value) return;
   if (!audioUnlocked.value || showAnswer.value || !isPuzzleMode.value) return;
   if (puzzleSelectedTokenIds.value.length !== puzzleTokens.value.length) return;
   totalChecks.value += 1;
@@ -1315,6 +1359,31 @@ function goNextLesson() {
 async function loadPracticeChapterData(publicId: string) {
   if (!publicId) return;
   practiceDataReady.value = false;
+  practiceQuotaBlocked.value = false;
+  quotaLimitModalVisible.value = false;
+  quotaLimitMessage.value = '';
+
+  // 进入练习页后再次做一次配额校验，防止路由守卫与真实进入间的竞态窗口。
+  try {
+    const quota = await getPracticeQuotaStatus();
+    if (quota.dailyQuotaEnabled && quota.exceeded) {
+      lockPracticeByQuota({
+        response: {
+          status: 403,
+          data: { message: quota.message || '今日练习时长已用尽，当前无法继续练习。' },
+        },
+      });
+      practiceDataReady.value = true;
+      return;
+    }
+  } catch (error) {
+    if (isDailyQuotaExceededError(error)) {
+      lockPracticeByQuota(error);
+      practiceDataReady.value = true;
+      return;
+    }
+  }
+
   resetAudioState();
   sentences.value = await getChapterSentences(publicId);
   await resolveLessonNavigation();
@@ -1381,6 +1450,7 @@ async function submitCurrentSentenceFeedback() {
 }
 
 async function persistExitPracticeProgress() {
+  if (practiceQuotaBlocked.value) return;
   if (!audioUnlocked.value) return;
   if (!chapterPublicId.value) return;
   if (summaryVisible.value) return;
@@ -1399,7 +1469,11 @@ async function persistExitPracticeProgress() {
     );
     lastPersistedCheckpointKey = snapshot.checkpointKey;
     mergeChapterProgressCheckpoint(snapshot.nextPracticeItemIndex, snapshot.nextSentenceIndex);
-  } catch {
+  } catch (error) {
+    if (isDailyQuotaExceededError(error)) {
+      lockPracticeByQuota(error);
+      return;
+    }
     // ignore exit persistence failure
   }
 }
@@ -1430,6 +1504,7 @@ function goCourseListFromSummary() {
 }
 
 function startPracticeAudio(mode: 'restart' | 'resume' = 'restart') {
+  if (practiceQuotaBlocked.value) return;
   if (audioUnlocked.value) return;
   learningContentVisible.value = false;
   practiceItemIndex.value = mode === 'resume' && canResumeFromCheckpoint.value ? resumePracticeItemIndex.value : 0;
@@ -1671,11 +1746,13 @@ const {
 });
 
 function toggleAnswerPreview() {
+  if (practiceQuotaBlocked.value) return;
   if (!audioUnlocked.value || !currentSentence.value || showAnswer.value) return;
   answerPreviewVisible.value = !answerPreviewVisible.value;
 }
 
 function skipSegmentedPartsForCurrentSentence() {
+  if (practiceQuotaBlocked.value) return;
   if (!segmentedStatusMeta.value.canSkip) return;
   const currentItem = currentPracticeItem.value;
   if (!currentItem) return;
@@ -1728,6 +1805,7 @@ async function maybeRecordReviewSentence(wrongCount: number) {
 }
 
 function checkWord(index: number) {
+  if (practiceQuotaBlocked.value) return;
   if (summaryVisible.value) return;
   if (showAnswer.value) {
     nextSentence();
@@ -1844,6 +1922,7 @@ function formatMinutesSeconds(seconds: number) {
 }
 
 function onGlobalKeydown(event: KeyboardEvent) {
+  if (practiceQuotaBlocked.value) return;
   if (!isListeningMode.value && event.ctrlKey && event.key === ';') {
     event.preventDefault();
     toggleAnswerPreview();
@@ -1942,6 +2021,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
 }
 
 watch(practiceItemIndex, () => {
+  if (practiceQuotaBlocked.value) return;
   resetForSentence();
   if (audioUnlocked.value) {
     if (isListeningMode.value) {
@@ -2004,6 +2084,7 @@ onMounted(async () => {
   window.addEventListener('focus', handlePageActive);
   document.addEventListener('visibilitychange', handlePageInactive);
   timer = window.setInterval(() => {
+    if (practiceQuotaBlocked.value) return;
     if (!audioUnlocked.value) return;
     if (exitPromptVisible.value) return;
     if (pausePromptVisible.value) return;
@@ -2437,6 +2518,22 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <button type="button" class="modal-backdrop" @click="closeFeedbackAck">关闭</button>
+    </div>
+
+    <div v-if="quotaLimitModalVisible" class="modal modal-open z-[190]">
+      <div class="modal-box w-11/12 max-w-md rounded-2xl border border-warning/35 bg-base-100 p-0 shadow-2xl">
+        <div class="border-b border-base-300 px-5 py-4">
+          <h3 class="text-lg font-extrabold text-base-content">今日练习时长已用尽</h3>
+          <p class="mt-2 text-sm leading-7 text-base-content/75">
+            {{ quotaLimitMessage || '今日练习时长已用尽，当前已暂停练习。' }}
+          </p>
+        </div>
+        <div class="flex justify-end gap-2 px-5 py-4">
+          <button type="button" class="btn btn-ghost rounded-lg" @click="leaveToChapterList">返回课程列表</button>
+          <button type="button" class="btn btn-primary rounded-lg" @click="leaveToHome">返回首页</button>
+        </div>
+      </div>
+      <div class="modal-backdrop bg-black/50"></div>
     </div>
 
     <div v-if="readyPromptVisible" class="modal modal-open">

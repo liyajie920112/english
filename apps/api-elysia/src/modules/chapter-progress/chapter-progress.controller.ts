@@ -18,6 +18,10 @@ const authService = new AuthService();
 export function chapterProgressController(service: ChapterProgressService) {
   const publicChapterProgressQuerySchema = z.object({ coursePublicId: coursePublicIdSchema.optional() }).strict();
   return new Elysia({ name: 'chapter-progress.controller' })
+    .get('/me/practice-quota', async ({ headers }) => {
+      const user = await authService.requireUser(headers.authorization);
+      return service.getDailyQuotaStatus(user.id);
+    })
     .get('/me/chapter-progress', async ({ headers, query }) => {
       const user = await authService.requireUser(headers.authorization);
       const parsed = parseOrThrow<{ coursePublicId?: string }>(publicChapterProgressQuerySchema, query);

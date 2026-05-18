@@ -18,6 +18,7 @@ import type {
   SecureChapterSessionTicket,
   CourseRequestPayload,
   DailyQuote,
+  PracticeQuotaStatus,
 } from './types';
 import { WEB_CRYPTO_ALGORITHM_AES_GCM } from '../config/crypto';
 
@@ -283,5 +284,10 @@ export async function submitSentenceFeedback(payload: SentenceFeedbackPayload) {
 
 export async function getTodayDailyQuote() {
   const { data } = await http.get<DailyQuote>('/daily-quote/today');
+  return data;
+}
+
+export async function getPracticeQuotaStatus() {
+  const { data } = await http.get<PracticeQuotaStatus>('/me/practice-quota');
   return data;
 }

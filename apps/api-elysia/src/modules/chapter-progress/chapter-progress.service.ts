@@ -15,6 +15,15 @@ import { prisma } from '../../lib/prisma';
 
 type ProgressTrackKey = 'translate' | 'translate_segmented' | 'dictation' | 'dictation_segmented' | 'listening' | 'puzzle';
 type CompletedSentencesByTrack = Partial<Record<ProgressTrackKey, string[]>>;
+type PracticeQuotaStatus = {
+  dailyQuotaEnabled: boolean;
+  quotaSeconds: number;
+  usedSeconds: number;
+  remainingSeconds: number;
+  exceeded: boolean;
+  isVip: boolean;
+  message: string | null;
+};
 
 export class ChapterProgressService {
   private getShanghaiDayKey(date: Date) {
@@ -68,10 +77,11 @@ export class ChapterProgressService {
     const quotaSeconds = Math.max(0, env.freeDailyQuotaSeconds);
     if (nextUsedSeconds > quotaSeconds) {
       const remainingSeconds = Math.max(0, quotaSeconds - usedSeconds);
-      throw new HttpError(
-        403,
-        `尊贵会员每日练习时长上限为${Math.floor(quotaSeconds / 60)}分钟，今日剩余${remainingSeconds}秒。开通VIP可解锁不限时练习与全部功能。`,
-      );
+      const quotaHint =
+        remainingSeconds <= 0
+          ? `尊贵会员每日练习时长上限为${Math.floor(quotaSeconds / 60)}分钟，今日已用尽。开通VIP可解锁不限时练习与全部功能。`
+          : `尊贵会员每日练习时长上限为${Math.floor(quotaSeconds / 60)}分钟，今日剩余${remainingSeconds}秒。开通VIP可解锁不限时练习与全部功能。`;
+      throw new HttpError(403, quotaHint);
     }
 
     await tx.userDailyPracticeUsage.upsert({
@@ -79,6 +89,48 @@ export class ChapterProgressService {
       update: { practiceSeconds: { increment: addedPracticeSeconds } },
       create: { userId, dayKey, practiceSeconds: addedPracticeSeconds },
     });
+  }
+
+  async getDailyQuotaStatus(userId: number): Promise<PracticeQuotaStatus> {
+    const quotaSeconds = Math.max(0, env.freeDailyQuotaSeconds);
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { vipPermanent: true, vipExpireAt: true },
+    });
+    if (!user) throw new HttpError(401, '用户不存在或登录已失效');
+    const isVip = this.isVipActive(user);
+    if (isVip) {
+      return {
+        dailyQuotaEnabled: true,
+        quotaSeconds,
+        usedSeconds: 0,
+        remainingSeconds: Number.MAX_SAFE_INTEGER,
+        exceeded: false,
+        isVip: true,
+        message: null,
+      };
+    }
+
+    const dayKey = this.getShanghaiDayKey(new Date());
+    const usage = await prisma.userDailyPracticeUsage.findUnique({
+      where: { userId_dayKey: { userId, dayKey } },
+      select: { practiceSeconds: true },
+    });
+    const usedSeconds = usage?.practiceSeconds ?? 0;
+    const remainingSeconds = Math.max(0, quotaSeconds - usedSeconds);
+    const exceeded = quotaSeconds > 0 ? usedSeconds >= quotaSeconds : true;
+    const message = exceeded
+      ? `尊贵会员每日练习时长上限为${Math.floor(quotaSeconds / 60)}分钟，今日已用尽。开通VIP可解锁不限时练习与全部功能。`
+      : null;
+    return {
+      dailyQuotaEnabled: true,
+      quotaSeconds,
+      usedSeconds,
+      remainingSeconds,
+      exceeded,
+      isVip: false,
+      message,
+    };
   }
 
   private isMissingPuzzleColumnError(error: unknown) {

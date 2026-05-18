@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { useAuth } from '../composables/useAuth';
+import { getPracticeQuotaStatus } from '../api/content';
+import { showPracticeQuotaBlockModal } from '../lib/practiceQuotaBlockModal';
 import HomeView from '../views/home/HomeView.vue';
 import MineView from '../views/mine/MineView.vue';
 import CourseView from '../views/mine/CourseView.vue';
@@ -52,6 +54,23 @@ router.beforeEach(async (to) => {
       name: 'login',
       query: { redirect: to.fullPath },
     };
+  }
+
+  if (to.name === 'practice') {
+    try {
+      const quota = await getPracticeQuotaStatus();
+      if (quota.dailyQuotaEnabled && quota.exceeded) {
+        showPracticeQuotaBlockModal(quota.message || undefined);
+        return false;
+      }
+    } catch (error: any) {
+      const status = Number(error?.response?.status || 0);
+      const message = String(error?.response?.data?.message || error?.message || '');
+      if (status === 403 || /练习时长上限|每日练习时长|今日已用尽|开通VIP/.test(message)) {
+        showPracticeQuotaBlockModal(message || undefined);
+        return false;
+      }
+    }
   }
 
   return true;

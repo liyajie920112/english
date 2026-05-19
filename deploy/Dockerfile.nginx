@@ -1,0 +1,32 @@
+FROM node:22-bullseye-slim AS builder
+
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+
+RUN corepack enable
+
+WORKDIR /app
+COPY . .
+
+ARG VITE_API_BASE_URL
+ARG VITE_SENTRY_DSN
+ARG VITE_SENTRY_ENVIRONMENT
+ARG VITE_APP_RELEASE
+
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+ENV VITE_SENTRY_DSN=${VITE_SENTRY_DSN}
+ENV VITE_SENTRY_ENVIRONMENT=${VITE_SENTRY_ENVIRONMENT}
+ENV VITE_APP_RELEASE=${VITE_APP_RELEASE}
+
+RUN pnpm install --frozen-lockfile
+RUN pnpm --filter @english/schemas build
+RUN pnpm --filter web build
+RUN pnpm --filter admin-next build
+
+FROM nginx:1.27-alpine
+
+COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
+COPY --from=builder /app/apps/web/dist /usr/share/nginx/html/web
+COPY --from=builder /app/apps/admin-next/dist /usr/share/nginx/html/admin
+
+EXPOSE 80 8080

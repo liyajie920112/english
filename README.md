@@ -55,3 +55,16 @@ pnpm dev
 - `development/test` 可开启 `AUTH_SMS_ALLOW_TEST_FALLBACK=true`，未配置腾讯云时回退 `AUTH_SMS_TEST_CODE`。
 - `production` 必须关闭回退（`false`），并完整配置腾讯云参数。
 - 短信模板变量顺序需与代码 `TemplateParamSet=[验证码, 有效分钟]` 保持一致。
+
+## 服务器部署（Docker Compose）
+
+已提供可直接使用的部署资产：
+
+- `deploy/docker-compose.yml`
+- `deploy/Dockerfile.api`
+- `deploy/Dockerfile.nginx`
+- `deploy/nginx/nginx.conf`
+- `deploy/deploy.sh`
+- `deploy/backup-postgres.sh`
+
+快速开始请看：`deploy/README.md`

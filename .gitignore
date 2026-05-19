@@ -16,3 +16,6 @@ _pf_parts
 downloads/*
 .DS_Store
 docs/*
+deploy/.env
+deploy/env/api.env
+deploy/backups/

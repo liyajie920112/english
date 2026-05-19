@@ -15,6 +15,7 @@ const navItems = [
   { to: '/courses', label: '课程管理', icon: 'lucide:book-open' },
   { to: '/course-import', label: '课程导入', icon: 'lucide:database-backup' },
   { to: '/daily-quotes', label: '每日金句', icon: 'lucide:sparkles' },
+  { to: '/legal-documents', label: '协议管理', icon: 'lucide:scroll-text' },
   { to: '/review-book', label: '复习池管理', icon: 'lucide:notebook-tabs' },
   { to: '/categories', label: '分类管理', icon: 'lucide:folder-tree' },
   { to: '/users', label: '用户管理', icon: 'lucide:users' },

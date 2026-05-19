@@ -4,6 +4,7 @@ import {
   TTS_VOICE_CODE_MAP,
   type AbnormalBehaviorReportInput,
   type LoginInput,
+  type LegalConsentInput,
   type RegisterInput,
   type ResetPasswordByCodeInput,
   type UpdateProfileInput,
@@ -25,6 +26,7 @@ import {
   verifyPassword,
 } from '../../lib/auth';
 import { SmsService } from './sms.service';
+import { LegalDocumentsService } from '../legal-documents/legal-documents.service';
 
 const AUTH_CODE_EXPIRE_MS = 5 * 60 * 1000;
 const AUTH_CODE_COOLDOWN_MS = 60 * 1000;
@@ -274,6 +276,7 @@ function publicUser(user: {
 export class AuthService {
   private mailTransporter: Transporter | null = null;
   private readonly smsService = new SmsService();
+  private readonly legalDocumentsService = new LegalDocumentsService();
 
   private buildAppConfig() {
     return {
@@ -282,6 +285,26 @@ export class AuthService {
       chapterSecureModeEnabled: env.chapterSecureModeEnabled,
       chapterSecureFallbackEnabled: env.chapterSecureForceFallback,
     };
+  }
+
+  private buildLegalHeaderContext(headers?: Record<string, string | undefined>) {
+    return {
+      'x-forwarded-for': headers?.['x-forwarded-for'],
+      'x-real-ip': headers?.['x-real-ip'],
+      'user-agent': headers?.['user-agent'],
+    };
+  }
+
+  private async resolveLegalStatusAfterAuth(
+    userId: number,
+    legalConsent?: LegalConsentInput,
+    headers?: Record<string, string | undefined>,
+  ) {
+    if (legalConsent) {
+      const result = await this.legalDocumentsService.consent(userId, legalConsent, this.buildLegalHeaderContext(headers));
+      return result.legalStatus;
+    }
+    return this.legalDocumentsService.getUserLegalStatus(userId);
   }
 
   private formatShanghaiDayKey(date: Date) {
@@ -775,14 +798,17 @@ export class AuthService {
     });
 
     const token = await this.createSession(user.id);
-    return { token, user: publicUser(user) };
+    return { token, user: publicUser(user), legalStatus: await this.legalDocumentsService.getUserLegalStatus(user.id) };
   }
 
   async login(dto: LoginInput) {
     return this.loginByPhonePassword({ account: dto.phone, password: dto.password });
   }
 
-  async registerByPhone(dto: { account: string; code: string; password: string }) {
+  async registerByPhone(
+    dto: { account: string; code: string; password: string; legalConsent?: LegalConsentInput },
+    headers?: Record<string, string | undefined>,
+  ) {
     const { account, accountType } = this.resolveAccount(dto.account);
     const accountHash = hashPhone(account);
     this.assertAuthCode(account, dto.code, accountType);
@@ -809,10 +835,17 @@ export class AuthService {
     });
 
     const token = await this.createSession(user.id);
-    return { token, user: publicUser(user) };
+    return {
+      token,
+      user: publicUser(user),
+      legalStatus: await this.resolveLegalStatusAfterAuth(user.id, dto.legalConsent, headers),
+    };
   }
 
-  async loginByPhonePassword(dto: { account: string; password: string }) {
+  async loginByPhonePassword(
+    dto: { account: string; password: string; legalConsent?: LegalConsentInput },
+    headers?: Record<string, string | undefined>,
+  ) {
     const { account, accountType } = this.resolveAccount(dto.account);
 
     const user = await this.findUserByAccount(account);
@@ -824,10 +857,17 @@ export class AuthService {
     await this.upgradeLegacyAccountStorage(user, account, accountType);
 
     const token = await this.createSession(user.id);
-    return { token, user: await this.getPublicUserById(user.id) };
+    return {
+      token,
+      user: await this.getPublicUserById(user.id),
+      legalStatus: await this.resolveLegalStatusAfterAuth(user.id, dto.legalConsent, headers),
+    };
   }
 
-  async loginByPhoneCode(dto: { account: string; code: string }) {
+  async loginByPhoneCode(
+    dto: { account: string; code: string; legalConsent?: LegalConsentInput },
+    headers?: Record<string, string | undefined>,
+  ) {
     const { account, accountType } = this.resolveAccount(dto.account);
     this.assertAuthCode(account, dto.code, accountType);
 
@@ -840,7 +880,11 @@ export class AuthService {
     await this.upgradeLegacyAccountStorage(user, account, accountType);
 
     const token = await this.createSession(user.id);
-    return { token, user: await this.getPublicUserById(user.id) };
+    return {
+      token,
+      user: await this.getPublicUserById(user.id),
+      legalStatus: await this.resolveLegalStatusAfterAuth(user.id, dto.legalConsent, headers),
+    };
   }
 
   async verifyResetCode(dto: VerifyResetCodeInput) {
@@ -900,6 +944,7 @@ export class AuthService {
     return {
       user: publicUser(user),
       appConfig: this.buildAppConfig(),
+      legalStatus: await this.legalDocumentsService.getUserLegalStatus(user.id),
     };
   }
 

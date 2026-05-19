@@ -228,9 +228,17 @@ export interface PracticeQuotaStatus {
   message: string | null;
 }
 
+export interface UserLegalStatus {
+  needsReconsent: boolean;
+  required: {
+    versionsByType: Record<string, string>;
+  };
+}
+
 export interface MeResponse {
   user: UserProfile;
   appConfig: AppConfig;
+  legalStatus?: UserLegalStatus;
 }
 
 export interface SecureChapterSessionTicket {
@@ -279,6 +287,19 @@ export interface CheckinVipResponse {
 export interface AuthPayload {
   token: string;
   user: UserProfile;
+  legalStatus?: UserLegalStatus;
+}
+
+export interface CaptchaChallengeResponse {
+  challengeId: string;
+  width: number;
+  height: number;
+  pieceSize: number;
+  pieceY: number;
+  sliderMax: number;
+  backgroundImage: string;
+  pieceImage: string;
+  expiresAt: string;
 }
 
 export interface ReviewBookItem {

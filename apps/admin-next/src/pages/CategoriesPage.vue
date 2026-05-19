@@ -32,15 +32,14 @@ const editingDescendantIds = computed(() => {
   return new Set(flattenCategoryTree(target?.children || []).map((item) => item.id));
 });
 
-const parentOptions = computed(() => [
-  { label: '无父级分类', value: null },
-  ...allCategoryRows.value
+const parentOptions = computed(() =>
+  allCategoryRows.value
     .filter((item) => item.id !== editing.value?.id && !editingDescendantIds.value.has(item.id))
     .map((item) => ({
       label: `${'　'.repeat(item.depth)}${item.name}`,
       value: item.id,
     })),
-]);
+);
 
 const saveMutation = useMutation({
   mutationFn: () => (editing.value ? courseCategoryApi.update(editing.value.id, form) : courseCategoryApi.create(form)),

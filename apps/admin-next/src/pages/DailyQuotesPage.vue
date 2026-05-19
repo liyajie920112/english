@@ -119,8 +119,8 @@ function openEdit(row: DailyQuote) {
     </header>
 
     <section class="page-card filters">
-      <NInput v-model:value="filters.from" type="date" />
-      <NInput v-model:value="filters.to" type="date" />
+      <NInput v-model:value="filters.from" placeholder="YYYY-MM-DD" />
+      <NInput v-model:value="filters.to" placeholder="YYYY-MM-DD" />
       <NButton @click="quotesQuery.refetch()">
         <template #icon><Icon icon="lucide:search" /></template>
         查询
@@ -171,7 +171,7 @@ function openEdit(row: DailyQuote) {
 
     <NModal v-model:show="showForm" preset="card" :title="editing ? '编辑金句' : '新增金句'" class="form-modal">
       <NForm label-placement="top">
-        <NFormItem label="日期"><NInput v-model:value="form.quoteDate" type="date" /></NFormItem>
+        <NFormItem label="日期"><NInput v-model:value="form.quoteDate" placeholder="YYYY-MM-DD" /></NFormItem>
         <NFormItem label="英文内容"><NInput v-model:value="form.englishText" type="textarea" :rows="3" /></NFormItem>
         <NFormItem label="中文内容"><NInput v-model:value="form.chineseText" type="textarea" :rows="3" /></NFormItem>
         <NFormItem label="作者"><NInput v-model:value="form.author" placeholder="可留空" /></NFormItem>
@@ -237,4 +237,3 @@ function openEdit(row: DailyQuote) {
   .two-cols { grid-template-columns: 1fr; }
 }
 </style>
-

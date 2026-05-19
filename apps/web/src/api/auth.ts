@@ -93,3 +93,42 @@ export async function reportAbnormalBehavior(data: AbnormalBehaviorReportInput) 
   const response = await http.post<{ success: boolean; action: string | null; type?: string }>('/auth/abnormal-behavior', data);
   return response.data;
 }
+
+export async function getLegalCurrent() {
+  const response = await http.get<{
+    terms: { id: number; docType: 'terms'; version: string; title: string; content: string; publishedAt: string | null } | null;
+    privacy: { id: number; docType: 'privacy'; version: string; title: string; content: string; publishedAt: string | null } | null;
+  }>('/legal/current');
+  return response.data;
+}
+
+export async function getLegalContent(docType: 'terms' | 'privacy') {
+  const response = await http.get<{
+    id: number;
+    docType: 'terms' | 'privacy';
+    version: string;
+    title: string;
+    content: string;
+    publishedAt: string | null;
+  }>(`/legal/${docType}`);
+  return response.data;
+}
+
+export async function getLegalStatus() {
+  const response = await http.get<{
+    needsReconsent: boolean;
+    required: { versionsByType: Record<string, string> };
+  }>('/auth/legal/status');
+  return response.data;
+}
+
+export async function submitLegalConsent(payload: { versionsByType: Record<string, string> }) {
+  const response = await http.post<{
+    success: boolean;
+    legalStatus: {
+      needsReconsent: boolean;
+      required: { versionsByType: Record<string, string> };
+    };
+  }>('/auth/legal/consent', payload);
+  return response.data;
+}

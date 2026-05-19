@@ -12,6 +12,8 @@ import PlazaView from '../views/plaza/PlazaView.vue';
 import AuthView from '../views/auth/AuthView.vue';
 import ReviewBookView from '../views/review/ReviewBookView.vue';
 import ProfileView from '../views/profile/ProfileView.vue';
+import LegalContentView from '../views/legal/LegalContentView.vue';
+import LegalConsentView from '../views/legal/LegalConsentView.vue';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -35,15 +37,17 @@ const router = createRouter({
     { path: '/profile', name: 'profile', component: ProfileView },
     { path: '/review-book', name: 'review-book', component: ReviewBookView },
     { path: '/plaza', name: 'plaza', component: PlazaView },
+    { path: '/legal/:docType(terms|privacy)', name: 'legal-content', component: LegalContentView, meta: { public: true } },
+    { path: '/legal-consent', name: 'legal-consent', component: LegalConsentView },
   ],
 });
 
 router.beforeEach(async (to) => {
-  const { ensureAuthLoaded, isAuthenticated } = useAuth();
+  const { ensureAuthLoaded, isAuthenticated, legalStatus } = useAuth();
   await ensureAuthLoaded();
 
   if (to.meta.public) {
-    if (to.name === 'login' && isAuthenticated.value) {
+    if (to.name === 'login' && isAuthenticated.value && !legalStatus.value?.needsReconsent) {
       return { name: 'HomeView' };
     }
     return true;
@@ -53,6 +57,13 @@ router.beforeEach(async (to) => {
     return {
       name: 'login',
       query: { redirect: to.fullPath },
+    };
+  }
+
+  if (legalStatus.value?.needsReconsent) {
+    return {
+      name: 'login',
+      query: { redirect: to.fullPath, reconsent: '1' },
     };
   }
 

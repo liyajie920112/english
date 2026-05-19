@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 import { useMutation, useQuery } from '@tanstack/vue-query';
 import { Icon } from '@iconify/vue';
 import { useMessage } from 'naive-ui';
+import type { UploadFileInfo } from 'naive-ui';
 import { courseApi, importApi } from '@/api/content';
 import type { CourseImportTaskStatus } from '@/api/types';
 import { resolveApiError } from '@/api/http';
@@ -92,8 +93,8 @@ const exportMutation = useMutation({
   onError: (error) => message.error(resolveApiError(error)),
 });
 
-function onSelectFile(payload: { fileList: Array<{ file?: File }> }) {
-  const picked = payload.fileList[0]?.file;
+function onSelectFile(fileList: UploadFileInfo[]) {
+  const picked = fileList[0]?.file;
   file.value = picked instanceof File ? picked : null;
 }
 

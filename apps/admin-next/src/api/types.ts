@@ -193,3 +193,18 @@ export interface CourseImportTaskStatus {
   createdAt: string;
   updatedAt: string;
 }
+
+export type LegalDocType = 'terms' | 'privacy';
+export type LegalDocStatus = 'draft' | 'published';
+
+export interface LegalDocument {
+  id: number;
+  docType: LegalDocType;
+  version: string;
+  title: string;
+  content: string;
+  status: LegalDocStatus;
+  publishedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

@@ -6,7 +6,7 @@ import BrandPanel from './components/BrandPanel.vue';
 import FeatureList from './components/FeatureList.vue';
 import LoginCard from './components/LoginCard.vue';
 import LoginTabs, { type LoginTabMode } from './components/LoginTabs.vue';
-import { sendPhoneCode } from '../../api/auth';
+import { getLegalCurrent, sendPhoneCode } from '../../api/auth';
 import { useAuth } from '../../composables/useAuth';
 
 type AuthMode = LoginTabMode | 'register';
@@ -14,8 +14,13 @@ type AgreementTarget = 'code-login' | 'password-login' | 'register';
 
 const router = useRouter();
 const route = useRoute();
-const { loginWithCode, loginWithPassword, registerWithPassword, verifyResetCodeForAccount, resetPasswordForAccount } =
-  useAuth();
+const {
+  loginWithCode,
+  loginWithPassword,
+  registerWithPassword,
+  verifyResetCodeForAccount,
+  resetPasswordForAccount,
+} = useAuth();
 
 const mode = ref<AuthMode>('password-login');
 const passwordSubMode = ref<'login' | 'verify-code' | 'reset-password'>('login');
@@ -35,6 +40,7 @@ const showRegisterPassword = ref(false);
 const showRegisterConfirmPassword = ref(false);
 const showResetPassword = ref(false);
 const showResetConfirmPassword = ref(false);
+const legalVersionsByType = ref<Record<string, string>>({});
 
 const codeLoginForm = ref({
   account: '',
@@ -97,11 +103,28 @@ const loginTabMode = computed<LoginTabMode>(() => (mode.value === 'register' ? '
 
 const cardTitle = computed(() => (mode.value === 'register' ? '创建小鸟英语账号' : '欢迎登录小鸟英语'));
 
-const cardSubtitle = computed(() => (mode.value === 'register' ? '填写信息，开启你的学习旅程' : '选择适合你的方式登录'));
+const needReconsent = computed(() => route.query.reconsent === '1');
+const cardSubtitle = computed(() => {
+  if (needReconsent.value) return '协议已更新，请先勾选同意后继续使用';
+  return mode.value === 'register' ? '填写信息，开启你的学习旅程' : '选择适合你的方式登录';
+});
 
 const forgotModalTitle = computed(() =>
   passwordSubMode.value === 'verify-code' ? '找回密码 - 验证身份' : '找回密码 - 设置新密码',
 );
+
+function buildLegalConsentPayload() {
+  return Object.keys(legalVersionsByType.value).length > 0 ? { versionsByType: legalVersionsByType.value } : undefined;
+}
+
+function ensureLegalConsentPayload() {
+  const payload = buildLegalConsentPayload();
+  if (!payload) {
+    errorMessage.value = '协议版本加载失败，请刷新页面后重试';
+    return null;
+  }
+  return payload;
+}
 
 function openAgreementConfirm(target: AgreementTarget) {
   agreementConfirmTarget.value = target;
@@ -220,7 +243,9 @@ async function doSubmitCodeLogin() {
   errorMessage.value = '';
   successMessage.value = '';
   try {
-    await loginWithCode(codeLoginForm.value.account, codeLoginForm.value.code);
+    const legalConsent = ensureLegalConsentPayload();
+    if (!legalConsent) return;
+    await loginWithCode(codeLoginForm.value.account, codeLoginForm.value.code, legalConsent);
     router.replace(redirectTo.value);
   } catch (error: any) {
     const message = error?.response?.data?.message || '登录失败，请检查手机号/邮箱和验证码';
@@ -247,7 +272,13 @@ async function doSubmitPasswordLogin() {
   errorMessage.value = '';
   successMessage.value = '';
   try {
-    await loginWithPassword(passwordLoginForm.value.account, passwordLoginForm.value.password);
+    const legalConsent = ensureLegalConsentPayload();
+    if (!legalConsent) return;
+    await loginWithPassword(
+      passwordLoginForm.value.account,
+      passwordLoginForm.value.password,
+      legalConsent,
+    );
     router.replace(redirectTo.value);
   } catch (error: any) {
     const message = error?.response?.data?.message || '登录失败，请检查手机号/邮箱和密码';
@@ -290,11 +321,14 @@ async function doSubmitRegister() {
   errorMessage.value = '';
   successMessage.value = '';
   try {
+    const legalConsent = ensureLegalConsentPayload();
+    if (!legalConsent) return;
     await registerWithPassword({
       account: registerForm.value.account,
       code: registerForm.value.code,
       password: registerForm.value.password,
       confirmPassword: registerForm.value.confirmPassword,
+      legalConsent,
     });
     router.replace(redirectTo.value);
   } catch (error: any) {
@@ -525,6 +559,17 @@ onBeforeUnmount(() => {
     smsCountdownTimer = null;
   }
 });
+
+getLegalCurrent()
+  .then((docs) => {
+    const versions: Record<string, string> = {};
+    if (docs.terms?.version) versions.terms = docs.terms.version;
+    if (docs.privacy?.version) versions.privacy = docs.privacy.version;
+    legalVersionsByType.value = versions;
+  })
+  .catch(() => {
+    legalVersionsByType.value = {};
+  });
 </script>
 
 <template>
@@ -719,9 +764,9 @@ onBeforeUnmount(() => {
                 <input v-model="agreedPasswordLogin" type="checkbox" />
                 <span>
                   已阅读并同意
-                  <a href="#">服务条款</a>
+                  <a href="/legal/terms" target="_blank" rel="noopener">服务条款</a>
                   与
-                  <a href="#">隐私政策</a>
+                  <a href="/legal/privacy" target="_blank" rel="noopener">隐私政策</a>
                 </span>
               </label>
 
@@ -762,9 +807,9 @@ onBeforeUnmount(() => {
                 <input v-model="agreedCodeLogin" type="checkbox" />
                 <span>
                   已阅读并同意
-                  <a href="#">服务条款</a>
+                  <a href="/legal/terms" target="_blank" rel="noopener">服务条款</a>
                   与
-                  <a href="#">隐私政策</a>
+                  <a href="/legal/privacy" target="_blank" rel="noopener">隐私政策</a>
                 </span>
               </label>
 
@@ -847,9 +892,9 @@ onBeforeUnmount(() => {
                 <input v-model="agreedRegister" type="checkbox" />
                 <span>
                   已阅读并同意
-                  <a href="#">服务条款</a>
+                  <a href="/legal/terms" target="_blank" rel="noopener">服务条款</a>
                   与
-                  <a href="#">隐私政策</a>
+                  <a href="/legal/privacy" target="_blank" rel="noopener">隐私政策</a>
                 </span>
               </label>
 

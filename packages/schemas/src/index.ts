@@ -36,6 +36,18 @@ export const ABNORMAL_ACTION = {
 } as const;
 export type AbnormalAction = (typeof ABNORMAL_ACTION)[keyof typeof ABNORMAL_ACTION];
 
+export const LEGAL_DOC_TYPE = {
+  TERMS: 'terms',
+  PRIVACY: 'privacy',
+} as const;
+export type LegalDocType = (typeof LEGAL_DOC_TYPE)[keyof typeof LEGAL_DOC_TYPE];
+
+export const LEGAL_DOC_STATUS = {
+  DRAFT: 'draft',
+  PUBLISHED: 'published',
+} as const;
+export type LegalDocStatus = (typeof LEGAL_DOC_STATUS)[keyof typeof LEGAL_DOC_STATUS];
+
 const FIELD_LABELS: Record<string, string> = {
   id: 'ID',
   name: '名称',
@@ -576,14 +588,33 @@ export const loginSchema = z.object({
   password: passwordSchema,
 });
 
+export const legalConsentPayloadSchema = z.object({
+  versionsByType: z
+    .record(
+      z
+        .string()
+        .trim()
+        .min(1, { message: '协议类型不能为空' })
+        .max(40, { message: '协议类型长度不能超过40个字符' }),
+      z
+        .string({ error: '版本号不能为空' })
+        .trim()
+        .min(1, { message: '版本号不能为空' })
+        .max(40, { message: '版本号长度不能超过40个字符' }),
+    )
+    .refine((value) => Object.keys(value).length > 0, { message: '至少需要提交一个协议版本' }),
+});
+
 export const phonePasswordLoginSchema = z.object({
   account: accountSchema,
   password: passwordSchema,
+  legalConsent: legalConsentPayloadSchema.optional(),
 });
 
 export const phoneCodeLoginSchema = z.object({
   account: accountSchema,
   code: codeSchema,
+  legalConsent: legalConsentPayloadSchema.optional(),
 });
 
 export const phoneSendCodeSchema = z.object({
@@ -608,6 +639,7 @@ export const phoneRegisterSchema = z
     code: codeSchema,
     password: passwordSchema,
     confirmPassword: passwordSchema,
+    legalConsent: legalConsentPayloadSchema.optional(),
   })
   .superRefine((value, ctx) => {
     if (value.password !== value.confirmPassword) {
@@ -771,6 +803,57 @@ export const dailyQuoteSourceSchema = z.enum(['ai', 'manual'], {
 export const dailyQuoteStatusSchema = z.enum(['active', 'disabled'], {
   error: '状态取值不合法',
 });
+
+export const legalDocTypeSchema = z.enum(
+  Object.values(LEGAL_DOC_TYPE) as [LegalDocType, ...LegalDocType[]],
+  { error: '协议类型取值不合法' },
+);
+
+export const legalDocStatusSchema = z.enum(
+  Object.values(LEGAL_DOC_STATUS) as [LegalDocStatus, ...LegalDocStatus[]],
+  { error: '协议状态取值不合法' },
+);
+
+export const legalVersionSchema = z
+  .string({ error: '版本号不能为空' })
+  .trim()
+  .min(1, { message: '版本号不能为空' })
+  .max(40, { message: '版本号长度不能超过40个字符' });
+
+export const legalListQuerySchema = z
+  .object({
+    docType: legalDocTypeSchema.optional(),
+    status: legalDocStatusSchema.optional(),
+  })
+  .strict();
+
+export const createLegalDocumentSchema = z.object({
+  docType: legalDocTypeSchema,
+  version: legalVersionSchema,
+  title: requiredString('标题', 120),
+  content: requiredString('协议内容', 50000),
+  status: legalDocStatusSchema.optional(),
+});
+
+export const updateLegalDocumentSchema = z
+  .object({
+    version: legalVersionSchema.optional(),
+    title: requiredString('标题', 120).optional(),
+    content: requiredString('协议内容', 50000).optional(),
+    status: legalDocStatusSchema.optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: '至少需要一个更新字段',
+  });
+
+export const legalConsentSchema = z.union([
+  legalConsentPayloadSchema,
+  z.object({
+    termsVersion: legalVersionSchema,
+    privacyVersion: legalVersionSchema,
+  }),
+]);
 
 export const dailyQuoteListQuerySchema = z
   .object({
@@ -945,6 +1028,12 @@ export type DailyQuoteStatus = z.infer<typeof dailyQuoteStatusSchema>;
 export type DailyQuoteListQuery = z.infer<typeof dailyQuoteListQuerySchema>;
 export type CreateDailyQuoteInput = z.infer<typeof createDailyQuoteSchema>;
 export type UpdateDailyQuoteInput = z.infer<typeof updateDailyQuoteSchema>;
+export type LegalDocTypeInput = z.infer<typeof legalDocTypeSchema>;
+export type LegalDocStatusInput = z.infer<typeof legalDocStatusSchema>;
+export type LegalListQuery = z.infer<typeof legalListQuerySchema>;
+export type CreateLegalDocumentInput = z.infer<typeof createLegalDocumentSchema>;
+export type UpdateLegalDocumentInput = z.infer<typeof updateLegalDocumentSchema>;
+export type LegalConsentInput = z.infer<typeof legalConsentSchema>;
 export type CreateLearnedCourseInput = z.infer<typeof createLearnedCourseSchema>;
 export type CreateLearnedCourseByPublicIdInput = z.infer<typeof createLearnedCourseByPublicIdSchema>;
 export type CreateCourseRequestInput = z.infer<typeof createCourseRequestSchema>;

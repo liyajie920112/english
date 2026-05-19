@@ -11,7 +11,8 @@ import {
   verifyResetCode,
   updateCurrentUser,
 } from '../api/auth';
-import type { AppConfig, CheckinPanel, UserProfile } from '../api/types';
+type LoginLegalConsentPayload = { versionsByType: Record<string, string> };
+import type { AppConfig, CheckinPanel, UserLegalStatus, UserProfile } from '../api/types';
 
 export const AUTH_TOKEN_KEY = 'english_auth_token';
 
@@ -22,6 +23,10 @@ const DEFAULT_APP_CONFIG: AppConfig = {
   dailyQuotaEnabled: true,
 };
 const appConfig = ref<AppConfig>(DEFAULT_APP_CONFIG);
+const legalStatus = ref<UserLegalStatus>({
+  needsReconsent: false,
+  required: { versionsByType: {} },
+});
 const authLoaded = ref(false);
 let loadingPromise: Promise<void> | null = null;
 
@@ -40,6 +45,7 @@ export function clearAuth() {
   persistToken(null);
   currentUser.value = null;
   appConfig.value = DEFAULT_APP_CONFIG;
+  legalStatus.value = { needsReconsent: false, required: { versionsByType: {} } };
   authLoaded.value = true;
 }
 
@@ -54,6 +60,7 @@ async function loadCurrentUserInternal() {
     const payload = await getCurrentUser();
     currentUser.value = payload.user;
     appConfig.value = payload.appConfig || DEFAULT_APP_CONFIG;
+    legalStatus.value = payload.legalStatus || { needsReconsent: false, required: { versionsByType: {} } };
   } catch {
     clearAuth();
     return;
@@ -73,20 +80,22 @@ export function useAuth() {
     await loadingPromise;
   }
 
-  async function loginWithPassword(account: string, password: string) {
-    const payload = await loginByPhonePassword({ account, password });
+  async function loginWithPassword(account: string, password: string, legalConsent?: LoginLegalConsentPayload) {
+    const payload = await loginByPhonePassword({ account, password, legalConsent });
     persistToken(payload.token);
     currentUser.value = payload.user;
     appConfig.value = DEFAULT_APP_CONFIG;
+    legalStatus.value = payload.legalStatus || { needsReconsent: false, required: { versionsByType: {} } };
     authLoaded.value = true;
     return payload.user;
   }
 
-  async function loginWithCode(account: string, code: string) {
-    const payload = await loginByPhoneCode({ account, code });
+  async function loginWithCode(account: string, code: string, legalConsent?: LoginLegalConsentPayload) {
+    const payload = await loginByPhoneCode({ account, code, legalConsent });
     persistToken(payload.token);
     currentUser.value = payload.user;
     appConfig.value = DEFAULT_APP_CONFIG;
+    legalStatus.value = payload.legalStatus || { needsReconsent: false, required: { versionsByType: {} } };
     authLoaded.value = true;
     return payload.user;
   }
@@ -96,11 +105,13 @@ export function useAuth() {
     code: string;
     password: string;
     confirmPassword: string;
+    legalConsent?: LoginLegalConsentPayload;
   }) {
     const payload = await registerByPhone(input);
     persistToken(payload.token);
     currentUser.value = payload.user;
     appConfig.value = DEFAULT_APP_CONFIG;
+    legalStatus.value = payload.legalStatus || { needsReconsent: false, required: { versionsByType: {} } };
     authLoaded.value = true;
     return payload.user;
   }
@@ -184,6 +195,7 @@ export function useAuth() {
     token: computed(() => token.value),
     currentUser: computed(() => currentUser.value),
     appConfig: computed(() => appConfig.value),
+    legalStatus: computed(() => legalStatus.value),
     isAuthenticated: computed(() => Boolean(token.value && currentUser.value)),
     authLoaded: computed(() => authLoaded.value),
     ensureAuthLoaded,
@@ -198,5 +210,8 @@ export function useAuth() {
     loadCheckinPanel,
     logoutUser,
     clearAuth,
+    setLegalStatus: (value: UserLegalStatus) => {
+      legalStatus.value = value;
+    },
   };
 }

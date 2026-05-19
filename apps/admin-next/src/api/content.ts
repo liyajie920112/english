@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { AdminReviewItem, BatchSplitUnit, Chapter, Course, CourseCategory, CourseImportTaskStatus, DailyQuote, GrammarUnit, LearningUnit, Sentence, SentenceWordMeta, TtsProviderOption, TtsProviderType, TtsVoiceOption, User } from './types';
+import type { AdminReviewItem, BatchSplitUnit, Chapter, Course, CourseCategory, CourseImportTaskStatus, DailyQuote, GrammarUnit, LearningUnit, LegalDocument, Sentence, SentenceWordMeta, TtsProviderOption, TtsProviderType, TtsVoiceOption, User } from './types';
 
 export const userApi = {
   list: async () => (await http.get<User[]>('/users')).data,
@@ -219,6 +219,28 @@ export const dailyQuoteApi = {
       }>('/admin/daily-quotes/bootstrap')
     ).data,
   getToday: async () => (await http.get<DailyQuote>('/daily-quote/today')).data,
+};
+
+export const legalApi = {
+  list: async (params?: { docType?: 'terms' | 'privacy'; status?: 'draft' | 'published' }) =>
+    (await http.get<LegalDocument[]>('/admin/legal-documents', { params })).data,
+  create: async (payload: {
+    docType: 'terms' | 'privacy';
+    version: string;
+    title: string;
+    content: string;
+    status?: 'draft' | 'published';
+  }) => (await http.post<LegalDocument>('/admin/legal-documents', payload)).data,
+  update: async (
+    id: number,
+    payload: Partial<{
+      version: string;
+      title: string;
+      content: string;
+      status?: 'draft' | 'published';
+    }>,
+  ) => (await http.patch<LegalDocument>(`/admin/legal-documents/${id}`, payload)).data,
+  publish: async (id: number) => (await http.post<LegalDocument>(`/admin/legal-documents/${id}/publish`)).data,
 };
 
 export const reviewBookApi = {

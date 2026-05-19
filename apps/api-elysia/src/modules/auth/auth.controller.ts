@@ -29,15 +29,27 @@ export function authController(service: AuthService) {
     app
       .post('/register', ({ body }) => service.register(parseOrThrow<RegisterInput>(registerSchema, body)))
       .post('/sms-code', ({ body }) => service.sendSmsCode(parseOrThrow<PhoneSendCodeInput>(phoneSendCodeSchema, body)))
-      .post('/register/phone', ({ body }) =>
-        service.registerByPhone(parseOrThrow<PhoneRegisterInput>(phoneRegisterSchema, body)),
+      .post('/register/phone', ({ body, headers }) =>
+        service.registerByPhone(parseOrThrow<PhoneRegisterInput>(phoneRegisterSchema, body), {
+          'x-forwarded-for': headers['x-forwarded-for'],
+          'x-real-ip': headers['x-real-ip'],
+          'user-agent': headers['user-agent'],
+        }),
       )
       .post('/login', ({ body }) => service.login(parseOrThrow<LoginInput>(loginSchema, body)))
-      .post('/login/password', ({ body }) =>
-        service.loginByPhonePassword(parseOrThrow<PhonePasswordLoginInput>(phonePasswordLoginSchema, body)),
+      .post('/login/password', ({ body, headers }) =>
+        service.loginByPhonePassword(parseOrThrow<PhonePasswordLoginInput>(phonePasswordLoginSchema, body), {
+          'x-forwarded-for': headers['x-forwarded-for'],
+          'x-real-ip': headers['x-real-ip'],
+          'user-agent': headers['user-agent'],
+        }),
       )
-      .post('/login/code', ({ body }) =>
-        service.loginByPhoneCode(parseOrThrow<PhoneCodeLoginInput>(phoneCodeLoginSchema, body)),
+      .post('/login/code', ({ body, headers }) =>
+        service.loginByPhoneCode(parseOrThrow<PhoneCodeLoginInput>(phoneCodeLoginSchema, body), {
+          'x-forwarded-for': headers['x-forwarded-for'],
+          'x-real-ip': headers['x-real-ip'],
+          'user-agent': headers['user-agent'],
+        }),
       )
       .post('/password-reset/verify-code', ({ body }) =>
         service.verifyResetCode(parseOrThrow<VerifyResetCodeInput>(verifyResetCodeSchema, body)),

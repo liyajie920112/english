@@ -581,7 +581,7 @@ getLegalCurrent()
     >
       <div class="agreement-dialog">
         <h3>确认同意条款</h3>
-        <p>继续登录或注册前，需要先确认已阅读并同意服务条款与隐私政策。</p>
+        <p>继续登录或注册前，需要先确认已阅读并同意用户协议与隐私政策。</p>
         <div class="mt-6 flex justify-end gap-3">
           <button type="button" class="dialog-btn is-ghost" @click="cancelAgreementConfirm">取消</button>
           <button type="button" class="dialog-btn is-primary" @click="confirmAgreementAndContinue">确认并继续</button>
@@ -764,7 +764,7 @@ getLegalCurrent()
                 <input v-model="agreedPasswordLogin" type="checkbox" />
                 <span>
                   已阅读并同意
-                  <a href="/legal/terms" target="_blank" rel="noopener">服务条款</a>
+                  <a href="/legal/terms" target="_blank" rel="noopener">用户协议</a>
                   与
                   <a href="/legal/privacy" target="_blank" rel="noopener">隐私政策</a>
                 </span>
@@ -807,7 +807,7 @@ getLegalCurrent()
                 <input v-model="agreedCodeLogin" type="checkbox" />
                 <span>
                   已阅读并同意
-                  <a href="/legal/terms" target="_blank" rel="noopener">服务条款</a>
+                  <a href="/legal/terms" target="_blank" rel="noopener">用户协议</a>
                   与
                   <a href="/legal/privacy" target="_blank" rel="noopener">隐私政策</a>
                 </span>
@@ -892,7 +892,7 @@ getLegalCurrent()
                 <input v-model="agreedRegister" type="checkbox" />
                 <span>
                   已阅读并同意
-                  <a href="/legal/terms" target="_blank" rel="noopener">服务条款</a>
+                  <a href="/legal/terms" target="_blank" rel="noopener">用户协议</a>
                   与
                   <a href="/legal/privacy" target="_blank" rel="noopener">隐私政策</a>
                 </span>

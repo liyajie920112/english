@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DEPLOY_DIR="$ROOT_DIR/deploy"
 BRANCH="${1:-}"
+LOCAL_PREBUILD="${LOCAL_PREBUILD:-0}"
 
 cd "$ROOT_DIR"
 
@@ -34,16 +35,22 @@ else
   echo "[1/9] 跳过 git checkout/pull（使用当前工作区）"
 fi
 
-echo "[2/9] 依赖安装"
-pnpm install --frozen-lockfile
+if [ "$LOCAL_PREBUILD" = "1" ]; then
+  echo "[2/9] 本地依赖安装（LOCAL_PREBUILD=1）"
+  pnpm install --frozen-lockfile
 
-echo "[3/9] 构建 shared schemas"
-pnpm --filter @english/schemas build
+  echo "[3/9] 本地构建 shared schemas（LOCAL_PREBUILD=1）"
+  pnpm --filter @english/schemas build
 
-echo "[4/9] 构建 api/web/admin-next"
-pnpm --filter api-elysia build
-pnpm --filter web build
-pnpm --filter admin-next build
+  echo "[4/9] 本地构建 api/web/admin-next（LOCAL_PREBUILD=1）"
+  pnpm --filter api-elysia build
+  pnpm --filter web build
+  pnpm --filter admin-next build
+else
+  echo "[2/9] 跳过本地预构建（LOCAL_PREBUILD=${LOCAL_PREBUILD}）"
+  echo "[3/9] 依赖与构建将在 Docker build 阶段完成"
+  echo "[4/9] 如需保留旧流程，可用 LOCAL_PREBUILD=1 ./deploy/deploy.sh"
+fi
 
 echo "[5/9] 构建容器镜像"
 docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" build

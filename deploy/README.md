@@ -4,7 +4,7 @@
 
 - Linux 服务器（建议 Ubuntu 22.04+）
 - 已安装 `docker`、`docker compose`、`git`
-- 已安装 `node 22`、`pnpm 10`（用于发布脚本中的本机构建）
+- 可选安装 `node 22`、`pnpm 10`（仅当你要开启本地预构建检查时需要）
 
 ## 2. 初始化部署配置
 
@@ -45,6 +45,14 @@ chmod +x deploy/deploy.sh deploy/backup-postgres.sh deploy/restore-postgres.sh
 
 ```bash
 ./deploy/deploy.sh
+```
+
+默认会跳过本地 `pnpm install/build`，直接走 Docker 构建，避免重复安装依赖导致发布变慢。
+
+如需在发布前先做一次本地预构建检查，可临时开启：
+
+```bash
+LOCAL_PREBUILD=1 ./deploy/deploy.sh
 ```
 
 ## 5. 数据库备份

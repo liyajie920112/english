@@ -26,4 +26,4 @@ RUN pnpm --filter api-elysia build
 WORKDIR /app/apps/api-elysia
 EXPOSE 3000
 
-CMD ["node", "dist/index.js"]
+CMD ["node", "--import", "tsx", "dist/index.js"]

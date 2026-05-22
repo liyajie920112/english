@@ -16,3 +16,4 @@ _pf_parts
 downloads/*
 .DS_Store
 docs/*
+api.env

@@ -1,0 +1,68 @@
+# 服务器发布说明（Docker Compose）
+
+## 1. 准备环境
+
+- Linux 服务器（建议 Ubuntu 22.04+）
+- 已安装 `docker`、`docker compose`、`git`
+- 已安装 `node 22`、`pnpm 10`（用于发布脚本中的本机构建）
+
+## 2. 初始化部署配置
+
+在项目根目录执行：
+
+```bash
+cp deploy/.env.example deploy/.env
+cp deploy/env/api.env.example deploy/env/api.env
+```
+
+然后编辑：
+
+- `deploy/.env`
+- `deploy/env/api.env`
+
+> 说明：生产密钥只放这两个文件，不要提交到 Git。
+
+## 3. 首次部署
+
+```bash
+chmod +x deploy/deploy.sh deploy/backup-postgres.sh deploy/restore-postgres.sh
+./deploy/deploy.sh
+```
+
+如果需要发布前自动拉指定分支（要求工作区无改动）：
+
+```bash
+./deploy/deploy.sh dev-style
+```
+
+部署完成后访问：
+
+- Web: `http://<服务器IP>/`
+- Admin Next: `http://<服务器IP>:8080/`
+- API Health: `http://<服务器IP>/api/`
+
+## 4. 后续发版
+
+```bash
+./deploy/deploy.sh
+```
+
+## 5. 数据库备份
+
+手动备份：
+
+```bash
+./deploy/backup-postgres.sh
+```
+
+恢复（谨慎）：
+
+```bash
+./deploy/restore-postgres.sh deploy/backups/postgres/<文件名>.sql.gz
+```
+
+## 6. 推荐 cron（每日自动备份）
+
+```bash
+0 3 * * * cd /srv/english && /bin/bash ./deploy/backup-postgres.sh >> /var/log/english-backup.log 2>&1
+```

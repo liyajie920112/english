@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import UserSettingsModal from './UserSettingsModal.vue';
 import { useAuth } from '../composables/useAuth';
+import { useAppVersionNotifier } from '../composables/useAppVersionNotifier';
 import { useTheme, type ThemeMode } from '../composables/useTheme';
 import { getMembershipTierLabel } from '../config/membership';
 
@@ -21,6 +22,7 @@ const props = withDefaults(
 const router = useRouter();
 const { themeMode, setThemeMode, resolvedTheme } = useTheme();
 const { currentUser, logoutUser } = useAuth();
+const { hasUpdate, refreshToLatest } = useAppVersionNotifier();
 const logoSrc = '/logo/xiaoniao-logo.png';
 const logoTextSrc = computed(() =>
   resolvedTheme.value === 'dark' ? '/logo/xiaoniao-text-white.png' : '/logo/xiaoniao-text-black.png',
@@ -233,6 +235,16 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
+      </div>
+
+      <div v-if="hasUpdate" class="app-version-banner">
+        <div class="flex min-w-0 items-center gap-2">
+          <Icon icon="solar:refresh-circle-linear" class="text-base" />
+          <span class="truncate text-sm font-semibold">发现新版本，请刷新页面获取最新功能</span>
+        </div>
+        <button type="button" class="btn btn-xs rounded-lg border-0 bg-white/90 text-[#d86b4d] hover:bg-white" @click="refreshToLatest">
+          立即刷新
+        </button>
       </div>
 
       <div
@@ -503,6 +515,25 @@ onBeforeUnmount(() => {
   background: var(--color-base-200);
   border: 0;
   box-shadow: none;
+}
+
+.app-version-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 12px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #ffd8cc;
+  background: linear-gradient(120deg, #fff3ee 0%, #ffe9df 100%);
+  color: #9a4c37;
+}
+
+:global(:root[data-theme='dark'] .app-version-banner) {
+  border-color: color-mix(in srgb, #ff7a59 50%, transparent);
+  background: color-mix(in srgb, #ff7a59 16%, var(--color-base-200));
+  color: #ffd4c8;
 }
 
 .profile-pop-enter-active,

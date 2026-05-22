@@ -9,11 +9,13 @@ import { initPronunciationPreference } from './composables/usePronunciationPrefe
 import { initWebSentry } from './lib/sentry';
 import { initAgentationToolbar } from './lib/agentation';
 import { initAbnormalBehaviorGuard } from './composables/useAbnormalBehaviorGuard';
+import { initAppVersionNotifier } from './composables/useAppVersionNotifier';
 
 initTheme();
 initFontPreference();
 initPronunciationPreference();
 initAbnormalBehaviorGuard();
+initAppVersionNotifier(router);
 const app = createApp(App);
 
 initWebSentry(app, router);

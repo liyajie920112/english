@@ -63,3 +63,13 @@
 3. 温暖但克制：保留暖色和亲和力，但避免页面变成运营海报或重营销视觉。
 4. 稳定的内容骨架：尽量通过强调强弱变化来引导，而不是频繁改变布局结构。
 5. 操作要直接：弹窗、卡片、设置入口都应让用户一眼知道点哪里、下一步会发生什么。
+
+## Command Output
+
+Protect context usage. **Any command with unknown or potentially large output must be byte-capped.**
+
+Default pattern:
+
+```bash
+COMMAND 2>&1 | head -c 4000
+```

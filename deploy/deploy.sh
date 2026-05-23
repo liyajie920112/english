@@ -25,6 +25,11 @@ if [ ! -f "$DEPLOY_DIR/env/api.env" ]; then
   echo "缺少 $DEPLOY_DIR/env/api.env"
   exit 1
 fi
+if ! grep -q '^DATABASE_URL=postgresql://' "$DEPLOY_DIR/env/api.env"; then
+  echo "缺少或未正确配置 DATABASE_URL（需以 postgresql:// 开头）"
+  echo "请在 $DEPLOY_DIR/env/api.env 中配置服务器 PostgreSQL 内网连接串。"
+  exit 1
+fi
 
 if [ -n "$BRANCH" ]; then
   echo "[1/9] 拉取代码分支: $BRANCH"
@@ -55,8 +60,8 @@ fi
 echo "[5/9] 构建容器镜像"
 docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" build
 
-echo "[6/9] 启动数据库与 Redis"
-docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" up -d postgres redis
+echo "[6/9] 启动 Redis"
+docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" up -d redis
 
 echo "[7/9] 执行安全迁移（不会删除现有数据）"
 docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" run --rm api pnpm exec prisma migrate deploy
@@ -65,6 +70,6 @@ echo "[8/9] 启动 api 与 nginx"
 docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" up -d api nginx
 
 echo "[9/9] 发布完成，请进行烟测"
-echo "- Web:   http://<服务器IP>/"
-echo "- Admin: http://<服务器IP>:8080/"
+echo "- Web:   http://english.liyajie.cn"
+echo "- Admin: http://admin.liyajie.cn"
 echo "- API:   http://<服务器IP>/api/"

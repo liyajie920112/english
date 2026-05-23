@@ -20,6 +20,8 @@ cp deploy/env/api.env.example deploy/env/api.env
 - `deploy/.env`
 - `deploy/env/api.env`
 
+其中 `NGINX_HTTP_PORT` 用于控制 nginx 对宿主机暴露端口（默认 `8081`）。
+
 > 说明：生产密钥只放这两个文件，不要提交到 Git。
 
 ## 3. 首次部署
@@ -37,9 +39,11 @@ chmod +x deploy/deploy.sh deploy/backup-postgres.sh deploy/restore-postgres.sh
 
 部署完成后访问：
 
-- Web: `http://<服务器IP>/`
-- Admin Next: `http://<服务器IP>:8080/`
+- Web: `http://english.liyajie.cn`（`Host=english.liyajie.cn`）
+- Admin Next: `http://admin.liyajie.cn`（`Host=admin.liyajie.cn`）
 - API Health: `http://<服务器IP>/api/`
+
+> 如果希望域名直接走 `80` 端口，可在 `deploy/.env` 里设置 `NGINX_HTTP_PORT=80`。
 
 ## 4. 后续发版
 

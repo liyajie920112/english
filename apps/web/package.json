@@ -4,8 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port 5179",
-    "build": "pnpm --filter @english/schemas build && vue-tsc --noEmit && vite build",
+    "generate:landing": "node ./scripts/generate-landing.js",
+    "dev": "pnpm run generate:landing && vite --port 5179",
+    "build": "pnpm run generate:landing && pnpm --filter @english/schemas build && vue-tsc --noEmit && vite build",
     "lint": "eslint \"src/**/*.{ts,vue}\""
   },
   "dependencies": {

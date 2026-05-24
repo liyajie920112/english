@@ -117,15 +117,6 @@ function buildLegalConsentPayload() {
   return Object.keys(legalVersionsByType.value).length > 0 ? { versionsByType: legalVersionsByType.value } : undefined;
 }
 
-function ensureLegalConsentPayload() {
-  const payload = buildLegalConsentPayload();
-  if (!payload) {
-    errorMessage.value = '协议版本加载失败，请刷新页面后重试';
-    return null;
-  }
-  return payload;
-}
-
 function openAgreementConfirm(target: AgreementTarget) {
   agreementConfirmTarget.value = target;
   agreementConfirmVisible.value = true;
@@ -243,8 +234,7 @@ async function doSubmitCodeLogin() {
   errorMessage.value = '';
   successMessage.value = '';
   try {
-    const legalConsent = ensureLegalConsentPayload();
-    if (!legalConsent) return;
+    const legalConsent = buildLegalConsentPayload();
     await loginWithCode(codeLoginForm.value.account, codeLoginForm.value.code, legalConsent);
     router.replace(redirectTo.value);
   } catch (error: any) {
@@ -272,8 +262,7 @@ async function doSubmitPasswordLogin() {
   errorMessage.value = '';
   successMessage.value = '';
   try {
-    const legalConsent = ensureLegalConsentPayload();
-    if (!legalConsent) return;
+    const legalConsent = buildLegalConsentPayload();
     await loginWithPassword(
       passwordLoginForm.value.account,
       passwordLoginForm.value.password,
@@ -321,8 +310,7 @@ async function doSubmitRegister() {
   errorMessage.value = '';
   successMessage.value = '';
   try {
-    const legalConsent = ensureLegalConsentPayload();
-    if (!legalConsent) return;
+    const legalConsent = buildLegalConsentPayload();
     await registerWithPassword({
       account: registerForm.value.account,
       code: registerForm.value.code,

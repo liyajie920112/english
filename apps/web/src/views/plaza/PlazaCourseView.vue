@@ -9,10 +9,8 @@ import {
   getLearnedCourses,
   getMyChapterProgress,
   removeLearnedCourse,
-  resetChapterProgress,
 } from '../../api/content';
 import type { Chapter, ChapterProgress, Course, CourseCategoryTreeNode, PracticeMode } from '../../api/types';
-import PracticeModeModal from './components/PracticeModeModal.vue';
 import WebShell from '../../components/WebShell.vue';
 import { writePracticeLaunch } from '../../utils/practiceLaunch';
 
@@ -27,9 +25,7 @@ const joiningCourse = ref(false);
 const removingCourse = ref(false);
 const removeConfirmVisible = ref(false);
 const shareCopied = ref(false);
-const startPromptVisible = ref(false);
-const pendingChapterPublicId = ref<string | null>(null);
-const pendingPracticeMode = ref<'translate' | 'dictation' | 'listening' | 'puzzle'>('translate');
+const lastPracticeModeStorageKey = 'english.practice.lastMode.v1';
 
 const chapterCount = computed(() => course.value?.chapters?.length || 0);
 const headerBreadcrumb = computed(() => ({
@@ -41,15 +37,6 @@ const orderedChapters = computed(() =>
   [...(course.value?.chapters || [])].sort((a, b) => a.order - b.order || a.publicId.localeCompare(b.publicId)),
 );
 const firstChapter = computed(() => orderedChapters.value[0] || null);
-const pendingChapter = computed(() => {
-  if (!pendingChapterPublicId.value) return null;
-  return orderedChapters.value.find((chapter) => chapter.publicId === pendingChapterPublicId.value) || null;
-});
-const pendingChapterProgress = computed(() => {
-  if (!pendingChapterPublicId.value) return null;
-  return chapterProgress.value.find((item) => item.chapterPublicId === pendingChapterPublicId.value) || null;
-});
-
 const coursePublicId = computed(() => String(route.params.coursePublicId || ''));
 const isLearnedCourse = computed(() => (course.value ? learnedCourseIds.value.has(course.value.publicId) : false));
 const totalSentenceCount = computed(() =>
@@ -84,13 +71,52 @@ onMounted(async () => {
   categoryTree.value = categoryData;
 });
 
-function goPractice(chapterPublicId: string, mode: 'restart' | 'resume') {
-  closeStartPrompt();
+function getProgressByChapter(chapterPublicId: string) {
+  return chapterProgress.value.find((item) => item.chapterPublicId === chapterPublicId) || null;
+}
+
+function modeCheckpoint(progress: ChapterProgress | null | undefined, mode: PracticeMode) {
+  if (!progress) return 0;
+  if (mode === 'puzzle') return progress.puzzlePracticeItemIndex || 0;
+  if (mode === 'listening') return progress.listeningPracticeItemIndex || 0;
+  if (mode === 'dictation') {
+    return Math.max(progress.dictationPracticeItemIndex || 0, progress.dictationSegmentedPracticeItemIndex || 0);
+  }
+  return Math.max(progress.translatePracticeItemIndex || 0, progress.translateSegmentedPracticeItemIndex || 0);
+}
+
+function readLastPracticeMode(chapterPublicId: string): PracticeMode | null {
+  if (typeof window === 'undefined') return null;
+  const raw = window.localStorage.getItem(lastPracticeModeStorageKey);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const mode = parsed[chapterPublicId];
+    return mode === 'translate' || mode === 'dictation' || mode === 'listening' || mode === 'puzzle'
+      ? mode
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveDefaultPracticeMode(chapterPublicId: string): PracticeMode {
+  const stored = readLastPracticeMode(chapterPublicId);
+  if (stored) return stored === 'dictation' ? 'translate' : stored;
+
+  const progress = getProgressByChapter(chapterPublicId);
+  const translateCheckpoint = modeCheckpoint(progress, 'translate');
+  const listeningCheckpoint = modeCheckpoint(progress, 'listening');
+  if (listeningCheckpoint > translateCheckpoint) return 'listening';
+  return 'translate';
+}
+
+function goPractice(chapterPublicId: string, start: 'restart' | 'resume', mode: PracticeMode) {
   writePracticeLaunch(chapterPublicId, {
     coursePublicId: coursePublicId.value,
-    source: 'plaza',
-    start: mode,
-    mode: pendingPracticeMode.value,
+    source: 'mine',
+    start,
+    mode,
   });
   router.push({
     name: 'practice',
@@ -98,48 +124,14 @@ function goPractice(chapterPublicId: string, mode: 'restart' | 'resume') {
   });
 }
 
-async function resetAndRestart(chapterPublicId: string) {
-  await resetChapterProgress(chapterPublicId, pendingPracticeMode.value);
-  if (pendingChapterProgress.value) {
-    if (pendingPracticeMode.value === 'translate') pendingChapterProgress.value.translatePracticeItemIndex = 0;
-    else if (pendingPracticeMode.value === 'dictation') pendingChapterProgress.value.dictationPracticeItemIndex = 0;
-    else if (pendingPracticeMode.value === 'puzzle') pendingChapterProgress.value.puzzlePracticeItemIndex = 0;
-    else pendingChapterProgress.value.listeningPracticeItemIndex = 0;
-  }
-  goPractice(chapterPublicId, 'restart');
-}
-
-function openStartPrompt(chapterPublicId: string) {
-  pendingChapterPublicId.value = chapterPublicId;
-  pendingPracticeMode.value = 'translate';
-  startPromptVisible.value = true;
-}
-
-function closeStartPrompt() {
-  startPromptVisible.value = false;
-  pendingChapterPublicId.value = null;
-}
-
 function startPractice(chapterPublicId: string) {
-  openStartPrompt(chapterPublicId);
+  const mode = resolveDefaultPracticeMode(chapterPublicId);
+  goPractice(chapterPublicId, 'resume', mode);
 }
 
 function startFirstChapter() {
   if (!firstChapter.value) return;
   startPractice(firstChapter.value.publicId);
-}
-
-async function handlePracticeModeSubmit(payload: {
-  mode: PracticeMode;
-  action: 'resume' | 'restart';
-}) {
-  if (!pendingChapter.value) return;
-  pendingPracticeMode.value = payload.mode;
-  if (payload.action === 'restart') {
-    await resetAndRestart(pendingChapter.value.publicId);
-    return;
-  }
-  goPractice(pendingChapter.value.publicId, 'resume');
 }
 
 function backToPlaza() {
@@ -237,15 +229,6 @@ function onPrimaryAction() {
     :header-breadcrumb="headerBreadcrumb"
   >
     <div class="mx-auto flex min-h-full w-full max-w-[1440px] flex-col">
-      <PracticeModeModal
-        :open="startPromptVisible && !!pendingChapter"
-        :chapter-title="pendingChapter?.title || ''"
-        :progress="pendingChapterProgress"
-        :initial-mode="pendingPracticeMode"
-        @close="closeStartPrompt"
-        @submit="handlePracticeModeSubmit"
-      />
-
       <div class="plaza-course-detail flex w-full flex-1 flex-col gap-4 px-5 py-4">
         <nav class="plaza-detail-breadcrumb" aria-label="课程路径">
           <button type="button" class="plaza-breadcrumb-back" @click="backToPlaza">

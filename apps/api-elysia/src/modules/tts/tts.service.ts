@@ -56,9 +56,9 @@ type TtsServiceDependencies = {
 
 const SPEAK_SCRIPT_PATH = resolve(process.cwd(), 'scripts/edge_tts_speak.py');
 const LIST_VOICES_SCRIPT_PATH = resolve(process.cwd(), 'scripts/edge_tts_list_voices.py');
-const EDGE_TTS_MAX_RETRIES = 3;
-const EDGE_TTS_RETRY_BASE_DELAY_MS = 700;
-const EDGE_TTS_MIN_REQUEST_GAP_MS = 300;
+const EDGE_TTS_MAX_RETRIES = 5;
+const EDGE_TTS_RETRY_BASE_DELAY_MS = 1200;
+const EDGE_TTS_MIN_REQUEST_GAP_MS = 900;
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -279,8 +279,14 @@ export class TtsService {
           normalized.pitch,
           '--output',
           tempFile,
+          '--max-attempts',
+          '4',
+          '--timeout-seconds',
+          '60',
+          '--retry-base-delay-ms',
+          '900',
         ],
-        90_000,
+        180_000,
       );
 
       return await fs.readFile(tempFile);

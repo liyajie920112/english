@@ -242,6 +242,15 @@ function cleanLearningUnits(value: LearningUnit[]) {
     .filter((item) => item.text);
 }
 
+function cleanLearningUnitsForAiRefresh(value: LearningUnit[]) {
+  return cleanLearningUnits(value).map((item) => ({
+    ...item,
+    chineseText: undefined,
+    usPhonetic: undefined,
+    ukPhonetic: undefined,
+  }));
+}
+
 function cleanGrammarUnits(value: GrammarUnit[]) {
   return value
     .map((item, index) => ({
@@ -458,7 +467,7 @@ const aiCurrentMutation = useMutation({
         chineseText: editor.chineseText.trim(),
         analysis: editor.analysis.trim(),
         wordMeta: cleanWordMeta(editor.wordMeta),
-        learningUnits: cleanLearningUnits(editor.learningUnits),
+        learningUnits: cleanLearningUnitsForAiRefresh(editor.learningUnits),
         grammarUnits: cleanGrammarUnits(editor.grammarUnits),
       },
     ]);
@@ -493,7 +502,7 @@ const aiSplitCurrentMutation = useMutation({
         chineseText: editor.chineseText.trim(),
         analysis: editor.analysis.trim(),
         wordMeta: cleanWordMeta(editor.wordMeta),
-        learningUnits: cleanLearningUnits(splitLearningUnits),
+        learningUnits: cleanLearningUnitsForAiRefresh(splitLearningUnits),
         grammarUnits: cleanGrammarUnits(editor.grammarUnits),
       },
     ]);
@@ -535,7 +544,7 @@ const aiBatchMutation = useMutation({
         chineseText: item.chineseText || '',
         analysis: item.analysis || '',
         wordMeta: item.wordMeta || [],
-        learningUnits: item.learningUnits || [],
+        learningUnits: cleanLearningUnitsForAiRefresh(item.learningUnits || []),
         grammarUnits: item.grammarUnits || [],
       }));
 

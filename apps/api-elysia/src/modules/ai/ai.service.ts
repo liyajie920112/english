@@ -705,6 +705,7 @@ export class AiService {
       '3) learningUnits：chineseText, usPhonetic, ukPhonetic',
       '4) grammarUnits：role, text, chineseText, explanation, order',
       '严禁改动 wordMeta.word 与 learningUnits.id/stage/text/order。',
+      '对 learningUnits 中每一项都必须给出 chineseText（不能留空）；其中 stage=word 的项尽量补全 usPhonetic 与 ukPhonetic。',
       'learningUnits 中仅允许 word + phrase + sentence 三种 stage。',
       `grammarUnits.role 只能使用这些枚举：${Object.keys(GRAMMAR_UNIT_ROLE_NAME_MAP).join(', ')}；不要返回 roleName。`,
       'grammarUnits.text 必须是原句连续文本，不可改写；按原句从左到右排序；explanation 要学生可读、简短。',
@@ -745,6 +746,7 @@ export class AiService {
       '4) grammarUnits：role, text, chineseText, explanation, order',
       '严禁改动 wordMeta.word/pos/tag/entType。',
       '严禁改动 learningUnits.id/stage/text/order。',
+      '对 learningUnits 中每一项都必须给出 chineseText（不能留空）；其中 stage=word 的项尽量补全 usPhonetic 与 ukPhonetic。',
       `grammarUnits.role 只能使用这些枚举：${Object.keys(GRAMMAR_UNIT_ROLE_NAME_MAP).join(', ')}；不要返回 roleName。`,
       'grammarUnits.text 必须是原句连续文本，不可改写；按原句从左到右排序；explanation 要学生可读、简短。',
       '必须仅返回 JSON 对象，不要 markdown。',
@@ -1667,16 +1669,47 @@ export class AiService {
       : ctx.existingLearningUnits.length
         ? this.mergeLearningUnitsOnlyEmpty(ctx.existingLearningUnits, generated.learningUnits || [])
         : generated.learningUnits;
+    const finalWordMeta = mergedWordMeta.length ? mergedWordMeta : generated.wordMeta;
+    const finalLearningUnits = this.hydrateLearningUnitsFromWordMeta(
+      mergedLearningUnits.length ? mergedLearningUnits : generated.learningUnits,
+      finalWordMeta,
+    );
 
     return {
       chineseText: trimString(ctx.item.chineseText) || generated.chineseText || '',
       analysis: trimString(ctx.item.analysis) || generated.analysis,
-      wordMeta: mergedWordMeta.length ? mergedWordMeta : generated.wordMeta,
-      learningUnits: mergedLearningUnits.length ? mergedLearningUnits : generated.learningUnits,
+      wordMeta: finalWordMeta,
+      learningUnits: finalLearningUnits,
       grammarUnits: mergedGrammarUnits.length ? mergedGrammarUnits : generated.grammarUnits,
       notice: generated.notice,
-      pipeline: generated.pipeline || 'spacy_tokens + ai_phrases + ai_enrich',
+      pipeline: generated.pipeline || 'fallback_ai_only',
     };
+  }
+
+  private hydrateLearningUnitsFromWordMeta(units: SentenceLearningUnit[], wordMeta: WordMetaItem[]) {
+    if (!units.length || !wordMeta.length) return units;
+
+    const wordMetaByText = new Map<string, WordMetaItem>();
+    for (const item of wordMeta) {
+      const key = this.normalizeLearningUnitTextKey(item.word);
+      if (!key || wordMetaByText.has(key)) continue;
+      wordMetaByText.set(key, item);
+    }
+
+    return units.map((unit) => {
+      if (unit.stage !== 'word') return unit;
+      const key = this.normalizeLearningUnitTextKey(unit.text);
+      if (!key) return unit;
+      const matched = wordMetaByText.get(key);
+      if (!matched) return unit;
+
+      return {
+        ...unit,
+        chineseText: unit.chineseText || matched.meaning || undefined,
+        usPhonetic: unit.usPhonetic || matched.usPhonetic || undefined,
+        ukPhonetic: unit.ukPhonetic || matched.ukPhonetic || undefined,
+      };
+    });
   }
 
   private mergeWordMetaOnlyEmpty(existing: WordMetaItem[], generated: WordMetaItem[]) {
@@ -1719,6 +1752,21 @@ export class AiService {
     return merged;
   }
 
+  private buildWordMetaSkeletonFromLearningUnits(units: SentenceLearningUnit[]) {
+    const rows: WordMetaItem[] = [];
+    const seen = new Set<string>();
+    for (const unit of units) {
+      if (unit.stage !== 'word') continue;
+      const word = trimString(unit.text);
+      if (!word) continue;
+      const key = normalizeApostropheVariants(word).toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      rows.push({ word });
+    }
+    return rows;
+  }
+
   private mergeGrammarUnitsOnlyEmpty(existing: SentenceGrammarUnit[], generated: SentenceGrammarUnit[]) {
     if (!existing.length) return generated;
 
@@ -1749,27 +1797,55 @@ export class AiService {
     if (!existing.length) return generated;
 
     const generatedById = new Map(generated.map((item) => [item.id, item]));
-    const generatedByKey = new Map(
-      generated.map((item) => [
-        `${this.normalizeLearningUnitTextKey(item.text)}:${item.order}`,
-        item,
-      ]),
-    );
+    const generatedByStageAndText = new Map<string, SentenceLearningUnit[]>();
+    const generatedByText = new Map<string, SentenceLearningUnit[]>();
+    const generatedIdentity = (item: SentenceLearningUnit) =>
+      `${item.id}|${item.order}|${item.stage}|${this.normalizeLearningUnitTextKey(item.text)}`;
+    const usedGenerated = new Set<string>();
+
+    for (const item of generated) {
+      const normalizedText = this.normalizeLearningUnitTextKey(item.text);
+      const stageKey = `${item.stage}:${normalizedText}`;
+      if (!generatedByStageAndText.has(stageKey)) {
+        generatedByStageAndText.set(stageKey, []);
+      }
+      generatedByStageAndText.get(stageKey)?.push(item);
+
+      if (!generatedByText.has(normalizedText)) {
+        generatedByText.set(normalizedText, []);
+      }
+      generatedByText.get(normalizedText)?.push(item);
+    }
+
+    const pickFirstUnused = (bucket: SentenceLearningUnit[] | undefined) => {
+      if (!bucket?.length) return undefined;
+      for (const candidate of bucket) {
+        const identity = generatedIdentity(candidate);
+        if (usedGenerated.has(identity)) continue;
+        usedGenerated.add(identity);
+        return candidate;
+      }
+      return undefined;
+    };
 
     return existing.map((item) => {
+      const normalizedText = this.normalizeLearningUnitTextKey(item.text);
+      const byStageAndText = pickFirstUnused(generatedByStageAndText.get(`${item.stage}:${normalizedText}`));
+      const byText = byStageAndText ? undefined : pickFirstUnused(generatedByText.get(normalizedText));
       const byId = generatedById.get(item.id);
-      const byKey = generatedByKey.get(`${this.normalizeLearningUnitTextKey(item.text)}:${item.order}`);
-      const matched = byId || byKey;
+      const byIdWithSameText =
+        byId && this.normalizeLearningUnitTextKey(byId.text) === normalizedText ? byId : undefined;
+      const matched = byStageAndText || byText || byIdWithSameText;
       if (!matched) return item;
 
       return {
         ...item,
-        stage: item.stage || matched.stage,
-        chineseText: item.chineseText || matched.chineseText,
-        usPhonetic: item.usPhonetic || matched.usPhonetic,
-        ukPhonetic: item.ukPhonetic || matched.ukPhonetic,
-        source: item.source || matched.source,
-        role: item.role || matched.role,
+        stage: matched.stage || item.stage,
+        chineseText: matched.chineseText || undefined,
+        usPhonetic: matched.usPhonetic || undefined,
+        ukPhonetic: matched.ukPhonetic || undefined,
+        source: matched.source || item.source,
+        role: matched.role || item.role,
       };
     });
   }
@@ -1971,15 +2047,11 @@ export class AiService {
   }
 
   async generateWordMetaBatch(items: BatchGenerateWordMetaItem[]) {
-    const batchChunkSize = 3;
-    const batchChunkConcurrency = 2;
-    const batchRequestTimeoutMs = 90_000;
-    const singleFallbackConcurrency = 2;
-    const singleFallbackTimeoutMs = 120_000;
-
-    const englishTexts = items.map((item) => item.englishText.trim());
-    const spacyBatchRaw = await this.callSpacyAnalyzeBatch(englishTexts);
-    const spacyPayloads = this.parseSpacyBatchPayload(spacyBatchRaw, items.length);
+    const lockedBatchChunkSize = 10;
+    const lockedBatchConcurrency = 2;
+    const unlockedConcurrency = 4;
+    const lockedBatchRequestTimeoutMs = 90_000;
+    const lockedSingleFallbackTimeoutMs = 75_000;
 
     const prepared: PreparedBatchContext[] = items.map((item, index) => {
       const englishText = item.englishText.trim();
@@ -1989,20 +2061,19 @@ export class AiService {
         : [];
       const existingGrammarUnits = item.grammarUnits?.length ? this.normalizeGrammarUnits(item.grammarUnits) : [];
       const hasLockedLearningUnits = existingLearningUnits.length > 0;
+      const seededWordMeta = existingWordMeta.length
+        ? existingWordMeta
+        : this.buildWordMetaSkeletonFromLearningUnits(existingLearningUnits);
 
-      let skeleton: SentenceAiResult;
-      if (hasLockedLearningUnits) {
-        skeleton = {
-          chineseText: trimString(item.chineseText),
-          analysis: trimString(item.analysis) || undefined,
-          wordMeta: existingWordMeta.length ? existingWordMeta : this.buildSpacyWordMetaSkeletonFromPayload(spacyPayloads[index]),
-          learningUnits: existingLearningUnits,
-          grammarUnits: existingGrammarUnits,
-        };
-      } else {
-        skeleton = this.buildSpacyBaseResultFromPayload(englishText, spacyPayloads[index]);
-        skeleton.grammarUnits = existingGrammarUnits;
-      }
+      const skeleton: SentenceAiResult = {
+        chineseText: trimString(item.chineseText),
+        analysis: trimString(item.analysis) || undefined,
+        wordMeta: seededWordMeta,
+        learningUnits: hasLockedLearningUnits
+          ? existingLearningUnits
+          : this.normalizeLearningUnits([], item.chineseText || '', englishText),
+        grammarUnits: existingGrammarUnits,
+      };
 
       return {
         index,
@@ -2025,26 +2096,17 @@ export class AiService {
       pipeline?: string;
     }> = new Array(items.length);
 
-    const fillWithSingleFallback = async (ctx: PreparedBatchContext, fallbackReason: string) => {
+    const fillByLegacy = async (ctx: PreparedBatchContext, fallbackReason?: string) => {
       try {
-        const enrichedContent = await this.requestModelJson(
-          this.createSpacyEnrichSystemPrompt(),
-          this.createSpacyEnrichUserPrompt(ctx.englishText, ctx.skeleton),
-          {
-            timeoutMs: singleFallbackTimeoutMs,
-            temperature: 0.6,
-            maxTokens: 4096,
-          },
-        );
-        const enrichedResult = this.parseAiResult(enrichedContent, ctx.englishText);
-        const generated = this.mergeEnrichment(ctx.skeleton, enrichedResult);
-        const data = this.composeBatchData(ctx, generated);
-        const normalizedReason = fallbackReason.trim();
-        const fallbackNotice = normalizedReason
-          ? `批量补全降级单条处理：${normalizedReason}`
-          : '批量补全降级单条处理';
-        data.notice = data.notice ? `${data.notice}；${fallbackNotice}` : fallbackNotice;
-
+        const generated = await this.generateLegacyWordMeta(ctx.englishText);
+        const fallbackNotice = fallbackReason?.trim()
+          ? `批量骨架补全失败，已回退常规生成：${fallbackReason.trim()}`
+          : undefined;
+        const data = this.composeBatchData(ctx, {
+          ...generated,
+          notice: [generated.notice, fallbackNotice].filter(Boolean).join('；') || undefined,
+          pipeline: 'fallback_ai_only',
+        });
         results[ctx.index] = {
           key: ctx.item.key,
           success: true,
@@ -2061,37 +2123,41 @@ export class AiService {
       }
     };
 
-    const chunks = this.chunkItems(prepared, batchChunkSize);
-    await this.runWithConcurrency(chunks, batchChunkConcurrency, async (chunk) => {
-      const chunkBatch = chunk.map((ctx) => ({
+    const locked = prepared.filter((ctx) => ctx.hasLockedLearningUnits);
+    const unlocked = prepared.filter((ctx) => !ctx.hasLockedLearningUnits);
+
+    const lockedChunks = this.chunkItems(locked, lockedBatchChunkSize);
+    await this.runWithConcurrency(lockedChunks, lockedBatchConcurrency, async (chunk) => {
+      if (!chunk.length) return;
+      const batch = chunk.map((ctx) => ({
         key: ctx.item.key,
         englishText: ctx.englishText,
         skeleton: ctx.skeleton,
       }));
-      const fallbackQueue: PreparedBatchContext[] = [];
-      let batchFailureReason = '';
 
+      let failedReason = '';
+      const fallbackQueue: PreparedBatchContext[] = [];
       try {
         const content = await this.requestModelJson(
           this.createSpacyBatchEnrichSystemPrompt(),
-          this.createSpacyBatchEnrichUserPrompt(chunkBatch),
+          this.createSpacyBatchEnrichUserPrompt(batch),
           {
-            timeoutMs: batchRequestTimeoutMs,
-            temperature: 0.5,
-            maxTokens: 6144,
+            timeoutMs: lockedBatchRequestTimeoutMs,
+            temperature: 0.4,
+            maxTokens: 8192,
           },
         );
-
-        const enrichedMap = this.parseSpacyBatchEnrichResult(content, chunkBatch);
+        const enrichedMap = this.parseSpacyBatchEnrichResult(content, batch);
         for (const ctx of chunk) {
-          const enriched = enrichedMap.get(ctx.item.key);
-          if (!enriched) {
+          const generated = enrichedMap.get(ctx.item.key);
+          if (!generated) {
             fallbackQueue.push(ctx);
             continue;
           }
-
-          const generated = this.mergeEnrichment(ctx.skeleton, enriched);
-          const data = this.composeBatchData(ctx, generated);
+          const data = this.composeBatchData(ctx, {
+            ...generated,
+            pipeline: 'fallback_ai_only',
+          });
           results[ctx.index] = {
             key: ctx.item.key,
             success: true,
@@ -2100,19 +2166,51 @@ export class AiService {
             pipeline: data.pipeline,
           };
         }
-
         if (fallbackQueue.length) {
-          batchFailureReason = '批量返回存在缺失项';
+          failedReason = '批量返回存在缺失项';
         }
       } catch (error) {
-        batchFailureReason = this.resolveErrorMessage(error);
+        failedReason = this.resolveErrorMessage(error);
         fallbackQueue.push(...chunk);
       }
 
       if (!fallbackQueue.length) return;
-      await this.runWithConcurrency(fallbackQueue, singleFallbackConcurrency, async (ctx) => {
-        await fillWithSingleFallback(ctx, batchFailureReason);
+
+      await this.runWithConcurrency(fallbackQueue, 2, async (ctx) => {
+        try {
+          const enrichedContent = await this.requestModelJson(
+            this.createSpacyEnrichSystemPrompt(),
+            this.createSpacyEnrichUserPrompt(ctx.englishText, ctx.skeleton),
+            {
+              timeoutMs: lockedSingleFallbackTimeoutMs,
+              temperature: 0.4,
+              maxTokens: 4096,
+            },
+          );
+          const enrichedResult = this.parseAiResult(enrichedContent, ctx.englishText);
+          const merged = this.mergeEnrichment(ctx.skeleton, enrichedResult);
+          const data = this.composeBatchData(ctx, {
+            ...merged,
+            notice: [merged.notice, failedReason ? `批量降级为单条骨架补全：${failedReason}` : '']
+              .filter(Boolean)
+              .join('；') || undefined,
+            pipeline: 'fallback_ai_only',
+          });
+          results[ctx.index] = {
+            key: ctx.item.key,
+            success: true,
+            data,
+            notice: data.notice,
+            pipeline: data.pipeline,
+          };
+        } catch {
+          await fillByLegacy(ctx, failedReason);
+        }
       });
+    });
+
+    await this.runWithConcurrency(unlocked, unlockedConcurrency, async (ctx) => {
+      await fillByLegacy(ctx);
     });
 
     for (let index = 0; index < results.length; index += 1) {
@@ -2176,19 +2274,11 @@ export class AiService {
   }
 
   async generateWordMeta(englishText: string) {
-    try {
-      const spacyPayload = await this.callSpacyAnalyze(englishText);
-      return await this.generateWordMetaWithSpacyPayload(englishText, spacyPayload);
-    } catch (error) {
-      const fallback = await this.generateLegacyWordMeta(englishText);
-      const message = error instanceof Error ? error.message : 'unknown error';
-
-      return {
-        ...fallback,
-        notice: `spaCy不可用，已降级到旧AI流程：${message}`,
-        pipeline: 'fallback_ai_only' as const,
-      };
-    }
+    const result = await this.generateLegacyWordMeta(englishText);
+    return {
+      ...result,
+      pipeline: 'fallback_ai_only' as const,
+    };
   }
 
   async regenerateWordMetaByWord(word: string) {

@@ -811,15 +811,15 @@ function normalizeWord(value: string) {
   return ignoreCaseEnabled.value ? sanitized.toLowerCase() : sanitized;
 }
 
-function isIgnoredPersonNameWord(token: string) {
+function isIgnoredPracticeWord(token: string) {
   if (!ignorePersonNamesEnabled.value) return false;
   const meta = findWordMeta(token.replace(/[.,!?]+$/g, ''));
-  return meta?.entType === 'PERSON';
+  return meta?.entType === 'PERSON' || meta?.entType === 'CARDINAL';
 }
 
 function getIgnoredWordIndexes() {
   return words.value
-    .map((word, index) => (isIgnoredPersonNameWord(word) ? index : -1))
+    .map((word, index) => (isIgnoredPracticeWord(word) ? index : -1))
     .filter((index) => index !== -1);
 }
 
@@ -1142,7 +1142,7 @@ async function maybeReportChapterCompletionForPassiveMode() {
 
 function firstEditableWordIndex() {
   for (let index = 0; index < words.value.length; index += 1) {
-    if (!isIgnoredPersonNameWord(words.value[index])) return index;
+    if (!isIgnoredPracticeWord(words.value[index])) return index;
   }
   return 0;
 }
@@ -1263,7 +1263,7 @@ function resetForSentence() {
     window.clearTimeout(puzzleRevealTimer);
     puzzleRevealTimer = undefined;
   }
-  inputWords.value = words.value.map((word, index) => (isIgnoredPersonNameWord(word) ? word : ''));
+  inputWords.value = words.value.map((word, index) => (isIgnoredPracticeWord(word) ? word : ''));
   activeWordIndex.value = firstEditableWordIndex();
   wrongWordIndexes.value = [];
   correctWordIndexes.value = [];
@@ -1832,7 +1832,7 @@ function checkWord(index: number) {
 
   const wrongIndexes = words.value
     .map((targetWord, wordIndex) => {
-      if (isIgnoredPersonNameWord(targetWord)) return -1;
+      if (isIgnoredPracticeWord(targetWord)) return -1;
       const typed = normalizeWord(inputWords.value[wordIndex] || '');
       const target = normalizeWord(targetWord);
       return typed !== target ? wordIndex : -1;
@@ -1845,7 +1845,7 @@ function checkWord(index: number) {
     const wrongSet = new Set(wrongIndexes);
     correctWordIndexes.value = words.value
       .map((_, wordIndex) => wordIndex)
-      .filter((wordIndex) => !wrongSet.has(wordIndex) && !isIgnoredPersonNameWord(words.value[wordIndex]));
+      .filter((wordIndex) => !wrongSet.has(wordIndex) && !isIgnoredPracticeWord(words.value[wordIndex]));
     wrongWordIndexes.value = wrongIndexes;
     wrongShakeNonce.value += 1;
     currentStreak.value = 0;

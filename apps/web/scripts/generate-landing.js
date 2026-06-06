@@ -365,6 +365,21 @@ footer {
   font-size: 14px;
 }
 
+.footer-meta {
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.footer-meta a {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.footer-meta a:hover {
+  color: var(--accent-deep);
+  text-decoration: underline;
+}
+
 @media (max-width: 960px) {
   .hero-grid {
     grid-template-columns: 1fr;
@@ -481,6 +496,9 @@ const LandingPage = defineComponent({
           <div>小鸟英语 · 在线英语学习、英语练习与英语复习平台</div>
           <div class="footer-links">
             <a v-for="item in footerLinks" :key="item.href" :href="item.href">{{ item.label }}</a>
+          </div>
+          <div class="footer-meta">
+            <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">鲁ICP备2026029852号-1</a>
           </div>
         </div>
       </footer>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, h, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useMessage } from 'naive-ui';
 import { aiApi, chapterApi, courseApi, sentenceApi } from '@/api/content';
@@ -48,6 +48,8 @@ const ttsSelectedKeys = ref<string[]>([]);
 const ttsProviderSelection = ref<TtsProviderType>('edge');
 const ttsServiceBaseUrl = ref('');
 const ttsVoice = ref('');
+const draggingSentenceId = ref<number | null>(null);
+const dragOverSentenceId = ref<number | null>(null);
 const TTS_PREWARM_PREF_KEY = 'admin-next.tts-prewarm-preferences';
 
 const editor = reactive<EditorState>({
@@ -350,6 +352,60 @@ function requireChapterId() {
   return id;
 }
 
+function sentenceMenuOptions(item: Sentence) {
+  return [
+    {
+      key: `delete:${item.id}`,
+      label: '删除句子',
+      icon: () => h(Icon, { icon: 'lucide:trash-2', width: '14' }),
+    },
+  ];
+}
+
+function reorderSentences(items: Sentence[], draggedId: number, targetId: number) {
+  const sourceIndex = items.findIndex((item) => item.id === draggedId);
+  const targetIndex = items.findIndex((item) => item.id === targetId);
+  if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return [];
+
+  const next = [...items];
+  const [moved] = next.splice(sourceIndex, 1);
+  next.splice(targetIndex, 0, moved);
+
+  return next
+    .map((item, index) => ({ id: item.id, order: index + 1 }))
+    .filter((item, index) => items[index]?.id !== item.id || items[index]?.order !== item.order);
+}
+
+function handleSentenceDragStart(sentenceId: number) {
+  if (!canEditChapterSentences.value || reorderMutation.isPending.value) return;
+  draggingSentenceId.value = sentenceId;
+  dragOverSentenceId.value = sentenceId;
+}
+
+function handleSentenceDragEnter(sentenceId: number) {
+  if (!draggingSentenceId.value || draggingSentenceId.value === sentenceId) return;
+  dragOverSentenceId.value = sentenceId;
+}
+
+function clearSentenceDragState() {
+  draggingSentenceId.value = null;
+  dragOverSentenceId.value = null;
+}
+
+async function handleSentenceDrop(targetSentenceId: number) {
+  const draggedId = draggingSentenceId.value;
+  clearSentenceDragState();
+  if (!draggedId || draggedId === targetSentenceId) return;
+  await reorderMutation.mutateAsync({ draggedId, targetId: targetSentenceId });
+}
+
+function handleSentenceMenuSelect(key: string) {
+  if (!key.startsWith('delete:')) return;
+  const sentenceId = Number(key.split(':')[1]);
+  if (!Number.isInteger(sentenceId)) return;
+  void removeMutation.mutate(sentenceId);
+}
+
 function toggleSentenceGroupSelection(groupIndex: number) {
   if (selectedSentenceGroupIndexes.value.includes(groupIndex)) {
     selectedSentenceGroupIndexes.value = selectedSentenceGroupIndexes.value.filter((item) => item !== groupIndex);
@@ -453,6 +509,42 @@ const saveMutation = useMutation({
   onSuccess: async (saved) => {
     message.success('句子已保存');
     activeSentenceId.value = saved.id;
+    await queryClient.invalidateQueries({ queryKey: sentencesQueryKey.value });
+  },
+  onError: (error) => message.error(resolveApiError(error)),
+});
+
+const removeMutation = useMutation({
+  mutationFn: async (sentenceId?: number) => {
+    const targetId = sentenceId ?? editor.id;
+    if (!targetId) {
+      throw new Error('当前句子还未保存，无法删除');
+    }
+    await sentenceApi.remove(targetId);
+    return targetId;
+  },
+  onSuccess: async (removedId) => {
+    message.success('句子已删除');
+    selectedSentenceGroupIndexes.value = [];
+    if (activeSentenceId.value === removedId) {
+      activeSentenceId.value = 'new';
+      resetEditor();
+    }
+    await queryClient.invalidateQueries({ queryKey: sentencesQueryKey.value });
+  },
+  onError: (error) => message.error(resolveApiError(error)),
+});
+
+const reorderMutation = useMutation({
+  mutationFn: async ({ draggedId, targetId }: { draggedId: number; targetId: number }) => {
+    const changedItems = reorderSentences(sortedSentences.value, draggedId, targetId);
+    if (!changedItems.length) return 0;
+    await Promise.all(changedItems.map((item) => sentenceApi.update(item.id, { order: item.order })));
+    return changedItems.length;
+  },
+  onSuccess: async (changedCount) => {
+    if (!changedCount) return;
+    message.success('句子顺序已更新');
     await queryClient.invalidateQueries({ queryKey: sentencesQueryKey.value });
   },
   onError: (error) => message.error(resolveApiError(error)),
@@ -814,11 +906,35 @@ watch(
         <button class="sentence-item" :class="{ active: activeSentenceId === 'new' }" type="button" @click="activeSentenceId = 'new'">
           <Icon icon="lucide:plus" width="16" /> 新增句子
         </button>
-        <button v-for="item in sortedSentences" :key="item.id" class="sentence-item" :class="{ active: activeSentenceId === item.id }" type="button" @click="activeSentenceId = item.id">
-          <span>{{ item.order }}</span>
-          <b>{{ item.englishText }}</b>
-          <small>{{ item.chineseText || '待补全中文' }}</small>
-        </button>
+        <div
+          v-for="item in sortedSentences"
+          :key="item.id"
+          class="sentence-item"
+          :class="{
+            active: activeSentenceId === item.id,
+            dragging: draggingSentenceId === item.id,
+            'drag-over': dragOverSentenceId === item.id && draggingSentenceId !== item.id,
+          }"
+          :draggable="canEditChapterSentences && !reorderMutation.isPending.value"
+          @dragstart="handleSentenceDragStart(item.id)"
+          @dragenter.prevent="handleSentenceDragEnter(item.id)"
+          @dragover.prevent="handleSentenceDragEnter(item.id)"
+          @dragend="clearSentenceDragState"
+          @drop.prevent="handleSentenceDrop(item.id)"
+        >
+          <button class="sentence-item-main" type="button" @click="activeSentenceId = item.id">
+            <span>{{ item.order }}</span>
+            <div class="sentence-copy">
+              <b>{{ item.englishText }}</b>
+              <small>{{ item.chineseText || '待补全中文' }}</small>
+            </div>
+          </button>
+          <NDropdown trigger="click" :options="sentenceMenuOptions(item)" @select="handleSentenceMenuSelect">
+            <button class="sentence-item-menu" type="button" @click.stop>
+              <Icon icon="lucide:ellipsis" width="16" />
+            </button>
+          </NDropdown>
+        </div>
       </aside>
 
       <main class="editor-panel page-card">
@@ -858,6 +974,17 @@ watch(
         </div>
         <footer class="editor-footer">
           <NButton @click="resetEditor()">清空为新句子</NButton>
+          <NPopconfirm
+            v-if="editor.id"
+            positive-text="删除"
+            negative-text="取消"
+            @positive-click="removeMutation.mutate(editor.id)"
+          >
+            <template #trigger>
+              <NButton type="error" secondary :disabled="!canEditChapterSentences" :loading="removeMutation.isPending.value">删除当前句子</NButton>
+            </template>
+            删除后不可恢复，确认删除这条句子吗？
+          </NPopconfirm>
           <NButton type="primary" :disabled="!canEditChapterSentences || !editor.englishText.trim()" :loading="saveMutation.isPending.value" @click="saveMutation.mutate()">保存当前句子</NButton>
         </footer>
       </main>
@@ -984,11 +1111,30 @@ watch(
 .sentence-group-toolbar .batch-group-list { margin-bottom: 0; }
 .workspace { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 14px; min-height: calc(100vh - 188px); height: calc(100vh - 188px); }
 .sentence-list { display: flex; min-height: 0; flex-direction: column; gap: 6px; overflow: auto; padding: 10px; }
-.sentence-item { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 10px; align-items: start; border: 0; border-radius: 10px; background: transparent; color: var(--admin-text); padding: 11px; text-align: left; }
+.sentence-item { position: relative; border-radius: 10px; background: transparent; transition: background-color 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease; }
 .sentence-item:hover, .sentence-item.active { background: #f2f9ff; }
-.sentence-item span { grid-row: span 2; display: grid; width: 26px; height: 26px; place-items: center; border-radius: 7px; background: #fff; color: var(--admin-blue); font-size: 12px; font-weight: 700; }
+.sentence-item.dragging { opacity: 0.55; }
+.sentence-item.drag-over { background: #e8f4ff; box-shadow: inset 0 0 0 1px rgba(67, 145, 255, 0.22); }
+.sentence-item-main { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: start; border: 0; border-radius: 10px; background: transparent; color: var(--admin-text); padding: 11px 40px 11px 11px; text-align: left; cursor: pointer; }
+.sentence-item-main span { display: grid; width: 26px; height: 26px; place-items: center; border-radius: 7px; background: #fff; color: var(--admin-blue); font-size: 12px; font-weight: 700; }
+.sentence-copy { display: grid; gap: 4px; min-width: 0; }
 .sentence-item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sentence-item small { overflow: hidden; color: var(--admin-muted); text-overflow: ellipsis; white-space: nowrap; }
+.sentence-item small { display: block; overflow: hidden; color: var(--admin-muted); text-overflow: ellipsis; white-space: nowrap; }
+.sentence-item-menu {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--admin-muted);
+  cursor: pointer;
+}
+.sentence-item-menu:hover { background: rgba(0, 0, 0, 0.05); color: var(--admin-text); }
 .editor-panel { display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; padding: 14px 18px 0; }
 .editor-body { min-height: 0; flex: 1; overflow: auto; padding-bottom: 12px; }
 .tab-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 18px; }

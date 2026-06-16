@@ -341,7 +341,7 @@ onBeforeUnmount(() => {
 
               <div class="rounded-[1rem] border border-base-300/70 bg-base-200/35 p-4">
                 <h4 class="text-base font-bold text-base-content">记录到复习本</h4>
-                <p class="mt-1 text-sm leading-6 text-base-content/58">用户连续答错达到阈值后，会自动把当前句子加入复习本。</p>
+                <p class="mt-1 text-sm leading-6 text-base-content/58">用户连续答错达到阈值后，会自动把当前错词加入复习本。</p>
                 <select v-model="answerForm.autoAddReviewAfter" class="select select-bordered mt-4 w-full rounded-xl">
                   <option :value="null">从不</option>
                   <option v-for="item in thresholdOptions.slice(1)" :key="item.label" :value="item.value">{{ item.label }}</option>

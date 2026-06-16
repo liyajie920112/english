@@ -101,6 +101,8 @@ const FIELD_LABELS: Record<string, string> = {
   autoShowAnswerAfter: '自动显示答案',
   autoAddReviewAfter: '记录到复习本',
   sentenceId: '句子',
+  targetChapterId: '目标章节',
+  sourceChapterIds: '源章节',
   wrongCount: '错误次数',
   type: '类型',
   source: '来源',
@@ -764,6 +766,30 @@ export const createChapterSchema = z.object({
 
 export const updateChapterSchema = createChapterSchema.partial();
 
+export const mergeChaptersSchema = z
+  .object({
+    targetChapterId: positiveInt('目标章节'),
+    sourceChapterIds: z.array(positiveInt('源章节')).min(1, { message: '至少选择一个源章节' }),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const uniqueIds = new Set(value.sourceChapterIds);
+    if (uniqueIds.size !== value.sourceChapterIds.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['sourceChapterIds'],
+        message: '源章节不能重复选择',
+      });
+    }
+    if (uniqueIds.has(value.targetChapterId)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['targetChapterId'],
+        message: '目标章节不能包含在源章节中',
+      });
+    }
+  });
+
 export const createSentenceSchema = z.object({
   englishText: requiredString('英文句子', 500),
   chineseText: optionalTrimmedString('中文释义', 500),
@@ -947,6 +973,13 @@ export const recordReviewSentenceByPublicIdSchema = recordReviewSentenceSchema
   .omit({ sentenceId: true })
   .extend({ sentencePublicId: sentencePublicIdSchema });
 
+export const recordReviewWordSchema = z.object({
+  word: requiredString('单词', 120),
+  meaning: optionalTrimmedString('词义', 300),
+  wrongCount: nonNegativeInt('错误次数').optional(),
+  sentencePublicId: sentencePublicIdSchema.optional(),
+});
+
 export const reviewItemTypeSchema = z.enum(['sentence', 'word']);
 export const reviewSourceTypeSchema = z.enum(['wrong_sentence', 'wrong_word', 'fav_sentence', 'fav_word']);
 export const reviewSubmitResultSchema = z.enum(['pass', 'fail']);
@@ -1020,6 +1053,7 @@ export type CreateCourseCategoryInput = z.infer<typeof createCourseCategorySchem
 export type UpdateCourseCategoryInput = z.infer<typeof updateCourseCategorySchema>;
 export type CreateChapterInput = z.infer<typeof createChapterSchema>;
 export type UpdateChapterInput = z.infer<typeof updateChapterSchema>;
+export type MergeChaptersInput = z.infer<typeof mergeChaptersSchema>;
 export type CreateSentenceInput = z.infer<typeof createSentenceSchema>;
 export type UpdateSentenceInput = z.infer<typeof updateSentenceSchema>;
 export type DailyQuoteDate = z.infer<typeof dailyQuoteDateSchema>;
@@ -1043,6 +1077,7 @@ export type TouchChapterPracticeInput = z.infer<typeof touchChapterPracticeSchem
 export type TouchChapterPracticeByPublicIdInput = z.infer<typeof touchChapterPracticeByPublicIdSchema>;
 export type RecordReviewSentenceInput = z.infer<typeof recordReviewSentenceSchema>;
 export type RecordReviewSentenceByPublicIdInput = z.infer<typeof recordReviewSentenceByPublicIdSchema>;
+export type RecordReviewWordInput = z.infer<typeof recordReviewWordSchema>;
 export type ReviewItemType = z.infer<typeof reviewItemTypeSchema>;
 export type ReviewSourceType = z.infer<typeof reviewSourceTypeSchema>;
 export type ReviewSubmitResult = z.infer<typeof reviewSubmitResultSchema>;

@@ -2,10 +2,12 @@ import {
   chapterListQuerySchema,
   createChapterSchema,
   idParamSchema,
+  mergeChaptersSchema,
   updateChapterSchema,
   type ChapterListQuery,
   type CreateChapterInput,
   type IdParam,
+  type MergeChaptersInput,
   type UpdateChapterInput,
   z,
 } from '@english/schemas';
@@ -38,6 +40,7 @@ export function chaptersController(service: ChaptersService) {
           const parsed = parseOrThrow<ChapterListQuery>(chapterListQuerySchema, query);
           return service.findAllAdmin(parsed.courseId);
         })
+        .post('/merge', ({ body }) => service.merge(parseOrThrow<MergeChaptersInput>(mergeChaptersSchema, body)))
         .get('/:id', ({ params }) => {
           const { id } = parseOrThrow<IdParam>(idParamSchema, params);
           return service.findOneAdmin(id);

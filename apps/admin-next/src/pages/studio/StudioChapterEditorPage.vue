@@ -772,9 +772,13 @@ async function runBatchSplit() {
       group.lineIndexes.forEach((sourceIndex, targetIndex) => {
         const line = batchLines.value[sourceIndex];
         const item = result.items[targetIndex];
+        const learningUnitTexts = item?.learningUnits?.map((unit) => unit.text.trim()).filter(Boolean);
         const parts = item?.splitUnits?.map((unit) => unit.en.trim()).filter(Boolean);
-        const fallback = item?.learningUnits?.map((unit) => unit.text.trim()).filter(Boolean);
-        currentTexts[sourceIndex] = parts?.length ? parts.join(' | ') : fallback?.length ? fallback.join(' | ') : line;
+        currentTexts[sourceIndex] = learningUnitTexts?.length
+          ? learningUnitTexts.join(' | ')
+          : parts?.length
+            ? [...parts, line].join(' | ')
+            : line;
       });
     }
 

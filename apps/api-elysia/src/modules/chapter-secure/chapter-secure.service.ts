@@ -115,6 +115,17 @@ export class ChapterSecureService {
     return chapter;
   }
 
+  private async resolvePublishVersion(chapterId: number) {
+    if (!env.chapterSecureVersioningEnabled) return 1;
+
+    const last = await prisma.chapterSecurePayload.findFirst({
+      where: { chapterId },
+      orderBy: [{ version: 'desc' }],
+      select: { version: true },
+    });
+    return (last?.version ?? 0) + 1;
+  }
+
   async publishChapterPayload(authorization: string | undefined, chapterPublicId: string) {
     this.assertSecureEnabled();
     await this.authService.requireUser(authorization);
@@ -130,12 +141,7 @@ export class ChapterSecureService {
       };
     });
 
-    const last = await prisma.chapterSecurePayload.findFirst({
-      where: { chapterId: chapter.id },
-      orderBy: [{ version: 'desc' }],
-      select: { version: true },
-    });
-    const version = (last?.version ?? 0) + 1;
+    const version = await this.resolvePublishVersion(chapter.id);
     const aad = this.buildAad(chapterPublicId, version, 1);
     const plainPayload = this.buildChapterPayload(sentences, chapterPublicId);
     const plainText = normalizeJsonForEncryption(plainPayload);
@@ -159,19 +165,40 @@ export class ChapterSecureService {
         data: { status: 'inactive' },
       });
 
-      await tx.chapterSecurePayload.create({
-        data: {
-          chapterId: chapter.id,
-          version,
-          cosKey,
-          iv: toBase64Url(iv),
-          aad,
-          wrappedDek: this.wrapDek(dek),
-          contentHash,
-          payloadSize: cipherWithTag.length,
-          status: 'active',
-        },
-      });
+      const payloadData = {
+        chapterId: chapter.id,
+        version,
+        cosKey,
+        iv: toBase64Url(iv),
+        aad,
+        wrappedDek: this.wrapDek(dek),
+        contentHash,
+        payloadSize: cipherWithTag.length,
+        status: 'active',
+      } as const;
+
+      if (env.chapterSecureVersioningEnabled) {
+        await tx.chapterSecurePayload.create({ data: payloadData });
+      } else {
+        await tx.chapterSecurePayload.upsert({
+          where: {
+            chapterId_version: {
+              chapterId: chapter.id,
+              version,
+            },
+          },
+          create: payloadData,
+          update: {
+            cosKey,
+            iv: toBase64Url(iv),
+            aad,
+            wrappedDek: this.wrapDek(dek),
+            contentHash,
+            payloadSize: cipherWithTag.length,
+            status: 'active',
+          },
+        });
+      }
 
       await tx.chapter.update({
         where: { id: chapter.id },

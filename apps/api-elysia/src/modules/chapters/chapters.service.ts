@@ -1,4 +1,5 @@
-import { COURSE_PUBLISH_STATUS, type CreateChapterInput, type UpdateChapterInput } from '@english/schemas';
+import { COURSE_PUBLISH_STATUS, type CreateChapterInput, type MergeChaptersInput, type UpdateChapterInput } from '@english/schemas';
+import { CHAPTER_SECURE_PUBLISH_STATUS } from '../../constants/chapter-secure-status';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 import { createUniqueChapterPublicId } from '../../lib/public-id';
@@ -118,6 +119,102 @@ export class ChaptersService {
     return prisma.chapter.update({
       where: { id },
       data: { deletedAt: new Date() },
+    });
+  }
+
+  async merge(dto: MergeChaptersInput) {
+    const sourceChapterIds = [...new Set(dto.sourceChapterIds)];
+    if (sourceChapterIds.length === 0) {
+      throw new HttpError(400, '至少选择一个源章节');
+    }
+    if (sourceChapterIds.includes(dto.targetChapterId)) {
+      throw new HttpError(400, '目标章节不能包含在源章节中');
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const chapters = await tx.chapter.findMany({
+        where: {
+          id: { in: [dto.targetChapterId, ...sourceChapterIds] },
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          publicId: true,
+          title: true,
+          order: true,
+          courseId: true,
+        },
+      });
+
+      const targetChapter = chapters.find((item) => item.id === dto.targetChapterId);
+      if (!targetChapter) {
+        throw new HttpError(404, '目标章节不存在');
+      }
+
+      const sourceChapters = chapters.filter((item) => sourceChapterIds.includes(item.id));
+      if (sourceChapters.length !== sourceChapterIds.length) {
+        throw new HttpError(404, '部分源章节不存在');
+      }
+
+      const hasCrossCourse = sourceChapters.some((item) => item.courseId !== targetChapter.courseId);
+      if (hasCrossCourse) {
+        throw new HttpError(400, '仅支持合并同一课程内的章节');
+      }
+
+      const targetSentences = await tx.sentence.findMany({
+        where: { chapterId: targetChapter.id, deletedAt: null },
+        orderBy: [{ order: 'asc' }, { id: 'asc' }],
+        select: { id: true, order: true },
+      });
+      let nextOrder = targetSentences.reduce((max, item) => Math.max(max, item.order), 0);
+
+      const orderedSourceChapters = [...sourceChapters].sort((a, b) => a.order - b.order || a.id - b.id);
+      const sourceSentences = await tx.sentence.findMany({
+        where: {
+          chapterId: { in: orderedSourceChapters.map((item) => item.id) },
+          deletedAt: null,
+        },
+        orderBy: [{ chapterId: 'asc' }, { order: 'asc' }, { id: 'asc' }],
+        select: { id: true, chapterId: true, order: true },
+      });
+
+      const chapterSortRank = new Map(orderedSourceChapters.map((item, index) => [item.id, index]));
+      const orderedSourceSentences = [...sourceSentences].sort((a, b) => {
+        const chapterRankDiff = (chapterSortRank.get(a.chapterId) || 0) - (chapterSortRank.get(b.chapterId) || 0);
+        if (chapterRankDiff !== 0) return chapterRankDiff;
+        return a.order - b.order || a.id - b.id;
+      });
+
+      for (const sentence of orderedSourceSentences) {
+        nextOrder += 1;
+        await tx.sentence.update({
+          where: { id: sentence.id },
+          data: {
+            chapterId: targetChapter.id,
+            order: nextOrder,
+          },
+        });
+      }
+
+      await tx.chapter.update({
+        where: { id: targetChapter.id },
+        data: { securePublishStatus: CHAPTER_SECURE_PUBLISH_STATUS.UNPUBLISHED },
+      });
+
+      await tx.chapter.updateMany({
+        where: { id: { in: orderedSourceChapters.map((item) => item.id) }, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+
+      return {
+        targetChapterId: targetChapter.id,
+        targetChapterPublicId: targetChapter.publicId,
+        targetChapterTitle: targetChapter.title,
+        sourceChapterIds: orderedSourceChapters.map((item) => item.id),
+        sourceChapterTitles: orderedSourceChapters.map((item) => item.title),
+        movedSentenceCount: orderedSourceSentences.length,
+        deletedChapterCount: orderedSourceChapters.length,
+      };
     });
   }
 }

@@ -2,11 +2,13 @@ import {
   addReviewFavoriteSentenceSchema,
   addReviewFavoriteWordSchema,
   recordReviewSentenceByPublicIdSchema,
+  recordReviewWordSchema,
   reviewBookTodayQuerySchema,
   submitReviewItemSchema,
   type AddReviewFavoriteSentenceInput,
   type AddReviewFavoriteWordInput,
   type RecordReviewSentenceByPublicIdInput,
+  type RecordReviewWordInput,
   type ReviewBookTodayQuery,
   type SubmitReviewItemInput,
 } from '@english/schemas';
@@ -29,6 +31,11 @@ export function reviewBookController(service: ReviewBookService) {
       const user = await authService.requireUser(headers.authorization);
       const parsed = parseOrThrow<RecordReviewSentenceByPublicIdInput>(recordReviewSentenceByPublicIdSchema, body);
       return service.recordByPublicId(user.id, parsed);
+    })
+    .post('/me/review-book/record-word', async ({ headers, body }) => {
+      const user = await authService.requireUser(headers.authorization);
+      const parsed = parseOrThrow<RecordReviewWordInput>(recordReviewWordSchema, body);
+      return service.recordWord(user.id, parsed);
     })
     .get('/me/review-book/today', async ({ headers, query }) => {
       const user = await authService.requireUser(headers.authorization);

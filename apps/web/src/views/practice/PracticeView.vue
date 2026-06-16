@@ -11,6 +11,7 @@ import {
   getCourse,
   getCourses,
   recordReviewSentence,
+  recordReviewWord,
   reportChapterCompletion,
   resetChapterProgress,
   submitSentenceFeedback,
@@ -104,6 +105,8 @@ const sentenceFeedbackForm = ref<Pick<SentenceFeedbackPayload, 'message'>>({
 const answerCardRef = ref<InstanceType<typeof PracticeAnswerCard> | null>(null);
 const chapterProgress = ref<ChapterProgress | null>(null);
 const reviewRecordedSentenceIds = ref<Set<string>>(new Set());
+const reviewRecordedWordKeys = ref<Set<string>>(new Set());
+const wrongWordTryMap = ref<Record<string, number>>({});
 let timer: number | undefined;
 let puzzleRevealTimer: number | undefined;
 let persistPracticeSettingsTimer: number | undefined;
@@ -811,6 +814,21 @@ function normalizeWord(value: string) {
   return ignoreCaseEnabled.value ? sanitized.toLowerCase() : sanitized;
 }
 
+function sanitizeReviewWord(value: string) {
+  return value
+    .trim()
+    .replace(/[’‘]/g, "'")
+    .replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, '');
+}
+
+function buildPracticeWordAttemptKey(itemIndex: number, wordIndex: number) {
+  return `${itemIndex}:${wordIndex}`;
+}
+
+function buildPracticeReviewWordKey(itemIndex: number, word: string) {
+  return `${itemIndex}:${sanitizeReviewWord(word).toLowerCase()}`;
+}
+
 function isIgnoredPracticeWord(token: string) {
   if (!ignorePersonNamesEnabled.value) return false;
   const meta = findWordMeta(token.replace(/[.,!?]+$/g, ''));
@@ -1283,6 +1301,7 @@ function resetPractice() {
   completedSentenceIndexes.value = new Set();
   firstHitSentenceIndexes.value = new Set();
   sentenceTryMap.value = {};
+  wrongWordTryMap.value = {};
   skippedCount.value = 0;
   currentStreak.value = 0;
   maxStreak.value = 0;
@@ -1298,6 +1317,7 @@ function resetPractice() {
   summaryShownAt.value = 0;
   chapterCompletionReported.value = false;
   reviewRecordedSentenceIds.value = new Set();
+  reviewRecordedWordKeys.value = new Set();
   resetForSentence();
 }
 
@@ -1818,6 +1838,30 @@ async function maybeRecordReviewSentence(wrongCount: number) {
   }
 }
 
+async function maybeRecordReviewWord(wordIndex: number, wrongCount: number) {
+  const threshold = autoAddReviewAfter.value;
+  if (!threshold || wrongCount < threshold) return;
+
+  const rawWord = words.value[wordIndex] || '';
+  const word = sanitizeReviewWord(rawWord);
+  if (!word || isIgnoredPracticeWord(rawWord)) return;
+
+  const reviewKey = buildPracticeReviewWordKey(practiceItemIndex.value, word);
+  if (reviewRecordedWordKeys.value.has(reviewKey)) return;
+
+  const next = new Set(reviewRecordedWordKeys.value);
+  next.add(reviewKey);
+  reviewRecordedWordKeys.value = next;
+
+  try {
+    await recordReviewWord(word, findWordMeta(word)?.meaning || null, wrongCount, currentPracticeItem.value?.sentencePublicId);
+  } catch {
+    const rollback = new Set(reviewRecordedWordKeys.value);
+    rollback.delete(reviewKey);
+    reviewRecordedWordKeys.value = rollback;
+  }
+}
+
 function checkWord(index: number) {
   if (practiceQuotaBlocked.value) return;
   if (summaryVisible.value) return;
@@ -1846,6 +1890,15 @@ function checkWord(index: number) {
     correctWordIndexes.value = words.value
       .map((_, wordIndex) => wordIndex)
       .filter((wordIndex) => !wrongSet.has(wordIndex) && !isIgnoredPracticeWord(words.value[wordIndex]));
+    for (const wordIndex of wrongIndexes) {
+      const attemptKey = buildPracticeWordAttemptKey(practiceItemIndex.value, wordIndex);
+      const nextWrongCount = (wrongWordTryMap.value[attemptKey] || 0) + 1;
+      wrongWordTryMap.value[attemptKey] = nextWrongCount;
+      void maybeRecordReviewWord(wordIndex, nextWrongCount);
+    }
+    for (const wordIndex of correctWordIndexes.value) {
+      delete wrongWordTryMap.value[buildPracticeWordAttemptKey(practiceItemIndex.value, wordIndex)];
+    }
     wrongWordIndexes.value = wrongIndexes;
     wrongShakeNonce.value += 1;
     currentStreak.value = 0;
@@ -2070,6 +2123,7 @@ onMounted(async () => {
   completedSentenceIndexes.value = new Set();
   firstHitSentenceIndexes.value = new Set();
   sentenceTryMap.value = {};
+  wrongWordTryMap.value = {};
   skippedCount.value = 0;
   currentStreak.value = 0;
   maxStreak.value = 0;
@@ -2079,6 +2133,8 @@ onMounted(async () => {
   summaryShownAt.value = 0;
   score.value = 0;
   chapterCompletionReported.value = false;
+  reviewRecordedSentenceIds.value = new Set();
+  reviewRecordedWordKeys.value = new Set();
   setupEffectAudio();
   reducedMotionMediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   prefersReducedMotion.value = reducedMotionMediaQuery.matches;

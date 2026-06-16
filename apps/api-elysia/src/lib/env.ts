@@ -98,6 +98,7 @@ export const env = {
   adminPhones: parsedAdminPhones.length ? parsedAdminPhones : ['17600000000'],
   freeDailyQuotaSeconds: Number(process.env.FREE_DAILY_QUOTA_SECONDS || 1800),
   chapterSecureModeEnabled: process.env.CHAPTER_SECURE_MODE_ENABLED === 'true',
+  chapterSecureVersioningEnabled: process.env.CHAPTER_SECURE_VERSIONING_ENABLED === 'true',
   chapterSecureForceFallback: process.env.CHAPTER_SECURE_FORCE_FALLBACK === 'true',
   chapterSecureKek: process.env.CHAPTER_SECURE_KEK?.trim() || '',
   chapterSecureTicketTtlSeconds: Number(process.env.CHAPTER_SECURE_TICKET_TTL_SECONDS || 300),

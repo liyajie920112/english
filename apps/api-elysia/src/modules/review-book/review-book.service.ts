@@ -3,6 +3,7 @@ import type {
   AddReviewFavoriteWordInput,
   RecordReviewSentenceByPublicIdInput,
   RecordReviewSentenceInput,
+  RecordReviewWordInput,
   ReviewBookTodayQuery,
   SubmitReviewItemInput,
 } from '@english/schemas';
@@ -43,6 +44,7 @@ export class ReviewBookService {
     targetText: string;
     targetMeaning?: string | null;
     sentenceId?: number | null;
+    dueNow?: boolean;
   }) {
     return {
       itemType: input.itemType,
@@ -52,7 +54,7 @@ export class ReviewBookService {
       sentenceId: input.sentenceId ?? null,
       status: 'active',
       srsStep: 0,
-      nextReviewAt: this.addMinutes(new Date(), SRS_STEP_MINUTES[0]),
+      nextReviewAt: input.dueNow ? new Date() : this.addMinutes(new Date(), SRS_STEP_MINUTES[0]),
     };
   }
 
@@ -70,6 +72,7 @@ export class ReviewBookService {
       targetText: string;
       targetMeaning?: string | null;
       sentenceId?: number | null;
+      dueNow?: boolean;
     },
   ) {
     const normalizedText = input.targetText.trim();
@@ -84,12 +87,13 @@ export class ReviewBookService {
       status: 'active',
     };
 
-    const existing = await tx.userReviewItem.findFirst({ where, select: { id: true, failCount: true, reviewCount: true } });
+    const existing = await tx.userReviewItem.findFirst({ where, select: { id: true, nextReviewAt: true } });
     if (existing) {
       return tx.userReviewItem.update({
         where: { id: existing.id },
         data: {
           targetMeaning: input.targetMeaning?.trim() || null,
+          nextReviewAt: input.dueNow ? new Date() : undefined,
         },
       });
     }
@@ -102,16 +106,9 @@ export class ReviewBookService {
     });
   }
 
-  private async ensureTodayPlan(userId: number) {
+  private async syncTodayPlan(userId: number) {
     const now = new Date();
     const dayKey = this.getShanghaiDayKey(now);
-
-    const existing = await prisma.userReviewDailyPlan.findUnique({
-      where: { userId_dayKey: { userId, dayKey } },
-      select: { id: true, itemIds: true },
-    });
-    if (existing) return existing;
-
     const dueItems = await prisma.userReviewItem.findMany({
       where: {
         userId,
@@ -122,19 +119,45 @@ export class ReviewBookService {
       select: { id: true },
       take: DAILY_LIMIT,
     });
+    const dueItemIds = dueItems.map((item) => item.id);
 
-    const itemIds = dueItems.map((item) => item.id);
+    const existing = await prisma.userReviewDailyPlan.findUnique({
+      where: { userId_dayKey: { userId, dayKey } },
+      select: { id: true, itemIds: true },
+    });
+    if (!existing) {
+      return prisma.userReviewDailyPlan.upsert({
+        where: { userId_dayKey: { userId, dayKey } },
+        update: { itemIds: dueItemIds },
+        create: { userId, dayKey, itemIds: dueItemIds },
+        select: { id: true, itemIds: true },
+      });
+    }
+
+    const existingItemIds = this.normalizePlanItemIds(existing.itemIds);
+    const activeExistingItems = existingItemIds.length
+      ? await prisma.userReviewItem.findMany({
+          where: { userId, id: { in: existingItemIds }, status: 'active' },
+          select: { id: true },
+        })
+      : [];
+    const activeExistingIdSet = new Set(activeExistingItems.map((item) => item.id));
+    const preservedIds = existingItemIds.filter((id) => activeExistingIdSet.has(id));
+    const nextIds = [
+      ...preservedIds,
+      ...dueItemIds.filter((id) => !activeExistingIdSet.has(id) && !preservedIds.includes(id)),
+    ].slice(0, DAILY_LIMIT);
 
     return prisma.userReviewDailyPlan.upsert({
       where: { userId_dayKey: { userId, dayKey } },
-      update: { itemIds },
-      create: { userId, dayKey, itemIds },
+      update: { itemIds: nextIds },
+      create: { userId, dayKey, itemIds: nextIds },
       select: { id: true, itemIds: true },
     });
   }
 
   private async getTodayItems(userId: number) {
-    const plan = await this.ensureTodayPlan(userId);
+    const plan = await this.syncTodayPlan(userId);
     const planItemIds = this.normalizePlanItemIds(plan.itemIds);
     if (!planItemIds.length) return [];
 
@@ -316,8 +339,11 @@ export class ReviewBookService {
         sentenceId: sentence.id,
         targetText: sentence.englishText,
         targetMeaning: sentence.chineseText,
+        dueNow: true,
       });
     });
+
+    await this.syncTodayPlan(userId);
 
     return { success: true };
   }
@@ -341,24 +367,54 @@ export class ReviewBookService {
     return this.record(userId, { sentenceId: sentence.id, wrongCount: dto.wrongCount });
   }
 
+  async recordWord(userId: number, dto: RecordReviewWordInput) {
+    const sentence = dto.sentencePublicId
+      ? await prisma.sentence.findFirst({
+          where: {
+            publicId: dto.sentencePublicId,
+            deletedAt: null,
+            chapter: { deletedAt: null, course: { deletedAt: null } },
+          },
+          select: { id: true },
+        })
+      : null;
+
+    const item = await prisma.$transaction((tx) =>
+      this.findOrCreateReviewItem(tx, userId, {
+        itemType: 'word',
+        sourceType: 'wrong_word',
+        targetText: dto.word,
+        targetMeaning: dto.meaning,
+        sentenceId: sentence?.id ?? null,
+        dueNow: true,
+      }),
+    );
+
+    await this.syncTodayPlan(userId);
+
+    return { success: true, itemId: item.id };
+  }
+
   async findByUser(userId: number) {
-    return prisma.userReviewSentence
+    return prisma.userReviewItem
       .findMany({
         where: {
           userId,
-          sentence: {
-            deletedAt: null,
-            chapter: {
-              deletedAt: null,
-              course: {
-                deletedAt: null,
-              },
-            },
-          },
+          status: 'active',
         },
-        orderBy: [{ updatedAt: 'desc' }, { sentenceId: 'desc' }],
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         select: {
-          wrongCount: true,
+          id: true,
+          itemType: true,
+          sourceType: true,
+          targetText: true,
+          targetMeaning: true,
+          srsStep: true,
+          nextReviewAt: true,
+          lastReviewedAt: true,
+          reviewCount: true,
+          passCount: true,
+          failCount: true,
           updatedAt: true,
           sentence: {
             select: {
@@ -383,8 +439,17 @@ export class ReviewBookService {
       })
       .then((items) =>
         items.map((item) => ({
-          sentencePublicId: item.sentence.publicId,
-          wrongCount: item.wrongCount,
+          id: item.id,
+          itemType: item.itemType,
+          sourceType: item.sourceType,
+          targetText: item.targetText,
+          targetMeaning: item.targetMeaning,
+          srsStep: item.srsStep,
+          nextReviewAt: item.nextReviewAt,
+          lastReviewedAt: item.lastReviewedAt,
+          reviewCount: item.reviewCount,
+          passCount: item.passCount,
+          failCount: item.failCount,
           updatedAt: item.updatedAt,
           sentence: item.sentence,
         })),

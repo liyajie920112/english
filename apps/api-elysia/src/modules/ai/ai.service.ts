@@ -71,6 +71,13 @@ interface SentenceGrammarUnit {
   order: number;
 }
 
+interface BatchSplitPreviewUnit {
+  en: string;
+  type: 'WORD' | 'NP' | 'VP' | 'PP' | 'ADJP' | 'ADVP' | 'CLAUSE' | 'SENTENCE';
+  typeName: string;
+  zh?: string;
+}
+
 interface SpacyToken {
   text: string;
   ws?: string;
@@ -868,16 +875,22 @@ export class AiService {
       '你是英语句子练习单元拆分助手。',
       '你会收到多条英文句子，请按输入顺序拆分每句。',
       '必须只返回 JSON 对象，不要 markdown 和解释。',
-      '返回结构固定为：{"items":[{"index":1,"splitText":"短语1|短语2|短语3"}]}。',
+      '返回结构固定为：{"items":[{"index":1,"splitText":"片段1|片段2|片段3"}]}。',
       '规则：',
       '1) items 顺序和数量必须与输入句子一致。',
       '2) 每句只返回一个 splitText 字符串，内部使用 | 分割。',
-      '3) 拆分优先固定搭配和短语；如果没有固定搭配，再按常用自然意群拆分。',
+      '3) 拆分采用“缩句”方式：每一步都只能从原句中删除部分修饰或附加成分，不能改写原句。',
       '4) 尽量不要直接拆成单个单词，除非实在没有更自然的拆分方式。',
-      '5) 拆分片段必须来自原句连续文本，不可改写，不可引入原句不存在的词。',
-      '6) 拆分顺序必须严格按原句从左到右。',
+      '5) 拆分片段必须保留原句的表层词序和原词形，允许删除中间成分，但不可改写，不可替换，不可引入原句不存在的词。',
+      '6) 拆分结果必须按“从更短到更完整”的顺序返回，后一项应当是在前一项基础上补回原句中的成分。',
       "7) 缩写要保留表层写法（Let's/can't/I'm），不要拆成 Let 和 's。",
       '8) splitText 不要包含整句本身，不要返回重复片段。',
+      '9) 如果一句话本身已经很短、没有自然的缩句空间，可以返回空字符串。',
+      '10) 示例：',
+      `- 原句：I'd like some bread and eggs, please.`,
+      `- 合法缩句：I'd like eggs.|I'd like bread and eggs.|I'd like some bread and eggs.`,
+      `- 非法改写：I like bread and eggs.`,
+      `- 非法返回：OK, Mum. I'd like some bread and eggs, please.`,
     ].join('\n');
   }
 
@@ -895,22 +908,100 @@ export class AiService {
     ].join('\n');
   }
 
-  private buildLearningUnitsFromPipeSplit(englishText: string, splitText: string): SentenceLearningUnit[] {
-    const sentenceText = englishText.trim();
-    if (!sentenceText) return [];
+  private splitEnglishTextToSurfaceSentences(englishText: string) {
+    const text = englishText.trim();
+    if (!text) return [];
 
-    const sentenceKey = this.normalizeLearningUnitTextKey(sentenceText);
+    const abbreviations = new Set(['mr.', 'mrs.', 'ms.', 'dr.', 'prof.', 'jr.', 'sr.', 'st.', 'vs.', 'etc.']);
+    const results: string[] = [];
+    let start = 0;
+
+    for (let i = 0; i < text.length; i += 1) {
+      const char = text[i];
+      if (!'.!?'.includes(char)) continue;
+
+      let end = i + 1;
+      while (end < text.length && `'"”’)]}`.includes(text[end])) end += 1;
+      const candidate = text.slice(start, end).trim();
+      if (!candidate) continue;
+
+      const lastWord = candidate.split(/\s+/).at(-1)?.toLowerCase() || '';
+      if (abbreviations.has(lastWord)) continue;
+
+      const nextChar = text[end];
+      const shouldBreak =
+        end >= text.length ||
+        /\s/.test(nextChar || '') ||
+        /^[A-Z"'“‘(]/.test(nextChar || '');
+      if (!shouldBreak) continue;
+
+      results.push(candidate);
+      start = end;
+      while (start < text.length && /\s/.test(text[start])) start += 1;
+      i = Math.max(i, start - 1);
+    }
+
+    const tail = text.slice(start).trim();
+    if (tail) results.push(tail);
+    return results.length ? results : [text];
+  }
+
+  private normalizeSplitCompareText(value: string) {
+    return normalizeApostropheVariants(value).replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  private tokenizeShrinkText(value: string) {
+    const normalized = normalizeSurfaceText(normalizeApostropheVariants(value)).toLowerCase();
+    return normalized.match(/[a-z0-9]+(?:'[a-z0-9]+)*|[^\s]/gi) || [];
+  }
+
+  private isOrderedTokenSubsequence(sourceTokens: string[], candidateTokens: string[]) {
+    if (!candidateTokens.length || candidateTokens.length > sourceTokens.length) return false;
+
+    let cursor = 0;
+    for (const token of candidateTokens) {
+      while (cursor < sourceTokens.length && sourceTokens[cursor] !== token) cursor += 1;
+      if (cursor >= sourceTokens.length) return false;
+      cursor += 1;
+    }
+
+    return true;
+  }
+
+  private extractValidatedPipeParts(sourceText: string, splitText: string) {
+    const normalizedSource = this.normalizeSplitCompareText(sourceText);
+    if (!normalizedSource) return [];
+    const sourceTokens = this.tokenizeShrinkText(sourceText);
+
     const seen = new Set<string>();
-    const parts = splitText
+    let previousTokens: string[] = [];
+
+    return splitText
       .split('|')
       .map((item) => item.trim())
       .filter(Boolean)
       .filter((item) => {
-        const key = this.normalizeLearningUnitTextKey(item);
-        if (!key || key === sentenceKey || seen.has(key)) return false;
-        seen.add(key);
+        const normalizedPart = this.normalizeSplitCompareText(item);
+        if (!normalizedPart || normalizedPart === normalizedSource || seen.has(normalizedPart)) return false;
+
+        const partTokens = this.tokenizeShrinkText(item);
+        if (!this.isOrderedTokenSubsequence(sourceTokens, partTokens)) return false;
+        if (previousTokens.length) {
+          if (partTokens.length <= previousTokens.length) return false;
+          if (!this.isOrderedTokenSubsequence(partTokens, previousTokens)) return false;
+        }
+
+        previousTokens = partTokens;
+        seen.add(normalizedPart);
         return true;
       });
+  }
+
+  private buildLearningUnitsFromPipeSplit(englishText: string, splitText: string): SentenceLearningUnit[] {
+    const sentenceText = englishText.trim();
+    if (!sentenceText) return [];
+
+    const parts = this.extractValidatedPipeParts(sentenceText, splitText);
 
     const units: SentenceLearningUnit[] = parts.map((text, index) => ({
       id: `u${index + 1}`,
@@ -960,6 +1051,67 @@ export class AiService {
     );
   }
 
+  private buildSegmentFallbackLearningUnits(segmentText: string): SentenceLearningUnit[] {
+    const text = segmentText.trim();
+    if (!text) return [];
+    return [
+      {
+        id: 'u1',
+        stage: 'phrase',
+        text,
+        order: 1,
+        source: 'fallback_segment_sentence',
+      },
+    ];
+  }
+
+  private toBatchSplitPreviewUnits(learningUnits: SentenceLearningUnit[]): BatchSplitPreviewUnit[] {
+    return learningUnits
+      .filter((unit) => unit.stage !== 'sentence')
+      .map((unit) => ({
+        en: unit.text,
+        type: unit.stage === 'word' ? 'WORD' : 'CLAUSE',
+        typeName: unit.stage === 'word' ? '单词' : '短语',
+      }));
+  }
+
+  private buildMergedSentenceSegmentUnits(segmentText: string, segmentResult?: { learningUnits?: Array<{ stage: string; text: string; order: number }> }) {
+    const normalizedSegmentText = this.normalizeLearningUnitTextKey(segmentText);
+    const rawUnits =
+      segmentResult?.learningUnits
+        ?.filter((unit) => unit.stage !== 'sentence')
+        .map((unit) => ({
+          id: `merged-${randomUUID()}`,
+          stage: unit.stage === 'word' ? 'word' : 'phrase',
+          text: unit.text.trim(),
+          order: unit.order,
+          source: 'merged_segment_ai',
+        } satisfies SentenceLearningUnit))
+        .filter((unit) => unit.text) || [];
+
+    const hasPhraseLikeUnit = rawUnits.some((unit) => unit.text.split(/\s+/).filter(Boolean).length > 1);
+    const shouldUseOnlySegmentSentence = rawUnits.length === 0 || !hasPhraseLikeUnit;
+    if (shouldUseOnlySegmentSentence) {
+      return this.buildSegmentFallbackLearningUnits(segmentText);
+    }
+
+    const normalizedLastUnit = this.normalizeLearningUnitTextKey(rawUnits.at(-1)?.text || '');
+    if (normalizedLastUnit !== normalizedSegmentText) {
+      rawUnits.push({
+        id: `merged-${randomUUID()}`,
+        stage: 'phrase',
+        text: segmentText.trim(),
+        order: rawUnits.length + 1,
+        source: 'merged_segment_sentence',
+      });
+    }
+
+    return rawUnits.map((unit, index) => ({
+      ...unit,
+      order: index + 1,
+    }));
+  }
+
   private parseBatchSplitResult(content: string, englishTexts: string[]) {
     const cleaned = content.trim();
     const unwrapped = cleaned
@@ -974,7 +1126,6 @@ export class AiService {
     } catch {
       throw new HttpError(502, 'AI批量拆分返回格式错误，无法解析JSON');
     }
-
     if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
       throw new HttpError(502, 'AI批量拆分返回格式错误，items 必须为数组');
     }
@@ -1006,6 +1157,7 @@ export class AiService {
 
       return {
         englishText: sentenceText,
+        splitUnits: this.toBatchSplitPreviewUnits(withFallback),
         learningUnits: withFallback.map((unit) => ({
           id: unit.id,
           stage: unit.stage,
@@ -1948,16 +2100,76 @@ export class AiService {
 
   async batchSplitLearningUnits(englishTexts: string[]) {
     try {
+      const prepared = englishTexts.map((text) => {
+        const originalText = text.trim();
+        const segments = this.splitEnglishTextToSurfaceSentences(originalText);
+        return { originalText, segments };
+      });
+      const aiInputs = prepared.flatMap((item) => item.segments);
       const content = await this.requestModelJson(
         this.createBatchSplitSystemPrompt(),
-        this.createBatchSplitUserPrompt(englishTexts),
+        this.createBatchSplitUserPrompt(aiInputs),
       );
-      const items = this.parseBatchSplitResult(content, englishTexts);
+      const segmentItems = this.parseBatchSplitResult(content, aiInputs);
+      let cursor = 0;
+      const items = prepared.map(({ originalText, segments }) => {
+        if (segments.length <= 1) {
+          const item = segmentItems[cursor];
+          cursor += segments.length;
+          return item;
+        }
+
+        const segmentResults = segmentItems.slice(cursor, cursor + segments.length);
+        cursor += segments.length;
+
+        const mergedUnits: SentenceLearningUnit[] = [];
+        for (let index = 0; index < segments.length; index += 1) {
+          const segmentText = segments[index];
+          const segmentResult = segmentResults[index];
+          const segmentLearningUnits = this.buildMergedSentenceSegmentUnits(segmentText, segmentResult);
+
+          segmentLearningUnits.forEach((unit) => {
+            mergedUnits.push({
+              ...unit,
+              id: `seg-${index + 1}-${mergedUnits.length + 1}`,
+              order: mergedUnits.length + 1,
+              stage: unit.stage === 'sentence' ? 'phrase' : unit.stage,
+            });
+          });
+        }
+
+        const normalized = this.normalizeLearningUnits(
+          [
+            ...mergedUnits,
+            {
+              id: `sentence-${segments.length}`,
+              stage: 'sentence',
+              text: originalText,
+              order: mergedUnits.length + 1,
+              source: 'sentence',
+            },
+          ],
+          '',
+          originalText,
+        );
+
+        return {
+          englishText: originalText,
+          splitUnits: this.toBatchSplitPreviewUnits(normalized),
+          learningUnits: normalized.map((unit) => ({
+            id: unit.id,
+            stage: unit.stage,
+            text: unit.text,
+            order: unit.order,
+          })),
+        };
+      });
       return { items };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'unknown error';
       const items = englishTexts.map((text) => ({
         englishText: text.trim(),
+        splitUnits: this.toBatchSplitPreviewUnits(this.buildSimpleFallbackLearningUnits(text)),
         learningUnits: this.buildSimpleFallbackLearningUnits(text).map((unit) => ({
           id: unit.id,
           stage: unit.stage,

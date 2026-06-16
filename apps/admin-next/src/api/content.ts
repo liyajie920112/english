@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { AdminReviewItem, BatchSplitUnit, Chapter, Course, CourseCategory, CourseImportTaskStatus, DailyQuote, GrammarUnit, LearningUnit, LegalDocument, Sentence, SentenceWordMeta, TtsProviderOption, TtsProviderType, TtsVoiceOption, User } from './types';
+import type { AdminReviewItem, BatchSplitUnit, Chapter, Course, CourseCategory, CourseImportTaskStatus, DailyQuote, GrammarUnit, LearningUnit, LegalDocument, MergeChaptersResult, Sentence, SentenceWordMeta, TtsProviderOption, TtsProviderType, TtsVoiceOption, User } from './types';
 
 export const userApi = {
   list: async () => (await http.get<User[]>('/users')).data,
@@ -49,6 +49,8 @@ export const chapterApi = {
   list: async (courseId?: number) => (await http.get<Chapter[]>('/admin/chapters', { params: { courseId } })).data,
   create: async (payload: Partial<Chapter>) => (await http.post<Chapter>('/admin/chapters', payload)).data,
   update: async (id: number, payload: Partial<Chapter>) => (await http.patch<Chapter>(`/admin/chapters/${id}`, payload)).data,
+  merge: async (payload: { targetChapterId: number; sourceChapterIds: number[] }) =>
+    (await http.post<MergeChaptersResult>('/admin/chapters/merge', payload)).data,
   remove: async (id: number) => (await http.delete(`/admin/chapters/${id}`)).data,
   publishSecurePayload: async (chapterPublicId: string) =>
     (

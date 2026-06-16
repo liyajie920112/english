@@ -302,22 +302,35 @@ export interface CaptchaChallengeResponse {
   expiresAt: string;
 }
 
-export interface ReviewBookItem {
-  sentencePublicId: string;
-  wrongCount: number;
-  updatedAt: string;
-  sentence: {
-    englishText: string;
-    chineseText?: string | null;
-    chapter: {
+export interface ReviewLinkedSentence {
+  publicId: string;
+  englishText: string;
+  chineseText?: string | null;
+  chapter: {
+    publicId: string;
+    title: string;
+    course: {
       publicId: string;
       title: string;
-      course: {
-        publicId: string;
-        title: string;
-      };
+      coverUrl?: string | null;
     };
   };
+}
+
+export interface ReviewBookItem {
+  id: number;
+  itemType: ReviewItemType;
+  sourceType: ReviewSourceType;
+  targetText: string;
+  targetMeaning?: string | null;
+  srsStep: number;
+  nextReviewAt: string;
+  lastReviewedAt?: string | null;
+  reviewCount: number;
+  passCount: number;
+  failCount: number;
+  updatedAt: string;
+  sentence?: ReviewLinkedSentence | null;
 }
 
 export type ReviewItemType = 'sentence' | 'word';
@@ -336,7 +349,7 @@ export interface ReviewTaskItem {
   reviewCount: number;
   passCount: number;
   failCount: number;
-  sentence?: ReviewBookItem['sentence'] | null;
+  sentence?: ReviewLinkedSentence | null;
 }
 
 export interface ReviewTodaySummary {

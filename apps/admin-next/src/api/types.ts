@@ -52,6 +52,20 @@ export interface Chapter {
   order: number;
   securePublishStatus?: number;
   courseId: number;
+  sentenceCount?: number;
+  _count?: {
+    sentences?: number;
+  };
+}
+
+export interface MergeChaptersResult {
+  targetChapterId: number;
+  targetChapterPublicId?: string | null;
+  targetChapterTitle: string;
+  sourceChapterIds: number[];
+  sourceChapterTitles: string[];
+  movedSentenceCount: number;
+  deletedChapterCount: number;
 }
 
 export interface SentenceWordMeta {

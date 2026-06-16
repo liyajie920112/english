@@ -247,6 +247,11 @@ export async function recordReviewSentence(sentencePublicId: string, wrongCount:
   return data;
 }
 
+export async function recordReviewWord(word: string, meaning?: string | null, wrongCount?: number, sentencePublicId?: string) {
+  const { data } = await http.post('/me/review-book/record-word', { word, meaning, wrongCount, sentencePublicId });
+  return data;
+}
+
 export async function getReviewBook() {
   const { data } = await http.get<ReviewBookItem[]>('/me/review-book');
   return data;

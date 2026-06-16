@@ -78,6 +78,11 @@ interface BatchSplitPreviewUnit {
   zh?: string;
 }
 
+interface BatchSplitSpacyHints {
+  leadPhrases: string[];
+  phraseCandidates: string[];
+}
+
 interface SpacyToken {
   text: string;
   ws?: string;
@@ -716,6 +721,8 @@ export class AiService {
       'learningUnits 中仅允许 word + phrase + sentence 三种 stage。',
       `grammarUnits.role 只能使用这些枚举：${Object.keys(GRAMMAR_UNIT_ROLE_NAME_MAP).join(', ')}；不要返回 roleName。`,
       'grammarUnits.text 必须是原句连续文本，不可改写；按原句从左到右排序；explanation 要学生可读、简短。',
+      '如果英文包含多个自然句，grammarUnits 必须逐句覆盖每一个自然句，不能只分析第一句。',
+      '多句示例：That\'s right. They\'re my old toys. Do you have old things? 需要分别分析 That\'s right / They\'re my old toys / Do you have old things 这三句的结构。',
       "learningUnits.text 里的缩写必须保持表层写法（如 Let's/can't/I'm），禁止改写成 lemma 展开。",
       "wordMeta.word 也必须保持表层缩写（如 Let's/can't），不要拆成 Let + 's。",
       '必须仅返回 JSON 对象，不要 markdown。',
@@ -756,6 +763,8 @@ export class AiService {
       '对 learningUnits 中每一项都必须给出 chineseText（不能留空）；其中 stage=word 的项尽量补全 usPhonetic 与 ukPhonetic。',
       `grammarUnits.role 只能使用这些枚举：${Object.keys(GRAMMAR_UNIT_ROLE_NAME_MAP).join(', ')}；不要返回 roleName。`,
       'grammarUnits.text 必须是原句连续文本，不可改写；按原句从左到右排序；explanation 要学生可读、简短。',
+      '如果英文包含多个自然句，grammarUnits 必须逐句覆盖每一个自然句，不能只分析第一句。',
+      '多句示例：That\'s right. They\'re my old toys. Do you have old things? 需要分别分析 That\'s right / They\'re my old toys / Do you have old things 这三句的结构。',
       '必须仅返回 JSON 对象，不要 markdown。',
       '返回格式固定为：{"items":[{"key":"","chineseText":"","analysis":"","wordMeta":[],"learningUnits":[],"grammarUnits":[]}]}。',
     ].join('\n');
@@ -871,27 +880,192 @@ export class AiService {
   }
 
   private createBatchSplitSystemPrompt() {
-    return [
-      '你是英语句子练习单元拆分助手。',
-      '你会收到多条英文句子，请按输入顺序拆分每句。',
-      '必须只返回 JSON 对象，不要 markdown 和解释。',
-      '返回结构固定为：{"items":[{"index":1,"splitText":"片段1|片段2|片段3"}]}。',
-      '规则：',
-      '1) items 顺序和数量必须与输入句子一致。',
-      '2) 每句只返回一个 splitText 字符串，内部使用 | 分割。',
-      '3) 拆分采用“缩句”方式：每一步都只能从原句中删除部分修饰或附加成分，不能改写原句。',
-      '4) 尽量不要直接拆成单个单词，除非实在没有更自然的拆分方式。',
-      '5) 拆分片段必须保留原句的表层词序和原词形，允许删除中间成分，但不可改写，不可替换，不可引入原句不存在的词。',
-      '6) 拆分结果必须按“从更短到更完整”的顺序返回，后一项应当是在前一项基础上补回原句中的成分。',
-      "7) 缩写要保留表层写法（Let's/can't/I'm），不要拆成 Let 和 's。",
-      '8) splitText 不要包含整句本身，不要返回重复片段。',
-      '9) 如果一句话本身已经很短、没有自然的缩句空间，可以返回空字符串。',
-      '10) 示例：',
-      `- 原句：I'd like some bread and eggs, please.`,
-      `- 合法缩句：I'd like eggs.|I'd like bread and eggs.|I'd like some bread and eggs.`,
-      `- 非法改写：I like bread and eggs.`,
-      `- 非法返回：OK, Mum. I'd like some bread and eggs, please.`,
-    ].join('\n');
+    return `你是英语句子练习单元拆分助手。
+
+你会收到多条英文句子，请按输入顺序分别拆分每一句。
+必须只返回 JSON 对象，不要 markdown，不要解释，不要多余字段。
+
+返回结构固定为：
+{"items":[{"index":1,"splitText":"片段1|片段2|片段3"}]}
+
+你的目标不是分词，而是生成“自然、好练、由浅入深”的练习链。
+每个片段都必须像真实英语学习材料，而不是机械切出来的词。
+
+核心规则：
+1. items 顺序和数量必须与输入句子一致。
+2. 每个 item 只返回一个 splitText 字符串，片段之间用 | 分隔。
+3. splitText 不要包含完整原句本身，系统会自动把完整原句补到最后。
+4. 拆分顺序必须从“更简单”到“更完整”，越往后越接近原句。
+5. 单个片段必须满足至少一项：自然名词短语、自然动词短语、自然介词短语、可成立短句。
+6. 严禁机械分词，不要把功能词、助动词、情态动词、代词、限定词、缩写单独拆出来。
+7. 保留原句核心意思。前几步允许轻度改写，但不能改变主语、时态、句型、语气和核心语义。
+8. 缩写要保留表层写法，如 I'd / I'm / Let's / can't，不要拆成 I 和 'd，也不要展开成 I would。
+9. 如果句子很短或是固定表达，没有自然拆分空间，返回空字符串。
+10. 不要为了凑数量制造不自然片段。
+
+轻度改写允许范围：
+1. 可以省略礼貌尾巴，如 please / too。
+2. 可以去掉限定词，如 some / any / a / the。
+3. 可以把较长宾语压缩成更短但自然的表达。
+4. 可以先输出核心宾语短语，再回到句子骨架。
+5. 不允许把礼貌请求改成普通喜好。
+6. 不允许把疑问句改成陈述句。
+7. 不允许替换主语或人称。
+8. 不允许切换时态、语气或情态动词。
+
+片段自然度禁止项：
+1. 不要输出 I'd | like | some 这种机械分词。
+2. 不要输出 Would | you like | some 这种半截问句。
+3. 不要输出 milk too. / some milk too. / bread please. / eggs again. 这种带尾巴的半截名词短语。
+4. 不要输出 like some rice and meat? 这种缺主语或缺助动词的半截问句。
+5. 不要输出只有助动词、情态动词、代词、冠词、限定词的片段。
+6. 不要重复片段。
+7. 不要把完整原句放进 splitText。
+
+句型策略：
+
+1. 普通陈述句，主谓宾结构
+优先路径：核心宾语短语 -> 简短句子骨架 -> 更完整句子。
+示例：
+原句：I'd like some bread.
+更自然：some bread.|I'd like bread.|I'd like some bread.
+也可接受：bread.|some bread.|I'd like bread.|I'd like some bread.
+不允许：I'd.|like.|some.|bread.
+
+2. 带并列宾语的陈述句或请求句
+优先路径：并列宾语短语 -> 简短句子骨架 -> 补回限定词和修饰。
+示例：
+原句：I'd like some bread and eggs, please.
+更自然：bread and eggs.|I'd like eggs.|I'd like bread and eggs.|I'd like some bread and eggs.
+也可接受：bread and eggs.|I'd like some eggs.|I'd like some bread and eggs.
+不允许：I like bread and eggs.
+不允许：bread please.|eggs please.
+
+3. 礼貌问句，如 Would you like ...? / Do you want ...?
+只要宾语明确，第一步优先输出核心宾语短语，不要直接从问句骨架开始。
+优先路径：核心宾语短语 -> 带核心宾语的完整问句骨架 -> 补回限定词或修饰成分。
+示例：
+原句：Would you like some rice and meat?
+更自然：rice and meat.|some rice and meat.|Would you like rice and meat?|Would you like some rice and meat?
+也可接受：some rice and meat.|Would you like rice and meat?|Would you like some rice and meat?
+偏保守，不推荐：Would you like rice and meat?|Would you like some rice and meat?
+不允许：Would.|you like.|some.|rice.|and meat.
+不允许：like some rice and meat?
+
+4. 一般疑问句，助动词 / 情态动词开头
+优先路径：核心宾语或核心动作短语 -> 完整问句骨架 -> 更完整问句。
+示例：
+原句：Can you help me?
+更自然：help me.|Can you help me?
+如果没有更自然拆分，可以返回空字符串。
+不允许：Can.|you.|help.|me.
+
+5. Wh 问句
+优先保留疑问词和句子骨架，不要把疑问词单独拆出。
+示例：
+原句：What would you like?
+更自然：would you like?|What would you like?
+如果拆出来不自然，可以返回空字符串。
+不允许：What.|would.|you.|like.
+数量 Wh 问句，如 How many ...? / How much ...?
+优先路径：核心名词短语 -> 带 How many/How much 的数量短语 -> 完整问句。
+示例：
+原句：How many books do we have?
+更自然：books|How many books
+不允许：we have?
+不允许：How.|many.|books.|do.|we.|have.
+
+6. 祈使句
+优先路径：核心对象短语 -> 动词短句 -> 更完整祈使句。
+示例：
+原句：Have some milk too.
+更自然：some milk.|Have some milk.|Have some milk too.
+也可接受：milk.|some milk.|Have some milk.|Have some milk too.
+不自然：some milk too.
+不允许：Have.|some.|milk.|too.
+
+7. Be 动词句，描述身份、状态、位置
+优先保留自然表语或介词短语，再回到句子。
+示例：
+原句：He is at school.
+更自然：at school.|He is at school.
+示例：
+原句：She is happy.
+更自然：happy.|She is happy.
+不允许：He.|is.|at.|school.
+
+8. There be 句型
+优先路径：核心名词短语 -> there be 句子骨架 -> 更完整句子。
+示例：
+原句：There is a book on the desk.
+更自然：a book.|There is a book.|There is a book on the desk.
+也可接受：on the desk.|a book on the desk.|There is a book on the desk.
+不允许：There.|is.|a.|book.
+
+9. Let’s 句型
+不要拆开 Let's。优先保留核心动作短语，再回到完整句。
+示例：
+原句：Let's play football.
+更自然：play football.|Let's play football.
+不允许：Let.|'s.|play.|football.
+
+10. 否定句
+保留否定意义，不要把 not / don't / can't 单独拆出。
+示例：
+原句：I don't like fish.
+更自然：like fish.|I don't like fish.
+也可接受：fish.|like fish.|I don't like fish.
+不允许：I.|don't.|like.|fish.
+不允许：I like fish.
+
+11. 含副词、时间、地点、方式修饰的句子
+优先保留核心动作或核心宾语，再逐步补回修饰语。
+示例：
+原句：I go to school every day.
+更自然：to school.|I go to school.|I go to school every day.
+不允许：every day.|I go every day. 如果它改变了学习重点或不自然。
+
+12. 并列句或一行多句
+每个子句独立自然拆分，不要把不同句子的成分硬拼在一起。
+如果输入已经是一句中的多个自然句，按每个自然句各自处理，最后系统会补回整行完整句。
+示例：
+原句：Here you are. Have some milk too.
+更自然：Here you are.|some milk.|Have some milk.|Have some milk too.
+不自然：Here you are.|some milk too.|Have some milk.
+不允许：Here you are. Have some milk too. 出现在 splitText 中。
+
+13. 寒暄、应答、固定表达、很短口语句
+如果没有自然拆分空间，返回空字符串。
+示例：
+原句：Here you are.
+合法：空字符串
+示例：
+原句：OK, Mum.
+合法：空字符串
+不允许：OK.|Mum.
+
+14. 感叹句
+如果有明确核心内容，可以拆自然短语；否则返回空字符串。
+示例：
+原句：What a nice day!
+更自然：a nice day.|What a nice day!
+不允许：What.|a.|nice.|day.
+
+15. 无明确宾语的短句
+不要强行名词起步，优先自然短语或返回空字符串。
+示例：
+原句：Let's go.
+合法：空字符串
+也可接受：go.|Let's go.
+不允许：Let's.|go.
+
+输出要求：
+1. 只返回 JSON。
+2. index 使用输入中的序号。
+3. splitText 可以为空字符串。
+4. splitText 中不要包含完整原句。
+5. splitText 中不要包含解释、中文、类型名或编号。
+6. 片段之间只使用 | 分隔。`;
   }
 
   private createBatchSplitUserPrompt(englishTexts: string[]) {
@@ -955,6 +1129,73 @@ export class AiService {
     return normalized.match(/[a-z0-9]+(?:'[a-z0-9]+)*|[^\s]/gi) || [];
   }
 
+  private tokenizeRewriteCompareText(value: string) {
+    const normalized = normalizeSurfaceText(normalizeApostropheVariants(value)).toLowerCase();
+    const tokens = normalized.match(/[a-z0-9]+(?:'[a-z0-9]+)*|[^\s]/gi) || [];
+
+    return tokens
+      .filter((token) => /[a-z0-9]/i.test(token))
+      .map((token) => {
+        const collapsed = token.replace(/[’']/g, "'");
+        const contractionMatch = collapsed.match(/^([a-z]+)(?:'(?:d|m|re|ve|ll|s))$/i);
+        return contractionMatch?.[1] || collapsed;
+      });
+  }
+
+  private isLikelySentenceBySurfaceForm(value: string) {
+    const text = value.trim();
+    if (!text) return false;
+
+    const lexicalTokens = this.tokenizeRewriteCompareText(text);
+    if (!lexicalTokens.length) return false;
+
+    if (/[.?!]$/.test(text)) {
+      return lexicalTokens.length >= 3 || (/^[A-Z"'“‘]/.test(text) && lexicalTokens.length >= 2);
+    }
+
+    const firstToken = lexicalTokens[0] || '';
+    const sentenceStarters = new Set([
+      'i',
+      'you',
+      'he',
+      'she',
+      'it',
+      'we',
+      'they',
+      'there',
+      'this',
+      'that',
+      'these',
+      'those',
+      'what',
+      'where',
+      'when',
+      'who',
+      'whose',
+      'why',
+      'how',
+      'can',
+      'could',
+      'would',
+      'should',
+      'do',
+      'does',
+      'did',
+      'is',
+      'are',
+      'am',
+      'was',
+      'were',
+      'have',
+      'has',
+      'had',
+      'let',
+      "let's",
+    ]);
+
+    return sentenceStarters.has(firstToken) && lexicalTokens.length >= 2;
+  }
+
   private isOrderedTokenSubsequence(sourceTokens: string[], candidateTokens: string[]) {
     if (!candidateTokens.length || candidateTokens.length > sourceTokens.length) return false;
 
@@ -968,13 +1209,201 @@ export class AiService {
     return true;
   }
 
+  private isSentenceLikeSplitPart(value: string) {
+    return this.isLikelySentenceBySurfaceForm(value);
+  }
+
+  private isNaturalFragmentPart(value: string) {
+    const lexicalTokens = this.tokenizeRewriteCompareText(value);
+    if (!lexicalTokens.length) return false;
+
+    const trailingWeakWords = new Set(['too', 'please', 'again', 'now', 'then', 'either', 'also']);
+    const leadingWeakWords = new Set(['too', 'also', 'again', 'then']);
+    const lastToken = lexicalTokens.at(-1) || '';
+    const firstToken = lexicalTokens[0] || '';
+
+    if (lexicalTokens.length >= 2 && trailingWeakWords.has(lastToken)) return false;
+    if (leadingWeakWords.has(firstToken)) return false;
+
+    return true;
+  }
+
+  private hasWeakTailModifier(value: string) {
+    const lexicalTokens = this.tokenizeRewriteCompareText(value);
+    if (lexicalTokens.length < 2) return false;
+
+    const trailingWeakWords = new Set(['too', 'please', 'again', 'now', 'then', 'either', 'also']);
+    return trailingWeakWords.has(lexicalTokens.at(-1) || '');
+  }
+
+  private stripBoundaryPunctuation(value: string) {
+    return normalizeSurfaceText(value).replace(/[.?!]+$/g, '').trim();
+  }
+
+  private stripTrailingWeakWords(value: string) {
+    const words = this.stripBoundaryPunctuation(value).split(/\s+/).filter(Boolean);
+    const trailingWeakWords = new Set(['too', 'please', 'again', 'now', 'then', 'either', 'also']);
+
+    while (words.length > 1) {
+      const lastWord = this.normalizeLearningUnitTextKey(words.at(-1) || '');
+      if (!trailingWeakWords.has(lastWord)) break;
+      words.pop();
+    }
+
+    return words.join(' ');
+  }
+
+  private stripLeadingDeterminers(value: string) {
+    const words = value.split(/\s+/).filter(Boolean);
+    const determiners = new Set(['some', 'any', 'a', 'an', 'the']);
+
+    while (words.length > 1) {
+      const firstWord = this.normalizeLearningUnitTextKey(words[0]);
+      if (!determiners.has(firstWord)) break;
+      words.shift();
+    }
+
+    return words.join(' ');
+  }
+
+  private emptyBatchSplitSpacyHints(): BatchSplitSpacyHints {
+    return {
+      leadPhrases: [],
+      phraseCandidates: [],
+    };
+  }
+
+  private isUsefulSpacySplitPhrase(value: string) {
+    const key = this.normalizeLearningUnitTextKey(value);
+    if (!key) return false;
+
+    const words = key.split(/\s+/).filter(Boolean);
+    const blockedSingleWords = new Set([
+      'i',
+      'you',
+      'he',
+      'she',
+      'it',
+      'we',
+      'they',
+      'me',
+      'him',
+      'her',
+      'us',
+      'them',
+      'some',
+      'any',
+      'a',
+      'an',
+      'the',
+      'would',
+      'do',
+      'does',
+      'can',
+      'could',
+      'will',
+      'is',
+      'are',
+      'am',
+      'be',
+    ]);
+
+    if (words.length === 1 && blockedSingleWords.has(words[0])) return false;
+    return this.isNaturalFragmentPart(value);
+  }
+
+  private addBatchSplitSpacyPhrase(target: string[], seen: Set<string>, value: string) {
+    const text = this.stripTrailingWeakWords(value);
+    if (!text || !this.isUsefulSpacySplitPhrase(text)) return;
+
+    const key = this.normalizeLearningUnitTextKey(text);
+    if (!key || seen.has(key)) return;
+
+    seen.add(key);
+    target.push(text);
+  }
+
+  private isPrefixStableLightRewrite(sourceTokens: string[], candidateTokens: string[]) {
+    if (!candidateTokens.length || !sourceTokens.length) return false;
+    if (candidateTokens[0] !== sourceTokens[0]) return false;
+
+    if (candidateTokens.length >= 2 && sourceTokens.length >= 2) {
+      return candidateTokens[1] === sourceTokens[1];
+    }
+
+    return true;
+  }
+
+  private isAllowedLightRewritePart(
+    partText: string,
+    sourceStrictTokens: string[],
+    sourceRewriteTokens: string[],
+  ) {
+    if (!this.isNaturalFragmentPart(partText)) return false;
+
+    const strictTokens = this.tokenizeShrinkText(partText).filter((token) => /[a-z0-9]/i.test(token));
+    const rewriteTokens = this.tokenizeRewriteCompareText(partText);
+    if (!rewriteTokens.length || !this.isOrderedTokenSubsequence(sourceRewriteTokens, rewriteTokens)) return false;
+
+    const isSentenceLike = this.isSentenceLikeSplitPart(partText);
+    if (!isSentenceLike) {
+      return strictTokens.length > 0 && this.isOrderedTokenSubsequence(sourceStrictTokens, strictTokens);
+    }
+
+    return this.isPrefixStableLightRewrite(sourceRewriteTokens, rewriteTokens);
+  }
+
+  private isInvalidQuantityWhQuestionFragment(sourceText: string, partText: string) {
+    const sourceTokens = this.tokenizeRewriteCompareText(sourceText);
+    const partTokens = this.tokenizeRewriteCompareText(partText);
+    if (sourceTokens.length < 4 || partTokens.length < 2) return false;
+
+    const isQuantityWhQuestion =
+      sourceTokens[0] === 'how' &&
+      ['many', 'much'].includes(sourceTokens[1]) &&
+      /[?]$/.test(sourceText.trim());
+    if (!isQuantityWhQuestion) return false;
+
+    const partStartsWithWhQuantity = partTokens[0] === 'how' && partTokens[1] === sourceTokens[1];
+    if (partStartsWithWhQuantity) return false;
+
+    const pronounStarters = new Set(['i', 'you', 'he', 'she', 'it', 'we', 'they']);
+    const auxiliaryTokens = new Set([
+      'am',
+      'are',
+      'is',
+      'was',
+      'were',
+      'be',
+      'have',
+      'has',
+      'had',
+      'do',
+      'does',
+      'did',
+      'can',
+      'could',
+      'will',
+      'would',
+      'should',
+      'may',
+      'might',
+      'must',
+    ]);
+
+    if (/[?]$/.test(partText.trim())) return true;
+    return pronounStarters.has(partTokens[0]) && partTokens.some((token, index) => index > 0 && auxiliaryTokens.has(token));
+  }
+
   private extractValidatedPipeParts(sourceText: string, splitText: string) {
     const normalizedSource = this.normalizeSplitCompareText(sourceText);
     if (!normalizedSource) return [];
     const sourceTokens = this.tokenizeShrinkText(sourceText);
+    const sourceStrictLexicalTokens = sourceTokens.filter((token) => /[a-z0-9]/i.test(token));
+    const sourceRewriteTokens = this.tokenizeRewriteCompareText(sourceText);
 
     const seen = new Set<string>();
-    let previousTokens: string[] = [];
+    let previousRichnessScore = 0;
 
     return splitText
       .split('|')
@@ -985,43 +1414,192 @@ export class AiService {
         if (!normalizedPart || normalizedPart === normalizedSource || seen.has(normalizedPart)) return false;
 
         const partTokens = this.tokenizeShrinkText(item);
-        if (!this.isOrderedTokenSubsequence(sourceTokens, partTokens)) return false;
-        if (previousTokens.length) {
-          if (partTokens.length <= previousTokens.length) return false;
-          if (!this.isOrderedTokenSubsequence(partTokens, previousTokens)) return false;
-        }
+        const partRewriteTokens = this.tokenizeRewriteCompareText(item);
+        const sentenceLike = this.isSentenceLikeSplitPart(item);
+        const sentenceLikeBonus = sentenceLike ? 2 : 0;
+        const richnessScore = partRewriteTokens.length + sentenceLikeBonus;
+        if (!sentenceLike && this.hasWeakTailModifier(item)) return false;
+        if (this.isInvalidQuantityWhQuestionFragment(sourceText, item)) return false;
 
-        previousTokens = partTokens;
+        const strictMatch = this.isOrderedTokenSubsequence(sourceTokens, partTokens);
+        const relaxedMatch = this.isAllowedLightRewritePart(
+          item,
+          sourceStrictLexicalTokens,
+          sourceRewriteTokens,
+        );
+
+        if (!strictMatch && !relaxedMatch) return false;
+        if (richnessScore < previousRichnessScore) return false;
+
+        previousRichnessScore = richnessScore;
         seen.add(normalizedPart);
         return true;
       });
   }
 
-  private buildLearningUnitsFromPipeSplit(englishText: string, splitText: string): SentenceLearningUnit[] {
-    const sentenceText = englishText.trim();
-    if (!sentenceText) return [];
+  private extractPoliteQuestionObjectPhrases(sourceText: string) {
+    const text = normalizeSurfaceText(normalizeApostropheVariants(sourceText)).trim();
+    const match = text.match(/^(?:would\s+you\s+like|do\s+you\s+want)\s+(.+?)\s*[?!.]*$/i);
+    if (!match) return [];
 
-    const parts = this.extractValidatedPipeParts(sentenceText, splitText);
+    const objectPhrase = this.stripTrailingWeakWords(match[1]);
+    if (!objectPhrase) return [];
 
-    const units: SentenceLearningUnit[] = parts.map((text, index) => ({
+    const candidates = [
+      this.stripLeadingDeterminers(objectPhrase),
+      objectPhrase,
+    ];
+    const seen = new Set<string>();
+
+    return candidates
+      .map((item) => this.stripBoundaryPunctuation(item))
+      .filter((item) => item && this.isNaturalFragmentPart(item))
+      .filter((item) => {
+        const key = this.normalizeLearningUnitTextKey(item);
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }
+
+  private buildBatchSplitSpacyHintsFromPayload(sourceText: string, payload: unknown): BatchSplitSpacyHints {
+    const tokens = this.parseSpacyTokens(payload);
+    if (!tokens.length) return this.emptyBatchSplitSpacyHints();
+
+    const leadPhrases: string[] = [];
+    const phraseCandidates: string[] = [];
+    const leadSeen = new Set<string>();
+    const candidateSeen = new Set<string>();
+    const sourceKey = this.normalizeLearningUnitTextKey(sourceText);
+    const pushCandidate = (value: string) => {
+      const text = this.stripBoundaryPunctuation(value);
+      const key = this.normalizeLearningUnitTextKey(text);
+      if (!key || key === sourceKey) return;
+      this.addBatchSplitSpacyPhrase(phraseCandidates, candidateSeen, text);
+    };
+    const pushLead = (value: string, includeBareVariant = true) => {
+      const text = this.stripBoundaryPunctuation(value);
+      const key = this.normalizeLearningUnitTextKey(text);
+      if (!key || key === sourceKey) return;
+
+      const bare = includeBareVariant ? this.stripLeadingDeterminers(text) : '';
+      if (bare && this.normalizeLearningUnitTextKey(bare) !== key) {
+        this.addBatchSplitSpacyPhrase(leadPhrases, leadSeen, bare);
+        pushCandidate(bare);
+      }
+
+      this.addBatchSplitSpacyPhrase(leadPhrases, leadSeen, text);
+      pushCandidate(text);
+    };
+
+    const nounChunkSpans = this.parseNounChunkSpans(payload, tokens.length);
+    const matcherSpans = this.buildMatcherSpans(tokens);
+    const dependencySpans = this.buildDependencySpans(tokens);
+
+    for (const span of nounChunkSpans) {
+      pushLead(this.buildSpanText(tokens, span.start, span.end));
+    }
+
+    for (const span of matcherSpans) {
+      const text = this.buildSpanText(tokens, span.start, span.end);
+      pushCandidate(text);
+      if (span.role === 'prepositional_phrase') pushLead(text, false);
+    }
+
+    for (const span of dependencySpans) {
+      const text = this.buildSpanText(tokens, span.start, span.end);
+      pushCandidate(text);
+    }
+
+    return {
+      leadPhrases,
+      phraseCandidates,
+    };
+  }
+
+  private async buildBatchSplitSpacyHints(englishTexts: string[]) {
+    const hints = englishTexts.map(() => this.emptyBatchSplitSpacyHints());
+
+    await this.runWithConcurrency(englishTexts, 4, async (englishText, index) => {
+      try {
+        const payload = await this.callSpacyAnalyze(englishText);
+        hints[index] = this.buildBatchSplitSpacyHintsFromPayload(englishText, payload);
+      } catch {
+        hints[index] = this.emptyBatchSplitSpacyHints();
+      }
+    });
+
+    return hints;
+  }
+
+  private ensurePoliteQuestionObjectLead(sourceText: string, parts: string[]) {
+    const objectPhrases = this.extractPoliteQuestionObjectPhrases(sourceText);
+    if (!objectPhrases.length) return parts;
+
+    const existingKeys = new Set(parts.map((item) => this.normalizeLearningUnitTextKey(item)));
+    const missingPhrases = objectPhrases.filter((item) => !existingKeys.has(this.normalizeLearningUnitTextKey(item)));
+    if (!missingPhrases.length) return parts;
+
+    return [...missingPhrases, ...parts];
+  }
+
+  private ensureSpacyLeadPhrases(parts: string[], spacyHints?: BatchSplitSpacyHints) {
+    const leadPhrases = spacyHints?.leadPhrases || [];
+    if (!leadPhrases.length) return parts;
+
+    const firstPart = parts[0];
+    const quantityWhLeadPhrases = leadPhrases.filter((item) => {
+      const tokens = this.tokenizeRewriteCompareText(item);
+      return tokens[0] === 'how' && ['many', 'much'].includes(tokens[1] || '');
+    });
+    if (firstPart && !this.isSentenceLikeSplitPart(firstPart) && !quantityWhLeadPhrases.length) return parts;
+
+    const existingKeys = new Set(parts.map((item) => this.normalizeLearningUnitTextKey(item)));
+    const missingPhrases = leadPhrases.filter((item) => !existingKeys.has(this.normalizeLearningUnitTextKey(item)));
+    if (!missingPhrases.length) return parts;
+    if (firstPart && !this.isSentenceLikeSplitPart(firstPart) && quantityWhLeadPhrases.length) {
+      return [...parts, ...missingPhrases];
+    }
+
+    return [...missingPhrases, ...parts];
+  }
+
+  private buildLearningUnitsFromParts(sentenceText: string, parts: string[], source: string): SentenceLearningUnit[] {
+    const text = sentenceText.trim();
+    if (!text) return [];
+
+    const units: SentenceLearningUnit[] = parts.map((partText, index) => ({
       id: `u${index + 1}`,
-      stage: text.split(/\s+/).filter(Boolean).length > 1 ? 'phrase' : 'word',
-      text,
+      stage: partText.split(/\s+/).filter(Boolean).length > 1 ? 'phrase' : 'word',
+      text: partText,
       order: index + 1,
-      source: 'ai_split_string',
+      source,
     }));
 
     units.push({
       id: `u${units.length + 1}`,
       stage: 'sentence',
-      text: sentenceText,
+      text,
       order: units.length + 1,
       source: 'sentence',
     });
 
-    return this.normalizeLearningUnits(units, '', sentenceText).filter(
+    return this.normalizeLearningUnits(units, '', text).filter(
       (unit) => unit.stage === 'word' || unit.stage === 'phrase' || unit.stage === 'sentence',
     );
+  }
+
+  private buildLearningUnitsFromPipeSplit(englishText: string, splitText: string, spacyHints?: BatchSplitSpacyHints): SentenceLearningUnit[] {
+    const sentenceText = englishText.trim();
+    if (!sentenceText) return [];
+
+    const partsWithPoliteQuestionLead = this.ensurePoliteQuestionObjectLead(
+      sentenceText,
+      this.extractValidatedPipeParts(sentenceText, splitText),
+    );
+    const parts = this.ensureSpacyLeadPhrases(partsWithPoliteQuestionLead, spacyHints);
+
+    return this.buildLearningUnitsFromParts(sentenceText, parts, 'ai_split_string');
   }
 
   private buildSimpleFallbackLearningUnits(englishText: string): SentenceLearningUnit[] {
@@ -1112,7 +1690,7 @@ export class AiService {
     }));
   }
 
-  private parseBatchSplitResult(content: string, englishTexts: string[]) {
+  private parseBatchSplitResult(content: string, englishTexts: string[], spacyHints: BatchSplitSpacyHints[] = []) {
     const cleaned = content.trim();
     const unwrapped = cleaned
       .replace(/^```json\s*/i, '')
@@ -1144,16 +1722,26 @@ export class AiService {
       const splitText = matched
         ? trimString((matched.splitText as string | undefined) || (matched.split as string | undefined) || '')
         : '';
+      const spacyOnlyParts = this.ensureSpacyLeadPhrases(
+        this.ensurePoliteQuestionObjectLead(sentenceText, []),
+        spacyHints[idx],
+      );
       const normalized = splitText
-        ? this.buildLearningUnitsFromPipeSplit(sentenceText, splitText)
+        ? this.buildLearningUnitsFromPipeSplit(sentenceText, splitText, spacyHints[idx])
         : matched && Array.isArray(matched.learningUnits)
           ? this.normalizeLearningUnits(matched.learningUnits, '', sentenceText).filter(
               (unit) => unit.stage === 'word' || unit.stage === 'phrase' || unit.stage === 'sentence',
             )
-          : [];
+          : spacyOnlyParts.length
+            ? this.buildLearningUnitsFromParts(sentenceText, spacyOnlyParts, 'spacy_split_hint')
+            : [];
 
       const nonSentenceCount = normalized.filter((unit) => unit.stage !== 'sentence').length;
-      const withFallback = nonSentenceCount > 0 ? normalized : this.buildSimpleFallbackLearningUnits(sentenceText);
+      const withFallback = nonSentenceCount > 0
+        ? normalized
+        : matched
+          ? this.normalizeLearningUnits([], '', sentenceText)
+          : this.buildSimpleFallbackLearningUnits(sentenceText);
 
       return {
         englishText: sentenceText,
@@ -1535,6 +2123,183 @@ export class AiService {
     return Array.from(deduped.values());
   }
 
+  private splitTokenSentenceSpans(tokens: SpacyToken[]) {
+    const spans: Array<{ start: number; end: number }> = [];
+    let start = 0;
+
+    for (let i = 0; i < tokens.length; i += 1) {
+      if (!tokens[i].isPunct || !/[.?!]/.test(tokens[i].text)) continue;
+      if (start <= i) spans.push({ start, end: i });
+      start = i + 1;
+    }
+
+    if (start < tokens.length) spans.push({ start, end: tokens.length - 1 });
+    return spans.filter((span) => tokens.slice(span.start, span.end + 1).some((token) => !token.isPunct));
+  }
+
+  private expandGrammarTokenSpan(tokens: SpacyToken[], index: number, sentenceStart: number, sentenceEnd: number) {
+    let start = index;
+    let end = index;
+    const leftModifierDeps = new Set(['det', 'amod', 'compound', 'nummod', 'poss', 'advmod', 'neg']);
+
+    while (start - 1 >= sentenceStart) {
+      const prev = tokens[start - 1];
+      if (prev.isPunct) break;
+      if (prev.headIndex === index && prev.dep && leftModifierDeps.has(prev.dep)) {
+        start -= 1;
+        continue;
+      }
+      break;
+    }
+
+    while (end + 1 <= sentenceEnd) {
+      const next = tokens[end + 1];
+      if (next.isPunct) break;
+      if (
+        next.headIndex === index &&
+        next.dep &&
+        ['compound', 'amod', 'conj', 'cc', 'prep', 'pobj'].includes(next.dep)
+      ) {
+        end += 1;
+        continue;
+      }
+      if (tokens[end].dep === 'cc' && ['NOUN', 'PROPN', 'PRON'].includes(next.pos || '')) {
+        end += 1;
+        continue;
+      }
+      break;
+    }
+
+    return { start, end };
+  }
+
+  private buildSpacyGrammarUnits(tokens: SpacyToken[]): SentenceGrammarUnit[] {
+    const units: Array<SentenceGrammarUnit & { startIndex: number }> = [];
+    const seen = new Set<string>();
+
+    const pushUnit = (
+      role: GrammarUnitRole,
+      text: string,
+      startIndex: number,
+      explanation: string,
+    ) => {
+      const normalized = this.normalizeLearningUnitTextKey(text);
+      if (!normalized) return;
+      const key = `${role}:${normalized}:${startIndex}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      units.push({
+        id: `g${units.length + 1}`,
+        role,
+        text,
+        chineseText: '',
+        explanation,
+        order: units.length + 1,
+        startIndex,
+      });
+    };
+
+    for (const sentenceSpan of this.splitTokenSentenceSpans(tokens)) {
+      let sentenceUnitCount = 0;
+      const sentenceTokens = tokens.slice(sentenceSpan.start, sentenceSpan.end + 1);
+
+      for (let offset = 0; offset < sentenceTokens.length; offset += 1) {
+        const index = sentenceSpan.start + offset;
+        const token = tokens[index];
+        if (token.isPunct || !token.dep) continue;
+
+        if (['nsubj', 'nsubjpass', 'expl'].includes(token.dep)) {
+          pushUnit('subject', this.buildSpanText(tokens, index, index), index, '说明句子谈论的对象。');
+          sentenceUnitCount += 1;
+          continue;
+        }
+
+        if (token.dep === 'ROOT' && ['VERB', 'AUX'].includes(token.pos || '')) {
+          pushUnit('predicate', this.buildSpanText(tokens, index, index), index, '说明主语的动作、状态或判断。');
+          sentenceUnitCount += 1;
+          continue;
+        }
+
+        if (['dobj', 'obj', 'pobj'].includes(token.dep)) {
+          const span = this.expandGrammarTokenSpan(tokens, index, sentenceSpan.start, sentenceSpan.end);
+          pushUnit('object', this.buildSpanText(tokens, span.start, span.end), span.start, '说明动作涉及的对象。');
+          sentenceUnitCount += 1;
+          continue;
+        }
+
+        if (['attr', 'acomp'].includes(token.dep)) {
+          const span = this.expandGrammarTokenSpan(tokens, index, sentenceSpan.start, sentenceSpan.end);
+          pushUnit('predicative', this.buildSpanText(tokens, span.start, span.end), span.start, '说明主语的身份、性质或状态。');
+          sentenceUnitCount += 1;
+        }
+      }
+
+      if (sentenceUnitCount === 0) {
+        const sentenceText = this.buildSpanText(tokens, sentenceSpan.start, sentenceSpan.end);
+        pushUnit('clause', sentenceText, sentenceSpan.start, '这是一个完整或固定的句子表达。');
+      }
+    }
+
+    return this.normalizeGrammarUnits(
+      units
+        .sort((a, b) => a.startIndex - b.startIndex || a.order - b.order)
+        .map(({ startIndex: _startIndex, ...unit }) => unit),
+    );
+  }
+
+  private getSentenceTextFromResult(result: SentenceAiResult) {
+    return result.learningUnits.find((unit) => unit.stage === 'sentence')?.text || '';
+  }
+
+  private grammarUnitBelongsToSegment(unit: SentenceGrammarUnit, segmentText: string) {
+    const unitKey = this.normalizeLearningUnitTextKey(unit.text);
+    const segmentKey = this.normalizeLearningUnitTextKey(segmentText);
+    if (!unitKey || !segmentKey) return false;
+    return segmentKey.includes(unitKey) || unitKey.includes(segmentKey);
+  }
+
+  private ensureGrammarUnitsCoverSurfaceSentences(
+    sourceText: string,
+    generated: SentenceGrammarUnit[],
+    fallback: SentenceGrammarUnit[],
+  ) {
+    const text = sourceText.trim();
+    if (!text) return this.normalizeGrammarUnits(generated);
+
+    const result = [...generated];
+    const seen = new Set(result.map((unit) => `${unit.role}:${this.normalizeLearningUnitTextKey(unit.text)}`));
+
+    for (const segment of this.splitEnglishTextToSurfaceSentences(text)) {
+      const hasGeneratedCoverage = result.some((unit) => this.grammarUnitBelongsToSegment(unit, segment));
+      if (hasGeneratedCoverage) continue;
+
+      const fallbackUnits = fallback.filter((unit) => this.grammarUnitBelongsToSegment(unit, segment));
+      if (fallbackUnits.length) {
+        for (const unit of fallbackUnits) {
+          const key = `${unit.role}:${this.normalizeLearningUnitTextKey(unit.text)}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          result.push(unit);
+        }
+        continue;
+      }
+
+      const key = `clause:${this.normalizeLearningUnitTextKey(segment)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push({
+        id: `g${result.length + 1}`,
+        role: 'clause',
+        text: segment,
+        chineseText: '',
+        explanation: '这是一个独立的自然句，需要单独理解它的句子结构。',
+        order: result.length + 1,
+      });
+    }
+
+    return this.normalizeGrammarUnits(result);
+  }
+
   private buildPhraseSpanLookup(tokens: SpacyToken[]) {
     const lookup = new Map<string, PhraseSpanCandidate[]>();
     const maxLexicalTokens = 8;
@@ -1723,7 +2488,7 @@ export class AiService {
         '',
         sentenceText,
       ).filter((unit) => unit.stage === 'word' || unit.stage === 'phrase' || unit.stage === 'sentence'),
-      grammarUnits: [],
+      grammarUnits: this.buildSpacyGrammarUnits(tokens),
     };
   }
 
@@ -1772,7 +2537,11 @@ export class AiService {
       analysis: enriched.analysis || base.analysis,
       wordMeta: mergedWordMeta,
       learningUnits: mergedLearningUnits,
-      grammarUnits: enriched.grammarUnits?.length ? enriched.grammarUnits : base.grammarUnits,
+      grammarUnits: this.ensureGrammarUnitsCoverSurfaceSentences(
+        this.getSentenceTextFromResult(base),
+        enriched.grammarUnits?.length ? enriched.grammarUnits : base.grammarUnits,
+        base.grammarUnits,
+      ),
     };
   }
 
@@ -1832,7 +2601,11 @@ export class AiService {
       analysis: trimString(ctx.item.analysis) || generated.analysis,
       wordMeta: finalWordMeta,
       learningUnits: finalLearningUnits,
-      grammarUnits: mergedGrammarUnits.length ? mergedGrammarUnits : generated.grammarUnits,
+      grammarUnits: this.ensureGrammarUnitsCoverSurfaceSentences(
+        ctx.englishText,
+        mergedGrammarUnits.length ? mergedGrammarUnits : generated.grammarUnits,
+        ctx.skeleton.grammarUnits,
+      ),
       notice: generated.notice,
       pipeline: generated.pipeline || 'spacy_tokens + ai_phrases + ai_enrich',
     };
@@ -2106,11 +2879,14 @@ export class AiService {
         return { originalText, segments };
       });
       const aiInputs = prepared.flatMap((item) => item.segments);
-      const content = await this.requestModelJson(
-        this.createBatchSplitSystemPrompt(),
-        this.createBatchSplitUserPrompt(aiInputs),
-      );
-      const segmentItems = this.parseBatchSplitResult(content, aiInputs);
+      const [content, spacyHints] = await Promise.all([
+        this.requestModelJson(
+          this.createBatchSplitSystemPrompt(),
+          this.createBatchSplitUserPrompt(aiInputs),
+        ),
+        this.buildBatchSplitSpacyHints(aiInputs),
+      ]);
+      const segmentItems = this.parseBatchSplitResult(content, aiInputs, spacyHints);
       let cursor = 0;
       const items = prepared.map(({ originalText, segments }) => {
         if (segments.length <= 1) {

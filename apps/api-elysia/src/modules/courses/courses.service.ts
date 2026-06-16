@@ -39,7 +39,7 @@ export class CoursesService {
           orderBy: [{ order: 'asc' }, { id: 'asc' }],
           include: {
             _count: {
-              select: { sentences: true },
+              select: { sentences: { where: { deletedAt: null } } },
             },
           },
         },
@@ -82,7 +82,7 @@ export class CoursesService {
           orderBy: [{ order: 'asc' }, { id: 'asc' }],
           include: {
             _count: {
-              select: { sentences: true },
+              select: { sentences: { where: { deletedAt: null } } },
             },
           },
         },
@@ -109,7 +109,7 @@ export class CoursesService {
           orderBy: [{ order: 'asc' }, { id: 'asc' }],
           include: {
             _count: {
-              select: { sentences: true },
+              select: { sentences: { where: { deletedAt: null } } },
             },
           },
         },
@@ -129,7 +129,7 @@ export class CoursesService {
           orderBy: [{ order: 'asc' }, { id: 'asc' }],
           include: {
             _count: {
-              select: { sentences: true },
+              select: { sentences: { where: { deletedAt: null } } },
             },
           },
         },

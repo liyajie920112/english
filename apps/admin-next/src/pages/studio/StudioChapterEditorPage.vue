@@ -41,6 +41,7 @@ const batchVisible = ref(false);
 const batchInput = ref('');
 const batchSplitTexts = ref<string[]>([]);
 const batchSplitting = ref(false);
+const batchInputScrollTop = ref(0);
 const selectedBatchGroupIndexes = ref<number[]>([]);
 const selectedSentenceGroupIndexes = ref<number[]>([]);
 const ttsPrewarmVisible = ref(false);
@@ -97,7 +98,11 @@ const selectedSentenceIds = computed(() =>
     .flatMap((group) => group.sentenceIds),
 );
 const selectedSentences = computed(() => sortedSentences.value.filter((item) => selectedSentenceIds.value.includes(item.id)));
-const batchLines = computed(() => batchInput.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
+const batchLines = computed(() => parseBatchInputLines(batchInput.value));
+const batchInputLineNumbers = computed(() => {
+  const lineCount = Math.max(16, batchInput.value.split(/\r?\n/).length);
+  return Array.from({ length: lineCount }, (_, index) => index + 1);
+});
 const canEditChapterSentences = computed(() => Boolean(chapterId.value));
 const batchPreviewRows = computed(() =>
   batchLines.value.map((line, index) => ({
@@ -306,6 +311,10 @@ function parsePipeSplitText(value: string) {
   return value.split('|').map((part) => part.trim()).filter(Boolean);
 }
 
+function parseBatchInputLines(value: string) {
+  return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+}
+
 function isWordUnit(value: string) {
   return /^[A-Za-z]+(?:['’][A-Za-z]+)?$/.test(value.trim());
 }
@@ -436,6 +445,10 @@ function toggleSelectAllBatchGroups() {
     return;
   }
   selectedBatchGroupIndexes.value = batchGroups.value.map((group) => group.index);
+}
+
+function handleBatchInputScroll(event: Event) {
+  batchInputScrollTop.value = (event.target as HTMLTextAreaElement).scrollTop;
 }
 
 function openTtsPrewarmModal() {
@@ -830,8 +843,16 @@ watch(sortedSentences, (items) => {
   selectedSentenceGroupIndexes.value = selectedSentenceGroupIndexes.value.filter((index) => sentenceGroups.value.some((group) => group.index === index));
   if (activeSentenceId.value === 'new' || !items.some((item) => item.id === activeSentenceId.value)) resetEditor(items.length + 1);
 }, { immediate: true });
-watch(batchInput, () => {
-  batchSplitTexts.value = batchLines.value.map((_, index) => batchSplitTexts.value[index] || '');
+watch(batchInput, (nextValue, prevValue = '') => {
+  const previousLines = parseBatchInputLines(prevValue);
+  const previousSplitQueues = new Map<string, string[]>();
+  previousLines.forEach((line, index) => {
+    const queue = previousSplitQueues.get(line) || [];
+    queue.push(batchSplitTexts.value[index] || '');
+    previousSplitQueues.set(line, queue);
+  });
+
+  batchSplitTexts.value = batchLines.value.map((line) => previousSplitQueues.get(line)?.shift() || '');
   selectedBatchGroupIndexes.value = batchGroups.value.map((group) => group.index);
 });
 
@@ -1019,7 +1040,21 @@ watch(
       <div class="batch-layout">
         <section>
           <h3>英文句子</h3>
-          <NInput v-model:value="batchInput" type="textarea" :rows="16" placeholder="每行一条英文句子" />
+          <div class="batch-line-editor">
+            <div class="batch-line-gutter" aria-hidden="true">
+              <div class="batch-line-numbers" :style="{ transform: `translateY(-${batchInputScrollTop}px)` }">
+                <span v-for="lineNumber in batchInputLineNumbers" :key="lineNumber">{{ lineNumber }}</span>
+              </div>
+            </div>
+            <textarea
+              v-model="batchInput"
+              class="batch-line-textarea"
+              rows="16"
+              spellcheck="false"
+              placeholder="每行一条英文句子"
+              @scroll="handleBatchInputScroll"
+            />
+          </div>
         </section>
         <div class="batch-center"><NButton type="primary" :loading="batchSplitting" @click="runBatchSplit">AI拆分</NButton></div>
         <section>
@@ -1170,6 +1205,57 @@ watch(
 .batch-layout { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 14px; }
 .batch-layout h3 { margin: 0 0 10px; font-size: 14px; }
 .batch-center { display: flex; align-items: center; }
+.batch-line-editor {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  height: 404px;
+  overflow: hidden;
+  border: 1px solid var(--admin-border);
+  border-radius: 10px;
+  background: #fff;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.batch-line-editor:focus-within {
+  border-color: var(--admin-blue);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--admin-blue) 12%, transparent);
+}
+.batch-line-gutter {
+  overflow: hidden;
+  border-right: 1px solid var(--admin-border);
+  background: var(--admin-surface-soft);
+  color: var(--admin-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  line-height: 22px;
+  padding: 10px 8px;
+  text-align: right;
+  user-select: none;
+}
+.batch-line-numbers {
+  display: grid;
+  transition: transform .02s linear;
+}
+.batch-line-numbers span {
+  height: 22px;
+}
+.batch-line-textarea {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  resize: none;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--admin-text);
+  font: inherit;
+  line-height: 22px;
+  padding: 10px 12px;
+  white-space: pre;
+  overflow: auto;
+}
+.batch-line-textarea::placeholder {
+  color: var(--admin-muted);
+}
 .split-preview { height: 404px; overflow: auto; border-radius: 10px; background: var(--admin-surface-soft); padding: 10px; }
 .split-preview article { border-radius: 10px; background: #fff; padding: 10px; }
 .split-preview article + article { margin-top: 8px; }

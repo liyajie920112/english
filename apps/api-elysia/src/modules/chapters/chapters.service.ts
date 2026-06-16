@@ -24,7 +24,7 @@ export class ChaptersService {
       },
       orderBy: [{ order: 'asc' }, { id: 'asc' }],
       include: {
-        _count: { select: { sentences: true } },
+        _count: { select: { sentences: { where: { deletedAt: null } } } },
       },
     });
   }
@@ -51,7 +51,7 @@ export class ChaptersService {
       },
       orderBy: [{ order: 'asc' }, { id: 'asc' }],
       include: {
-        _count: { select: { sentences: true } },
+        _count: { select: { sentences: { where: { deletedAt: null } } } },
         course: { select: { publicId: true } },
       },
     });

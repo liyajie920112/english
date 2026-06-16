@@ -152,7 +152,7 @@ export class LearnedCoursesService {
               title: true,
               order: true,
               securePublishStatus: true,
-              _count: { select: { sentences: true } },
+              _count: { select: { sentences: { where: { deletedAt: null } } } },
               userProgresses: {
                 where: { userId },
                 select: {
@@ -261,7 +261,7 @@ export class LearnedCoursesService {
           where: { deletedAt: null },
           orderBy: [{ order: 'asc' }, { id: 'asc' }],
           include: {
-            _count: { select: { sentences: true } },
+            _count: { select: { sentences: { where: { deletedAt: null } } } },
             userProgresses: {
               where: { userId },
               select: {

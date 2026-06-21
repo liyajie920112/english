@@ -81,6 +81,7 @@ interface BatchSplitPreviewUnit {
 interface BatchSplitSpacyHints {
   leadPhrases: string[];
   phraseCandidates: string[];
+  structuralPhrases: string[];
 }
 
 interface SpacyToken {
@@ -98,6 +99,14 @@ interface SpacySpan {
   start: number;
   end: number;
   role: string;
+}
+
+interface SpacyConstituentSpan extends SpacySpan {
+  id: number;
+  parentId: number | null;
+  sentenceIndex: number;
+  labels: string[];
+  depth: number;
 }
 
 interface PhraseSpanCandidate {
@@ -504,8 +513,9 @@ export class AiService {
     const deduped = new Map<string, SentenceLearningUnit>();
 
     for (const item of normalizedUnits) {
-      const key = this.normalizeLearningUnitTextKey(item.text);
-      if (!key) continue;
+      const textKey = this.normalizeLearningUnitTextKey(item.text);
+      if (!textKey) continue;
+      const key = item.source === 'question_frame' ? `${textKey}:question_frame` : textKey;
 
       const existing = deduped.get(key);
       if (!existing) {
@@ -888,176 +898,85 @@ export class AiService {
 返回结构固定为：
 {"items":[{"index":1,"splitText":"片段1|片段2|片段3"}]}
 
-你的目标不是分词，而是生成“自然、好练、由浅入深”的练习链。
-每个片段都必须像真实英语学习材料，而不是机械切出来的词。
+目标是生成“语块预练 + 句型骨架预练 + 累计连接”的学习链，而不是机械分词。
 
-核心规则：
-1. items 顺序和数量必须与输入句子一致。
-2. 每个 item 只返回一个 splitText 字符串，片段之间用 | 分隔。
-3. splitText 不要包含完整原句本身，系统会自动把完整原句补到最后。
-4. 拆分顺序必须从“更简单”到“更完整”，越往后越接近原句。
-5. 单个片段必须满足至少一项：自然名词短语、自然动词短语、自然介词短语、可成立短句。
-6. 严禁机械分词，不要把功能词、助动词、情态动词、代词、限定词、缩写单独拆出来。
-7. 保留原句核心意思。前几步允许轻度改写，但不能改变主语、时态、句型、语气和核心语义。
-8. 缩写要保留表层写法，如 I'd / I'm / Let's / can't，不要拆成 I 和 'd，也不要展开成 I would。
-9. 如果句子很短或是固定表达，没有自然拆分空间，返回空字符串。
-10. 不要为了凑数量制造不自然片段。
+总规则：
+1. items 顺序和数量必须与输入一致，片段使用 | 分隔。
+2. splitText 不包含完整原句；系统会自动把完整句补到最后。
+3. 新的有效语块在并入句子前，先单独练习一次，再紧接连接后的结构。
+4. 有效语块包括名词、名词短语、固定搭配、方式副词、介词短语和从句。
+5. 冠词、助动词、连词、限定词、please、too 等低价值成分不能单独练习。
+6. 句型骨架可以单独练习，例如 do we have、does she live、would you like、can you help。
+7. 问句骨架不得继续拆成 do | we | have，也不得输出 do we、would you 等不完整骨架。
+8. 中间单元不带句末标点；缩写、时态、人称、单复数和语气必须保持不变。
+9. 不重复，不倒退，完整句只由系统在最后补一次。
+10. 最多输出 10 个中间单元，不要为凑数量制造片段。
 
-轻度改写允许范围：
-1. 可以省略礼貌尾巴，如 please / too。
-2. 可以去掉限定词，如 some / any / a / the。
-3. 可以把较长宾语压缩成更短但自然的表达。
-4. 可以先输出核心宾语短语，再回到句子骨架。
-5. 不允许把礼貌请求改成普通喜好。
-6. 不允许把疑问句改成陈述句。
-7. 不允许替换主语或人称。
-8. 不允许切换时态、语气或情态动词。
+问句规则：
+1. 数量问句：复合疑问结构 → 核心名词 → 数量短语 → 倒装骨架。
+How many books do we have?
+How many|books|How many books|do we have
 
-片段自然度禁止项：
-1. 不要输出 I'd | like | some 这种机械分词。
-2. 不要输出 Would | you like | some 这种半截问句。
-3. 不要输出 milk too. / some milk too. / bread please. / eggs again. 这种带尾巴的半截名词短语。
-4. 不要输出 like some rice and meat? 这种缺主语或缺助动词的半截问句。
-5. 不要输出只有助动词、情态动词、代词、冠词、限定词的片段。
-6. 不要重复片段。
-7. 不要把完整原句放进 splitText。
+2. 一般疑问句：核心内容 → 动词内容块 → 问句骨架。
+Do you like apples?
+apples|like apples|do you like
 
-句型策略：
+3. 情态问句：自然动作块 → 问句骨架。
+Can you help me?
+help me|can you help
 
-1. 普通陈述句，主谓宾结构
-优先路径：核心宾语短语 -> 简短句子骨架 -> 更完整句子。
-示例：
-原句：I'd like some bread.
-更自然：some bread.|I'd like bread.|I'd like some bread.
-也可接受：bread.|some bread.|I'd like bread.|I'd like some bread.
-不允许：I'd.|like.|some.|bread.
+4. 礼貌请求：核心宾语 → 带限定词宾语 → 问句骨架。
+Would you like some rice and meat?
+rice and meat|some rice and meat|would you like
 
-2. 带并列宾语的陈述句或请求句
-优先路径：并列宾语短语 -> 简短句子骨架 -> 补回限定词和修饰。
-示例：
-原句：I'd like some bread and eggs, please.
-更自然：bread and eggs.|I'd like eggs.|I'd like bread and eggs.|I'd like some bread and eggs.
-也可接受：bread and eggs.|I'd like some eggs.|I'd like some bread and eggs.
-不允许：I like bread and eggs.
-不允许：bread please.|eggs please.
+5. Wh 问句：疑问标记 → 问句骨架 → 其他新语块。
+Where does she live?
+where|does she live
+What do you want for dinner?
+what|do you want|for dinner
 
-3. 礼貌问句，如 Would you like ...? / Do you want ...?
-只要宾语明确，第一步优先输出核心宾语短语，不要直接从问句骨架开始。
-优先路径：核心宾语短语 -> 带核心宾语的完整问句骨架 -> 补回限定词或修饰成分。
-示例：
-原句：Would you like some rice and meat?
-更自然：rice and meat.|some rice and meat.|Would you like rice and meat?|Would you like some rice and meat?
-也可接受：some rice and meat.|Would you like rice and meat?|Would you like some rice and meat?
-偏保守，不推荐：Would you like rice and meat?|Would you like some rice and meat?
-不允许：Would.|you like.|some.|rice.|and meat.
-不允许：like some rice and meat?
+6. 复合疑问结构必须整体练习，不得拆词：
+how many / how much / how long / how often / what color / what time / which book / whose bag
 
-4. 一般疑问句，助动词 / 情态动词开头
-优先路径：核心宾语或核心动作短语 -> 完整问句骨架 -> 更完整问句。
-示例：
-原句：Can you help me?
-更自然：help me.|Can you help me?
-如果没有更自然拆分，可以返回空字符串。
-不允许：Can.|you.|help.|me.
+7. Be、进行时、完成时和被动问句必须保留完整助动结构：
+Where is my book?
+where|my book|is my book
+What are they doing?
+what|are they doing
+Where has he gone?
+where|has he gone
 
-5. Wh 问句
-优先保留疑问词和句子骨架，不要把疑问词单独拆出。
-示例：
-原句：What would you like?
-更自然：would you like?|What would you like?
-如果拆出来不自然，可以返回空字符串。
-不允许：What.|would.|you.|like.
-数量 Wh 问句，如 How many ...? / How much ...?
-优先路径：核心名词短语 -> 带 How many/How much 的数量短语 -> 完整问句。
-示例：
-原句：How many books do we have?
-更自然：books|How many books
-不允许：we have?
-不允许：How.|many.|books.|do.|we.|have.
+8. 选择问句分别预练选项，再练组合和骨架：
+Would you like tea or coffee?
+tea|coffee|tea or coffee|would you like
 
-6. 祈使句
-优先路径：核心对象短语 -> 动词短句 -> 更完整祈使句。
-示例：
-原句：Have some milk too.
-更自然：some milk.|Have some milk.|Have some milk too.
-也可接受：milk.|some milk.|Have some milk.|Have some milk too.
-不自然：some milk too.
-不允许：Have.|some.|milk.|too.
+陈述句规则：
+1. 从最小自然句型骨架开始；新语块先练，再立即连接。
+Tom reads books quietly in the library.
+Tom reads|books|Tom reads books|quietly|Tom reads books quietly|in the library
 
-7. Be 动词句，描述身份、状态、位置
-优先保留自然表语或介词短语，再回到句子。
-示例：
-原句：He is at school.
-更自然：at school.|He is at school.
-示例：
-原句：She is happy.
-更自然：happy.|She is happy.
-不允许：He.|is.|at.|school.
+2. 系表结构不能生成悬空系动词。
+The old toys on the table are mine.
+the old toys|on the table|the old toys on the table|are mine
+禁止：the old toys are
 
-8. There be 句型
-优先路径：核心名词短语 -> there be 句子骨架 -> 更完整句子。
-示例：
-原句：There is a book on the desk.
-更自然：a book.|There is a book.|There is a book on the desk.
-也可接受：on the desk.|a book on the desk.|There is a book on the desk.
-不允许：There.|is.|a.|book.
+3. 从句先练内部句子，再练带连接词从句。
+I know that she likes English.
+I know|she likes English|that she likes English
 
-9. Let’s 句型
-不要拆开 Let's。优先保留核心动作短语，再回到完整句。
-示例：
-原句：Let's play football.
-更自然：play football.|Let's play football.
-不允许：Let.|'s.|play.|football.
+4. 祈使句保留自然动词块。
+Have some milk too.
+Have some milk
 
-10. 否定句
-保留否定意义，不要把 not / don't / can't 单独拆出。
-示例：
-原句：I don't like fish.
-更自然：like fish.|I don't like fish.
-也可接受：fish.|like fish.|I don't like fish.
-不允许：I.|don't.|like.|fish.
-不允许：I like fish.
+5. 固定表达或短口语没有自然拆分空间时返回空字符串。
 
-11. 含副词、时间、地点、方式修饰的句子
-优先保留核心动作或核心宾语，再逐步补回修饰语。
-示例：
-原句：I go to school every day.
-更自然：to school.|I go to school.|I go to school every day.
-不允许：every day.|I go every day. 如果它改变了学习重点或不自然。
-
-12. 并列句或一行多句
-每个子句独立自然拆分，不要把不同句子的成分硬拼在一起。
-如果输入已经是一句中的多个自然句，按每个自然句各自处理，最后系统会补回整行完整句。
-示例：
-原句：Here you are. Have some milk too.
-更自然：Here you are.|some milk.|Have some milk.|Have some milk too.
-不自然：Here you are.|some milk too.|Have some milk.
-不允许：Here you are. Have some milk too. 出现在 splitText 中。
-
-13. 寒暄、应答、固定表达、很短口语句
-如果没有自然拆分空间，返回空字符串。
-示例：
-原句：Here you are.
-合法：空字符串
-示例：
-原句：OK, Mum.
-合法：空字符串
-不允许：OK.|Mum.
-
-14. 感叹句
-如果有明确核心内容，可以拆自然短语；否则返回空字符串。
-示例：
-原句：What a nice day!
-更自然：a nice day.|What a nice day!
-不允许：What.|a.|nice.|day.
-
-15. 无明确宾语的短句
-不要强行名词起步，优先自然短语或返回空字符串。
-示例：
-原句：Let's go.
-合法：空字符串
-也可接受：go.|Let's go.
-不允许：Let's.|go.
+禁止项：
+1. I'd|like|some、Would|you like|some 等机械分词。
+2. we have?、like apples? 等缺少必要问句结构的残片。
+3. do we、would you、can you 等缺少核心谓语的骨架。
+4. The toys are 等缺少必要表语的系表结构。
+5. milk too、bread please 等带弱尾巴的残片。
+6. 单独的助动词、情态动词、代词、冠词或限定词。
 
 输出要求：
 1. 只返回 JSON。
@@ -1270,6 +1189,7 @@ export class AiService {
     return {
       leadPhrases: [],
       phraseCandidates: [],
+      structuralPhrases: [],
     };
   }
 
@@ -1321,6 +1241,471 @@ export class AiService {
 
     seen.add(key);
     target.push(text);
+  }
+
+  private findFirstTokenIndexByDeps(tokens: SpacyToken[], start: number, end: number, deps: string[]) {
+    return tokens.findIndex((token, index) =>
+      index >= start && index <= end && !token.isPunct && Boolean(token.dep) && deps.includes(token.dep || ''),
+    );
+  }
+
+  private findDirectTokenIndexByDeps(
+    tokens: SpacyToken[],
+    start: number,
+    end: number,
+    headIndex: number,
+    deps: string[],
+  ) {
+    return tokens.findIndex((token, index) =>
+      index >= start &&
+      index <= end &&
+      !token.isPunct &&
+      token.headIndex === headIndex &&
+      Boolean(token.dep) &&
+      deps.includes(token.dep || ''),
+    );
+  }
+
+  private findRootPredicateIndex(tokens: SpacyToken[], start: number, end: number) {
+    const rootIndex = tokens.findIndex((token, index) =>
+      index >= start &&
+      index <= end &&
+      !token.isPunct &&
+      token.dep === 'ROOT',
+    );
+    if (rootIndex >= 0) return rootIndex;
+
+    return tokens.findIndex((token, index) =>
+      index >= start &&
+      index <= end &&
+      !token.isPunct &&
+      ['VERB', 'AUX'].includes(token.pos || ''),
+    );
+  }
+
+  private expandPredicateSpan(tokens: SpacyToken[], rootIndex: number, sentenceStart: number, sentenceEnd: number) {
+    let start = rootIndex;
+    let end = rootIndex;
+    const predicateDeps = new Set(['aux', 'auxpass', 'neg', 'prt']);
+
+    for (let index = sentenceStart; index <= sentenceEnd; index += 1) {
+      const token = tokens[index];
+      if (token.isPunct || token.headIndex !== rootIndex || !token.dep || !predicateDeps.has(token.dep)) continue;
+      start = Math.min(start, index);
+      end = Math.max(end, index);
+    }
+
+    return { start, end };
+  }
+
+  private classifyAdverbialSpan(tokens: SpacyToken[], span: { start: number; end: number }) {
+    const firstToken = this.normalizeLearningUnitTextKey(tokens[span.start]?.text || '');
+    const textKey = this.normalizeLearningUnitTextKey(this.buildSpanText(tokens, span.start, span.end));
+    const timePrepositions = new Set(['after', 'before', 'during', 'since', 'until']);
+    const placePrepositions = new Set(['at', 'in', 'on', 'to', 'from', 'near', 'under', 'behind', 'inside', 'outside', 'into', 'onto']);
+    const timeWords = new Set([
+      'today',
+      'tomorrow',
+      'yesterday',
+      'tonight',
+      'morning',
+      'afternoon',
+      'evening',
+      'night',
+      'day',
+      'week',
+      'month',
+      'year',
+      'hour',
+      'minute',
+      'monday',
+      'tuesday',
+      'wednesday',
+      'thursday',
+      'friday',
+      'saturday',
+      'sunday',
+    ]);
+
+    if (timePrepositions.has(firstToken)) return 'time';
+    if (tokens.slice(span.start, span.end + 1).some((token) => ['DATE', 'TIME'].includes(token.entType || ''))) return 'time';
+    if (textKey.split(/\s+/).some((word) => timeWords.has(word))) return 'time';
+    if (placePrepositions.has(firstToken)) return 'place';
+    return '';
+  }
+
+  private findAdverbialSpans(
+    tokens: SpacyToken[],
+    sentenceStart: number,
+    sentenceEnd: number,
+    rootIndex: number,
+    constituentSpans: SpacyConstituentSpan[] = [],
+  ) {
+    const result: Partial<Record<'manner' | 'place' | 'time', { start: number; end: number }>> = {};
+    const matcherSpans = [
+      ...constituentSpans
+        .filter((span) => span.labels.includes('PP'))
+        .map((span) => ({ start: span.start, end: span.end, role: 'prepositional_phrase' })),
+      ...this.buildMatcherSpans(tokens),
+    ]
+      .filter((span) => span.start >= sentenceStart && span.end <= sentenceEnd && span.role === 'prepositional_phrase')
+      .filter((span) => {
+        const firstToken = tokens[span.start];
+        if (firstToken?.dep !== 'prep' || !Number.isInteger(firstToken.headIndex)) return true;
+        const headIndex = firstToken.headIndex as number;
+        const headToken = tokens[headIndex];
+        return headIndex === rootIndex || ['VERB', 'AUX', 'ADJ'].includes(headToken?.pos || '');
+      })
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+
+    for (const span of matcherSpans) {
+      const role = this.classifyAdverbialSpan(tokens, span);
+      if ((role === 'place' || role === 'time') && !result[role]) {
+        result[role] = { start: span.start, end: span.end };
+      }
+    }
+
+    const adverbPhrase = constituentSpans
+      .filter((span) =>
+        span.start >= sentenceStart &&
+        span.end <= sentenceEnd &&
+        span.labels.includes('ADVP'),
+      )
+      .sort((a, b) => a.start - b.start || a.end - b.end)[0];
+    if (adverbPhrase) {
+      const role = this.classifyAdverbialSpan(tokens, adverbPhrase);
+      if (role === 'time') result.time ||= adverbPhrase;
+      else result.manner ||= adverbPhrase;
+    }
+
+    for (let index = sentenceStart; index <= sentenceEnd; index += 1) {
+      const token = tokens[index];
+      if (token.isPunct || token.dep !== 'advmod' || token.headIndex !== rootIndex) continue;
+      const key = this.normalizeLearningUnitTextKey(token.text);
+      if (['today', 'tomorrow', 'yesterday', 'tonight', 'now', 'then'].includes(key)) {
+        result.time ||= { start: index, end: index };
+        continue;
+      }
+      result.manner ||= { start: index, end: index };
+    }
+
+    for (let index = sentenceStart; index <= sentenceEnd; index += 1) {
+      const token = tokens[index];
+      const key = this.normalizeLearningUnitTextKey(token.text);
+      if (key !== 'every' && key !== 'next' && key !== 'last' && key !== 'this') continue;
+      const next = tokens[index + 1];
+      const nextKey = this.normalizeLearningUnitTextKey(next?.text || '');
+      if (!next || next.isPunct) continue;
+      if (['day', 'week', 'month', 'year', 'morning', 'afternoon', 'evening', 'night'].includes(nextKey)) {
+        result.time ||= { start: index, end: index + 1 };
+      }
+    }
+
+    return result;
+  }
+
+  private isFixedBatchSplitSentence(value: string) {
+    const key = this.normalizeLearningUnitTextKey(value);
+    const compactContractionKey = key.replace(/\s+'/g, "'");
+    const fixedExpressions = new Set([
+      'here you are',
+      'thank you',
+      'thanks',
+      'ok mum',
+      'okay mum',
+      'yes please',
+      'no thanks',
+      'breakfast time',
+      "that's right",
+      'thats right',
+      'that is right',
+    ]);
+
+    return fixedExpressions.has(key) || fixedExpressions.has(compactContractionKey);
+  }
+
+  private isAtomicQuestionConstituent(node: SpacyConstituentSpan, tokens: SpacyToken[]) {
+    if (!node.labels.some((label) => ['WHNP', 'WHPP', 'WHADJP', 'WHADVP'].includes(label))) return false;
+    const key = this.normalizeLearningUnitTextKey(this.buildSpanText(tokens, node.start, node.end));
+    return /^(?:how (?:many|much|long|often|old|far)|what (?:color|time|kind|size))$/.test(key);
+  }
+
+  private isContractedWhConstituent(node: SpacyConstituentSpan, tokens: SpacyToken[]) {
+    if (!node.labels.some((label) => ['WHNP', 'WHPP', 'WHADJP', 'WHADVP'].includes(label))) return false;
+    const text = normalizeApostropheVariants(this.buildSpanText(tokens, node.start, node.end));
+    if (/^(?:what|who|where|how)'s$/i.test(text)) return true;
+    const nextToken = tokens[node.end + 1];
+    return (
+      /^(?:what|who|where|how)$/i.test(text) &&
+      nextToken?.pos === 'AUX' &&
+      /^'s$/i.test(normalizeApostropheVariants(nextToken.text))
+    );
+  }
+
+  private isUsefulConstituentLeaf(node: SpacyConstituentSpan, tokens: SpacyToken[]) {
+    if (node.end !== node.start) return false;
+    const token = tokens[node.start];
+    if (!token || token.isPunct || this.isCliticToken(token.text)) return false;
+    if (/^(?:my|your|his|her|its|our|their|whose)$/i.test(token.text)) return false;
+    const nextToken = tokens[node.start + 1];
+    if (
+      /^(?:what|who|where|how|she|he|it|that|there)$/i.test(token.text) &&
+      nextToken?.pos === 'AUX' &&
+      /^'(?:s|re|ve|ll|d|m|t)$/i.test(normalizeApostropheVariants(nextToken.text))
+    ) {
+      return false;
+    }
+    return ['NOUN', 'PROPN', 'PRON', 'ADJ', 'ADV', 'NUM'].includes(token.pos || '');
+  }
+
+  private buildBoundPossessiveText(node: SpacyConstituentSpan, tokens: SpacyToken[]) {
+    if (!node.labels.includes('NP') || node.end <= node.start) return '';
+    const clitic = tokens[node.end];
+    const owner = tokens[node.end - 1];
+    if (!clitic || !owner || !/^['’]s$/i.test(clitic.text)) return '';
+    if (!['NOUN', 'PROPN', 'PRON'].includes(owner.pos || '')) return '';
+    return `${owner.text}${clitic.text}`;
+  }
+
+  private trimLinkedPracticePhrases(phrases: string[], limit: number) {
+    if (phrases.length <= limit) return phrases;
+
+    const result = [...phrases];
+    const isCoveredByNext = (index: number) => {
+      const currentTokens = this.tokenizeRewriteCompareText(result[index]);
+      const nextTokens = this.tokenizeRewriteCompareText(result[index + 1] || '');
+      return currentTokens.length > 0 && this.isOrderedTokenSubsequence(nextTokens, currentTokens);
+    };
+
+    while (result.length > limit) {
+      const coveredWordIndex = result.findIndex((item, index) =>
+        index < result.length - 1 &&
+        this.tokenizeRewriteCompareText(item).length === 1 &&
+        isCoveredByNext(index),
+      );
+      if (coveredWordIndex >= 0) {
+        result.splice(coveredWordIndex, 1);
+        continue;
+      }
+
+      const coveredPhraseIndex = result.findIndex((item, index) =>
+        index > 0 &&
+        index < result.length - 1 &&
+        this.tokenizeRewriteCompareText(item).length > 1 &&
+        isCoveredByNext(index),
+      );
+      if (coveredPhraseIndex >= 0) {
+        result.splice(coveredPhraseIndex, 1);
+        continue;
+      }
+
+      result.splice(Math.max(0, result.length - 2), 1);
+    }
+
+    return result;
+  }
+
+  private buildConstituencyLinkedPhrases(
+    tokens: SpacyToken[],
+    sourceText: string,
+    nodes: SpacyConstituentSpan[],
+  ) {
+    if (!nodes.length) return [];
+
+    const sourceKey = this.normalizeLearningUnitTextKey(sourceText);
+    const supportedLabels = new Set([
+      'NP',
+      'VP',
+      'PP',
+      'ADJP',
+      'ADVP',
+      'S',
+      'SBAR',
+      'SQ',
+      'SBARQ',
+      'SINV',
+      'WHNP',
+      'WHPP',
+      'WHADJP',
+      'WHADVP',
+      'INTJ',
+    ]);
+    const result: string[] = [];
+    const seen = new Set<string>();
+    const sentenceIndexes = [...new Set(nodes.map((node) => node.sentenceIndex))].sort((a, b) => a - b);
+    const hasMultipleConstituencySentences = sentenceIndexes.length > 1;
+
+    for (const sentenceIndex of sentenceIndexes) {
+      const sentenceNodes = nodes.filter((node) => node.sentenceIndex === sentenceIndex);
+      const byId = new Map(sentenceNodes.map((node) => [node.id, node]));
+      const childrenByParent = new Map<number, SpacyConstituentSpan[]>();
+      const roots: SpacyConstituentSpan[] = [];
+
+      for (const node of sentenceNodes) {
+        if (node.parentId === null || !byId.has(node.parentId)) {
+          roots.push(node);
+          continue;
+        }
+        const children = childrenByParent.get(node.parentId) || [];
+        children.push(node);
+        childrenByParent.set(node.parentId, children);
+      }
+
+      const pushText = (node: SpacyConstituentSpan) => {
+        const text = this.stripBoundaryPunctuation(this.buildSpanText(tokens, node.start, node.end));
+        const allowQuestionVerb =
+          node.start === node.end &&
+          node.labels.includes('VP') &&
+          tokens[node.start]?.pos === 'VERB';
+        pushValue(text, allowQuestionVerb);
+      };
+      const pushValue = (
+        textValue: string,
+        allowQuestionVerb = false,
+        allowSourceEquivalent = false,
+      ) => {
+        const text = this.stripBoundaryPunctuation(textValue);
+        const key = this.normalizeLearningUnitTextKey(text);
+        if (!key || (!allowSourceEquivalent && key === sourceKey) || seen.has(key)) return;
+        if (/^'(?:s|re|ve|ll|d|m|t)\b/i.test(normalizeApostropheVariants(text))) return;
+        if (/['’]s$/i.test(text) && this.tokenizeRewriteCompareText(text).length > 1) return;
+        if (this.isInvalidContractionFragment(sourceText, text)) return;
+        if (!allowQuestionVerb && this.isInvalidQuestionPracticeFragment(sourceText, text)) return;
+        seen.add(key);
+        result.push(text);
+      };
+
+      const subtreeDepthCache = new Map<number, number>();
+      const getSubtreeMaxDepth = (node: SpacyConstituentSpan): number => {
+        const cached = subtreeDepthCache.get(node.id);
+        if (cached !== undefined) return cached;
+        const children = childrenByParent.get(node.id) || [];
+        const maxDepth = children.length
+          ? Math.max(node.depth, ...children.map((child) => getSubtreeMaxDepth(child)))
+          : node.depth;
+        subtreeDepthCache.set(node.id, maxDepth);
+        return maxDepth;
+      };
+
+      const pushSiblingNode = (
+        node: SpacyConstituentSpan,
+        nextSibling?: SpacyConstituentSpan,
+      ) => {
+        if (this.isContractedWhConstituent(node, tokens)) return;
+        if (
+          nextSibling &&
+          node.labels.includes('NP') &&
+          /^'(?:s|re|ve|ll|d|m|t)$/i.test(
+            normalizeApostropheVariants(tokens[nextSibling.start]?.text || ''),
+          )
+        ) {
+          return;
+        }
+        if (
+          node.start === node.end &&
+          /^(?:my|your|his|her|its|our|their|whose)$/i.test(tokens[node.start]?.text || '')
+        ) {
+          return;
+        }
+        if (this.isAtomicQuestionConstituent(node, tokens)) {
+          pushText(node);
+          return;
+        }
+
+        const boundPossessive = this.buildBoundPossessiveText(node, tokens);
+        if (boundPossessive) {
+          pushValue(boundPossessive, true);
+          return;
+        }
+
+        const hasSupportedLabel = node.labels.some((label) => supportedLabels.has(label));
+        const isPracticeableLeaf =
+          node.start === node.end &&
+          ['NOUN', 'PROPN', 'PRON', 'VERB', 'AUX', 'ADJ', 'ADV', 'NUM'].includes(
+            tokens[node.start]?.pos || '',
+          );
+        if (!hasSupportedLabel && !isPracticeableLeaf) return;
+
+        pushValue(this.buildSpanText(tokens, node.start, node.end), true);
+      };
+
+      const visit = (node: SpacyConstituentSpan, isRoot: boolean) => {
+        if (this.isContractedWhConstituent(node, tokens)) return;
+        const atomicQuestion = this.isAtomicQuestionConstituent(node, tokens);
+        if (atomicQuestion) {
+          if (!isRoot) pushText(node);
+          return;
+        }
+
+        const children = [...(childrenByParent.get(node.id) || [])]
+          .sort((a, b) => a.start - b.start || a.end - b.end || a.id - b.id);
+        if (!children.length) {
+          const hasSupportedLabel = node.labels.some((label) => supportedLabels.has(label));
+          if (!isRoot && (hasSupportedLabel || this.isUsefulConstituentLeaf(node, tokens))) pushText(node);
+          return;
+        }
+
+        const isRootAuxiliaryQuestion =
+          isRoot &&
+          node.labels.includes('SQ') &&
+          tokens[node.start]?.pos === 'AUX' &&
+          /[?]$/.test(sourceText.trim());
+
+        const boundPossessive = this.buildBoundPossessiveText(node, tokens);
+        if (boundPossessive) {
+          const maxChildDepth = Math.max(...children.map((child) => getSubtreeMaxDepth(child)));
+          for (const child of children.filter((item) => getSubtreeMaxDepth(item) === maxChildDepth)) {
+            visit(child, false);
+          }
+          pushValue(boundPossessive);
+          return;
+        }
+
+        const hasSupportedLabel = node.labels.some((label) => supportedLabels.has(label));
+        const maxChildDepth = Math.max(...children.map((child) => getSubtreeMaxDepth(child)));
+        const deepestChildren = children.filter((child) => getSubtreeMaxDepth(child) === maxChildDepth);
+        const deepestChildIds = new Set(deepestChildren.map((child) => child.id));
+        const resultSizeBeforeChildren = result.length;
+        for (const child of deepestChildren) {
+          visit(child, false);
+        }
+        const remainingSiblings = children.filter((child) => !deepestChildIds.has(child.id));
+        for (const sibling of remainingSiblings) {
+          const siblingIndex = children.findIndex((child) => child.id === sibling.id);
+          pushSiblingNode(sibling, children[siblingIndex + 1]);
+        }
+
+        if (isRootAuxiliaryQuestion) {
+          const questionFrame = this.stripBoundaryPunctuation(
+            this.buildSpanText(tokens, node.start, node.end),
+          );
+          pushValue(
+            `${questionFrame.charAt(0).toLocaleLowerCase()}${questionFrame.slice(1)}`,
+            false,
+            true,
+          );
+          return;
+        }
+
+        if (!isRoot && hasSupportedLabel && result.length > resultSizeBeforeChildren) {
+          pushText(node);
+        }
+
+        if (isRoot && hasMultipleConstituencySentences && result.length > resultSizeBeforeChildren) {
+          pushValue(
+            this.buildSpanText(tokens, node.start, node.end).replace(/[,.?!]+$/g, '').trim(),
+            false,
+            true,
+          );
+        }
+      };
+
+      for (const root of roots.sort((a, b) => a.start - b.start || a.id - b.id)) {
+        visit(root, true);
+      }
+    }
+
+    return this.trimLinkedPracticePhrases(result, 11);
   }
 
   private isPrefixStableLightRewrite(sourceTokens: string[], candidateTokens: string[]) {
@@ -1395,6 +1780,51 @@ export class AiService {
     return pronounStarters.has(partTokens[0]) && partTokens.some((token, index) => index > 0 && auxiliaryTokens.has(token));
   }
 
+  private isInvalidQuestionPracticeFragment(sourceText: string, partText: string) {
+    if (!/[?]$/.test(sourceText.trim())) return false;
+    if (/[.?!]$/.test(partText.trim())) return true;
+
+    const tokens = this.tokenizeRewriteCompareText(partText);
+    if (!tokens.length) return true;
+    const auxiliaries = new Set([
+      'am',
+      'are',
+      'is',
+      'was',
+      'were',
+      'have',
+      'has',
+      'had',
+      'do',
+      'does',
+      'did',
+      'can',
+      'could',
+      'will',
+      'would',
+      'should',
+      'may',
+      'might',
+      'must',
+    ]);
+    const pronouns = new Set(['i', 'you', 'he', 'she', 'it', 'we', 'they']);
+
+    if (auxiliaries.has(tokens[0]) && tokens.length < 3) return true;
+    if (pronouns.has(tokens[0]) && tokens.some((token, index) => index > 0 && auxiliaries.has(token))) return true;
+    return false;
+  }
+
+  private isInvalidContractionFragment(sourceText: string, partText: string) {
+    const normalizedPart = normalizeApostropheVariants(partText).trim();
+    if (/^'(?:s|re|ve|ll|d|m|t)\b/i.test(normalizedPart)) return true;
+
+    const normalizedSource = normalizeApostropheVariants(sourceText).trim();
+    const contractionMatch = normalizedSource.match(/^(what|who|where|how|he|she|it|that|there)'s\b/i);
+    if (!contractionMatch) return false;
+
+    return this.normalizeLearningUnitTextKey(partText) === contractionMatch[1].toLowerCase();
+  }
+
   private extractValidatedPipeParts(sourceText: string, splitText: string) {
     const normalizedSource = this.normalizeSplitCompareText(sourceText);
     if (!normalizedSource) return [];
@@ -1403,7 +1833,6 @@ export class AiService {
     const sourceRewriteTokens = this.tokenizeRewriteCompareText(sourceText);
 
     const seen = new Set<string>();
-    let previousRichnessScore = 0;
 
     return splitText
       .split('|')
@@ -1414,12 +1843,11 @@ export class AiService {
         if (!normalizedPart || normalizedPart === normalizedSource || seen.has(normalizedPart)) return false;
 
         const partTokens = this.tokenizeShrinkText(item);
-        const partRewriteTokens = this.tokenizeRewriteCompareText(item);
         const sentenceLike = this.isSentenceLikeSplitPart(item);
-        const sentenceLikeBonus = sentenceLike ? 2 : 0;
-        const richnessScore = partRewriteTokens.length + sentenceLikeBonus;
         if (!sentenceLike && this.hasWeakTailModifier(item)) return false;
+        if (this.isInvalidContractionFragment(sourceText, item)) return false;
         if (this.isInvalidQuantityWhQuestionFragment(sourceText, item)) return false;
+        if (this.isInvalidQuestionPracticeFragment(sourceText, item)) return false;
 
         const strictMatch = this.isOrderedTokenSubsequence(sourceTokens, partTokens);
         const relaxedMatch = this.isAllowedLightRewritePart(
@@ -1429,12 +1857,11 @@ export class AiService {
         );
 
         if (!strictMatch && !relaxedMatch) return false;
-        if (richnessScore < previousRichnessScore) return false;
 
-        previousRichnessScore = richnessScore;
         seen.add(normalizedPart);
         return true;
-      });
+      })
+      .slice(0, 10);
   }
 
   private extractPoliteQuestionObjectPhrases(sourceText: string) {
@@ -1462,58 +1889,43 @@ export class AiService {
       });
   }
 
+  private extractQuantityWhQuestionPhrases(sourceText: string) {
+    const text = normalizeSurfaceText(normalizeApostropheVariants(sourceText)).trim();
+    const match = text.match(/^how\s+(many|much)\s+(.+?)\s+(?:do|does|did|can|could|would|will|should|are|is|am|was|were|have|has|had)\b/i);
+    if (!match) return [];
+
+    const quantityWord = match[1];
+    const objectPhrase = this.stripTrailingWeakWords(match[2]);
+    if (!objectPhrase) return [];
+
+    const candidates = [
+      this.stripLeadingDeterminers(objectPhrase),
+      `How ${quantityWord} ${objectPhrase}`,
+    ];
+    const seen = new Set<string>();
+
+    return candidates
+      .map((item) => this.stripBoundaryPunctuation(item))
+      .filter((item) => item && this.isNaturalFragmentPart(item))
+      .filter((item) => {
+        const key = this.normalizeLearningUnitTextKey(item);
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }
+
   private buildBatchSplitSpacyHintsFromPayload(sourceText: string, payload: unknown): BatchSplitSpacyHints {
     const tokens = this.parseSpacyTokens(payload);
     if (!tokens.length) return this.emptyBatchSplitSpacyHints();
 
-    const leadPhrases: string[] = [];
-    const phraseCandidates: string[] = [];
-    const leadSeen = new Set<string>();
-    const candidateSeen = new Set<string>();
-    const sourceKey = this.normalizeLearningUnitTextKey(sourceText);
-    const pushCandidate = (value: string) => {
-      const text = this.stripBoundaryPunctuation(value);
-      const key = this.normalizeLearningUnitTextKey(text);
-      if (!key || key === sourceKey) return;
-      this.addBatchSplitSpacyPhrase(phraseCandidates, candidateSeen, text);
-    };
-    const pushLead = (value: string, includeBareVariant = true) => {
-      const text = this.stripBoundaryPunctuation(value);
-      const key = this.normalizeLearningUnitTextKey(text);
-      if (!key || key === sourceKey) return;
-
-      const bare = includeBareVariant ? this.stripLeadingDeterminers(text) : '';
-      if (bare && this.normalizeLearningUnitTextKey(bare) !== key) {
-        this.addBatchSplitSpacyPhrase(leadPhrases, leadSeen, bare);
-        pushCandidate(bare);
-      }
-
-      this.addBatchSplitSpacyPhrase(leadPhrases, leadSeen, text);
-      pushCandidate(text);
-    };
-
-    const nounChunkSpans = this.parseNounChunkSpans(payload, tokens.length);
-    const matcherSpans = this.buildMatcherSpans(tokens);
-    const dependencySpans = this.buildDependencySpans(tokens);
-
-    for (const span of nounChunkSpans) {
-      pushLead(this.buildSpanText(tokens, span.start, span.end));
-    }
-
-    for (const span of matcherSpans) {
-      const text = this.buildSpanText(tokens, span.start, span.end);
-      pushCandidate(text);
-      if (span.role === 'prepositional_phrase') pushLead(text, false);
-    }
-
-    for (const span of dependencySpans) {
-      const text = this.buildSpanText(tokens, span.start, span.end);
-      pushCandidate(text);
-    }
+    const constituentSpans = this.parseConstituentSpans(payload, tokens.length);
+    const structuralPhrases = this.buildConstituencyLinkedPhrases(tokens, sourceText, constituentSpans);
 
     return {
-      leadPhrases,
-      phraseCandidates,
+      leadPhrases: [],
+      phraseCandidates: structuralPhrases,
+      structuralPhrases,
     };
   }
 
@@ -1533,7 +1945,10 @@ export class AiService {
   }
 
   private ensurePoliteQuestionObjectLead(sourceText: string, parts: string[]) {
-    const objectPhrases = this.extractPoliteQuestionObjectPhrases(sourceText);
+    const objectPhrases = [
+      ...this.extractPoliteQuestionObjectPhrases(sourceText),
+      ...this.extractQuantityWhQuestionPhrases(sourceText),
+    ];
     if (!objectPhrases.length) return parts;
 
     const existingKeys = new Set(parts.map((item) => this.normalizeLearningUnitTextKey(item)));
@@ -1543,37 +1958,17 @@ export class AiService {
     return [...missingPhrases, ...parts];
   }
 
-  private ensureSpacyLeadPhrases(parts: string[], spacyHints?: BatchSplitSpacyHints) {
-    const leadPhrases = spacyHints?.leadPhrases || [];
-    if (!leadPhrases.length) return parts;
-
-    const firstPart = parts[0];
-    const quantityWhLeadPhrases = leadPhrases.filter((item) => {
-      const tokens = this.tokenizeRewriteCompareText(item);
-      return tokens[0] === 'how' && ['many', 'much'].includes(tokens[1] || '');
-    });
-    if (firstPart && !this.isSentenceLikeSplitPart(firstPart) && !quantityWhLeadPhrases.length) return parts;
-
-    const existingKeys = new Set(parts.map((item) => this.normalizeLearningUnitTextKey(item)));
-    const missingPhrases = leadPhrases.filter((item) => !existingKeys.has(this.normalizeLearningUnitTextKey(item)));
-    if (!missingPhrases.length) return parts;
-    if (firstPart && !this.isSentenceLikeSplitPart(firstPart) && quantityWhLeadPhrases.length) {
-      return [...parts, ...missingPhrases];
-    }
-
-    return [...missingPhrases, ...parts];
-  }
-
   private buildLearningUnitsFromParts(sentenceText: string, parts: string[], source: string): SentenceLearningUnit[] {
     const text = sentenceText.trim();
     if (!text) return [];
+    const sentenceKey = this.normalizeLearningUnitTextKey(text);
 
     const units: SentenceLearningUnit[] = parts.map((partText, index) => ({
       id: `u${index + 1}`,
       stage: partText.split(/\s+/).filter(Boolean).length > 1 ? 'phrase' : 'word',
       text: partText,
       order: index + 1,
-      source,
+      source: this.normalizeLearningUnitTextKey(partText) === sentenceKey ? 'question_frame' : source,
     }));
 
     units.push({
@@ -1589,17 +1984,15 @@ export class AiService {
     );
   }
 
-  private buildLearningUnitsFromPipeSplit(englishText: string, splitText: string, spacyHints?: BatchSplitSpacyHints): SentenceLearningUnit[] {
+  private buildLearningUnitsFromConstituency(englishText: string, spacyHints?: BatchSplitSpacyHints): SentenceLearningUnit[] {
     const sentenceText = englishText.trim();
     if (!sentenceText) return [];
 
-    const partsWithPoliteQuestionLead = this.ensurePoliteQuestionObjectLead(
+    return this.buildLearningUnitsFromParts(
       sentenceText,
-      this.extractValidatedPipeParts(sentenceText, splitText),
+      spacyHints?.structuralPhrases || [],
+      'constituency_tree',
     );
-    const parts = this.ensureSpacyLeadPhrases(partsWithPoliteQuestionLead, spacyHints);
-
-    return this.buildLearningUnitsFromParts(sentenceText, parts, 'ai_split_string');
   }
 
   private buildSimpleFallbackLearningUnits(englishText: string): SentenceLearningUnit[] {
@@ -1629,20 +2022,6 @@ export class AiService {
     );
   }
 
-  private buildSegmentFallbackLearningUnits(segmentText: string): SentenceLearningUnit[] {
-    const text = segmentText.trim();
-    if (!text) return [];
-    return [
-      {
-        id: 'u1',
-        stage: 'phrase',
-        text,
-        order: 1,
-        source: 'fallback_segment_sentence',
-      },
-    ];
-  }
-
   private toBatchSplitPreviewUnits(learningUnits: SentenceLearningUnit[]): BatchSplitPreviewUnit[] {
     return learningUnits
       .filter((unit) => unit.stage !== 'sentence')
@@ -1654,7 +2033,6 @@ export class AiService {
   }
 
   private buildMergedSentenceSegmentUnits(segmentText: string, segmentResult?: { learningUnits?: Array<{ stage: string; text: string; order: number }> }) {
-    const normalizedSegmentText = this.normalizeLearningUnitTextKey(segmentText);
     const rawUnits =
       segmentResult?.learningUnits
         ?.filter((unit) => unit.stage !== 'sentence')
@@ -1663,24 +2041,22 @@ export class AiService {
           stage: unit.stage === 'word' ? 'word' : 'phrase',
           text: unit.text.trim(),
           order: unit.order,
-          source: 'merged_segment_ai',
+          source: 'merged_constituency_tree',
         } satisfies SentenceLearningUnit))
         .filter((unit) => unit.text) || [];
 
-    const hasPhraseLikeUnit = rawUnits.some((unit) => unit.text.split(/\s+/).filter(Boolean).length > 1);
-    const shouldUseOnlySegmentSentence = rawUnits.length === 0 || !hasPhraseLikeUnit;
-    if (shouldUseOnlySegmentSentence) {
-      return this.buildSegmentFallbackLearningUnits(segmentText);
-    }
-
-    const normalizedLastUnit = this.normalizeLearningUnitTextKey(rawUnits.at(-1)?.text || '');
-    if (normalizedLastUnit !== normalizedSegmentText) {
+    const segmentPhrase = this.stripBoundaryPunctuation(segmentText);
+    const segmentKey = this.normalizeLearningUnitTextKey(segmentPhrase);
+    const hasSegmentRoot = rawUnits.some(
+      (unit) => this.normalizeLearningUnitTextKey(unit.text) === segmentKey,
+    );
+    if (segmentPhrase && !hasSegmentRoot) {
       rawUnits.push({
         id: `merged-${randomUUID()}`,
         stage: 'phrase',
-        text: segmentText.trim(),
+        text: segmentPhrase,
         order: rawUnits.length + 1,
-        source: 'merged_segment_sentence',
+        source: 'merged_segment_root',
       });
     }
 
@@ -1690,63 +2066,15 @@ export class AiService {
     }));
   }
 
-  private parseBatchSplitResult(content: string, englishTexts: string[], spacyHints: BatchSplitSpacyHints[] = []) {
-    const cleaned = content.trim();
-    const unwrapped = cleaned
-      .replace(/^```json\s*/i, '')
-      .replace(/^```\s*/i, '')
-      .replace(/```$/i, '')
-      .trim();
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(unwrapped);
-    } catch {
-      throw new HttpError(502, 'AI批量拆分返回格式错误，无法解析JSON');
-    }
-    if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
-      throw new HttpError(502, 'AI批量拆分返回格式错误，items 必须为数组');
-    }
-
-    const byIndex = new Map<number, Record<string, unknown>>();
-    for (const item of parsed.items) {
-      if (!isRecord(item)) continue;
-      const index = Number(item.index);
-      if (!Number.isInteger(index) || index < 1 || index > englishTexts.length) continue;
-      byIndex.set(index, item);
-    }
-
+  private buildBatchSplitResult(englishTexts: string[], spacyHints: BatchSplitSpacyHints[] = []) {
     return englishTexts.map((englishText, idx) => {
       const sentenceText = englishText.trim();
-      const matched = byIndex.get(idx + 1);
-      const splitText = matched
-        ? trimString((matched.splitText as string | undefined) || (matched.split as string | undefined) || '')
-        : '';
-      const spacyOnlyParts = this.ensureSpacyLeadPhrases(
-        this.ensurePoliteQuestionObjectLead(sentenceText, []),
-        spacyHints[idx],
-      );
-      const normalized = splitText
-        ? this.buildLearningUnitsFromPipeSplit(sentenceText, splitText, spacyHints[idx])
-        : matched && Array.isArray(matched.learningUnits)
-          ? this.normalizeLearningUnits(matched.learningUnits, '', sentenceText).filter(
-              (unit) => unit.stage === 'word' || unit.stage === 'phrase' || unit.stage === 'sentence',
-            )
-          : spacyOnlyParts.length
-            ? this.buildLearningUnitsFromParts(sentenceText, spacyOnlyParts, 'spacy_split_hint')
-            : [];
-
-      const nonSentenceCount = normalized.filter((unit) => unit.stage !== 'sentence').length;
-      const withFallback = nonSentenceCount > 0
-        ? normalized
-        : matched
-          ? this.normalizeLearningUnits([], '', sentenceText)
-          : this.buildSimpleFallbackLearningUnits(sentenceText);
+      const learningUnits = this.buildLearningUnitsFromConstituency(sentenceText, spacyHints[idx]);
 
       return {
         englishText: sentenceText,
-        splitUnits: this.toBatchSplitPreviewUnits(withFallback),
-        learningUnits: withFallback.map((unit) => ({
+        splitUnits: this.toBatchSplitPreviewUnits(learningUnits),
+        learningUnits: learningUnits.map((unit) => ({
           id: unit.id,
           stage: unit.stage,
           text: unit.text,
@@ -1885,6 +2213,30 @@ export class AiService {
     return [];
   }
 
+  private extractConstituentArray(payload: unknown): unknown[] {
+    if (!isRecord(payload)) return [];
+
+    const constituency = isRecord(payload.constituency) ? payload.constituency : undefined;
+    if (constituency && Array.isArray(constituency.sentences)) {
+      return constituency.sentences.flatMap((sentence) =>
+        isRecord(sentence) && Array.isArray(sentence.constituents) ? sentence.constituents : [],
+      );
+    }
+
+    if (Array.isArray(payload.constituents)) return payload.constituents;
+    return [];
+  }
+
+  private extractConstituentSentenceArrays(payload: unknown): unknown[][] {
+    if (!isRecord(payload)) return [];
+    const constituency = isRecord(payload.constituency) ? payload.constituency : undefined;
+    if (!constituency || !Array.isArray(constituency.sentences)) return [];
+
+    return constituency.sentences.map((sentence) =>
+      isRecord(sentence) && Array.isArray(sentence.constituents) ? sentence.constituents : [],
+    );
+  }
+
   private parseSpacyTokens(payload: unknown): SpacyToken[] {
     const rawTokens = this.extractTokenArray(payload);
     const tokens: SpacyToken[] = [];
@@ -1936,6 +2288,62 @@ export class AiService {
       spans.push({ start, end: endInclusive, role: 'noun_chunk' });
     }
     return spans;
+  }
+
+  private parseConstituentSpans(payload: unknown, tokenSize: number): SpacyConstituentSpan[] {
+    const spans: SpacyConstituentSpan[] = [];
+
+    for (const [sentenceIndex, items] of this.extractConstituentSentenceArrays(payload).entries()) {
+      for (const item of items) {
+        if (!isRecord(item) || !Array.isArray(item.labels)) continue;
+        const labels = item.labels.map((label) => trimString(label)).filter(Boolean);
+        const rawStart = item.token_start ?? item.start;
+        const rawEnd = item.token_end ?? item.end;
+        const rawId = item.id;
+        const rawParentId = item.parent_id ?? item.parentId;
+        if (!Number.isInteger(rawStart) || !Number.isInteger(rawEnd) || !Number.isInteger(rawId)) continue;
+
+        const start = Number(rawStart);
+        const end = Number(rawEnd) - 1;
+        if (start < 0 || end < start || end >= tokenSize) continue;
+
+        spans.push({
+          id: Number(rawId),
+          parentId: Number.isInteger(rawParentId) ? Number(rawParentId) : null,
+          sentenceIndex,
+          start,
+          end,
+          role: labels[0] ? `constituency_${labels[0].toLowerCase()}` : 'constituency_leaf',
+          labels,
+          depth: Number.isInteger(item.depth) ? Number(item.depth) : 0,
+        });
+      }
+    }
+
+    return spans;
+  }
+
+  private findSmallestConstituentSpan(
+    spans: SpacyConstituentSpan[],
+    anchorIndex: number,
+    labels: string[],
+    sentenceStart: number,
+    sentenceEnd: number,
+  ) {
+    const allowedLabels = new Set(labels);
+    return [...spans]
+      .filter((span) =>
+        span.start >= sentenceStart &&
+        span.end <= sentenceEnd &&
+        span.start <= anchorIndex &&
+        span.end >= anchorIndex &&
+        span.labels.some((label) => allowedLabels.has(label)),
+      )
+      .sort((a, b) => {
+        const lengthDiff = (a.end - a.start) - (b.end - b.start);
+        if (lengthDiff !== 0) return lengthDiff;
+        return b.depth - a.depth;
+      })[0];
   }
 
   private buildMatcherSpans(tokens: SpacyToken[]): SpacySpan[] {
@@ -2394,7 +2802,13 @@ export class AiService {
     const matcherSpans = this.buildMatcherSpans(tokens);
     const dependencySpans = this.buildDependencySpans(tokens);
     const nounChunkSpans = this.parseNounChunkSpans(payload, tokens.length);
-    const selectedSpans = this.selectCoverageSpans(tokens, [...nounChunkSpans, ...matcherSpans, ...dependencySpans]);
+    const constituentSpans = this.parseConstituentSpans(payload, tokens.length);
+    const selectedSpans = this.selectCoverageSpans(tokens, [
+      ...constituentSpans,
+      ...nounChunkSpans,
+      ...matcherSpans,
+      ...dependencySpans,
+    ]);
 
     const phraseCandidates = selectedSpans
       .flatMap((span) => {
@@ -2879,14 +3293,8 @@ export class AiService {
         return { originalText, segments };
       });
       const aiInputs = prepared.flatMap((item) => item.segments);
-      const [content, spacyHints] = await Promise.all([
-        this.requestModelJson(
-          this.createBatchSplitSystemPrompt(),
-          this.createBatchSplitUserPrompt(aiInputs),
-        ),
-        this.buildBatchSplitSpacyHints(aiInputs),
-      ]);
-      const segmentItems = this.parseBatchSplitResult(content, aiInputs, spacyHints);
+      const spacyHints = await this.buildBatchSplitSpacyHints(aiInputs);
+      const segmentItems = this.buildBatchSplitResult(aiInputs, spacyHints);
       let cursor = 0;
       const items = prepared.map(({ originalText, segments }) => {
         if (segments.length <= 1) {
@@ -2909,7 +3317,7 @@ export class AiService {
               ...unit,
               id: `seg-${index + 1}-${mergedUnits.length + 1}`,
               order: mergedUnits.length + 1,
-              stage: unit.stage === 'sentence' ? 'phrase' : unit.stage,
+              stage: unit.stage,
             });
           });
         }
@@ -2945,8 +3353,8 @@ export class AiService {
       const message = error instanceof Error ? error.message : 'unknown error';
       const items = englishTexts.map((text) => ({
         englishText: text.trim(),
-        splitUnits: this.toBatchSplitPreviewUnits(this.buildSimpleFallbackLearningUnits(text)),
-        learningUnits: this.buildSimpleFallbackLearningUnits(text).map((unit) => ({
+        splitUnits: [],
+        learningUnits: this.buildLearningUnitsFromParts(text, [], 'constituency_unavailable').map((unit) => ({
           id: unit.id,
           stage: unit.stage,
           text: unit.text,
@@ -2956,7 +3364,7 @@ export class AiService {
 
       return {
         items,
-        notice: `AI批量拆分失败，已降级为规则拆分：${message}`,
+        notice: `成分句法拆分不可用，已仅保留完整句：${message}`,
       };
     }
   }

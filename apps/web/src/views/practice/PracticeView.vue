@@ -45,6 +45,7 @@ import { usePracticeUiState } from '../../composables/usePracticeUiState';
 import { usePronunciationPreference } from '../../composables/usePronunciationPreference';
 import { resolvePosName, resolvePosUnderlineColor, resolveTagName } from '../../config/linguistics';
 import { type PracticeLaunchOptions } from '../../utils/practiceLaunch';
+import { calculateUnsyncedPracticeSeconds } from './utils/practiceDurationSync';
 
 const route = useRoute();
 const router = useRouter();
@@ -946,6 +947,10 @@ async function persistPracticeProgress(options?: { force?: boolean }) {
 
   isPersistingProgress = true;
   try {
+    const durationSeconds = calculateUnsyncedPracticeSeconds(
+      elapsedSeconds.value,
+      lastPersistedElapsedSeconds.value,
+    );
     await touchChapterProgress(
       chapterPublicId.value,
       practiceMode.value,
@@ -954,6 +959,8 @@ async function persistPracticeProgress(options?: { force?: boolean }) {
       snapshot.nextPracticeItemIndex,
       false,
       Array.from(completedSentencePublicIds.value),
+      undefined,
+      durationSeconds,
     );
     lastPersistedElapsedSeconds.value = elapsedSeconds.value;
     lastPersistedCheckpointKey = snapshot.checkpointKey;
@@ -985,6 +992,10 @@ async function reportChapterCompletionIfReady() {
 
   chapterCompletionReported.value = true;
   try {
+    const durationSeconds = calculateUnsyncedPracticeSeconds(
+      elapsedSeconds.value,
+      lastPersistedElapsedSeconds.value,
+    );
     await reportChapterCompletion(
       chapterPublicId.value,
       practiceMode.value,
@@ -993,6 +1004,8 @@ async function reportChapterCompletionIfReady() {
       snapshot.nextPracticeItemIndex,
       false,
       Array.from(completedSentencePublicIds.value),
+      undefined,
+      durationSeconds,
     );
     lastPersistedElapsedSeconds.value = elapsedSeconds.value;
     lastPersistedCheckpointKey = snapshot.checkpointKey;

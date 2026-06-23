@@ -196,12 +196,14 @@ export async function reportChapterCompletion(
   segmented?: boolean,
   completedSentencePublicIds?: string[],
   completedSentencePublicId?: string,
+  durationSeconds?: number,
 ) {
   const { data } = await http.post('/me/chapter-progress/complete', {
     chapterPublicId,
     practiceMode,
     segmented,
     totalPracticeSeconds,
+    durationSeconds,
     currentSentenceIndex,
     currentPracticeItemIndex,
     completedSentencePublicIds,
@@ -219,12 +221,14 @@ export async function touchChapterProgress(
   segmented?: boolean,
   completedSentencePublicIds?: string[],
   completedSentencePublicId?: string,
+  durationSeconds?: number,
 ) {
   const { data } = await http.post('/me/chapter-progress/touch', {
     chapterPublicId,
     practiceMode,
     segmented,
     totalPracticeSeconds,
+    durationSeconds,
     currentSentenceIndex,
     currentPracticeItemIndex,
     completedSentencePublicIds,

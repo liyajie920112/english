@@ -8,6 +8,8 @@ import type {
   LearningStatsResponse,
   PaginatedResult,
   ReviewBookItem,
+  ReviewBookPageResponse,
+  ReviewPracticeResponse,
   ReviewSourceType,
   ReviewTodayResponse,
   ReviewItemType,
@@ -29,6 +31,16 @@ export async function getCoursePage(params?: { page?: number; pageSize?: number;
       pageSize: params?.pageSize,
       keyword: params?.keyword || undefined,
       categoryPublicId: params?.categoryPublicId || undefined,
+    },
+  });
+  return data;
+}
+
+export async function getPublicCoursePage(params?: { page?: number; pageSize?: number }) {
+  const { data } = await http.get<PaginatedResult<Course>>('/public/courses', {
+    params: {
+      page: params?.page,
+      pageSize: params?.pageSize,
     },
   });
   return data;
@@ -256,8 +268,24 @@ export async function recordReviewWord(word: string, meaning?: string | null, wr
   return data;
 }
 
-export async function getReviewBook() {
-  const { data } = await http.get<ReviewBookItem[]>('/me/review-book');
+export async function getReviewBook(params?: {
+  page?: number;
+  pageSize?: number;
+  keyword?: string;
+  category?: 'all' | 'wrong' | 'fav_sentence' | 'fav_word';
+  coursePublicId?: string;
+  dueToday?: boolean;
+}) {
+  const { data } = await http.get<ReviewBookPageResponse>('/me/review-book', {
+    params: {
+      page: params?.page,
+      pageSize: params?.pageSize,
+      keyword: params?.keyword || undefined,
+      category: params?.category,
+      coursePublicId: params?.coursePublicId,
+      dueToday: params?.dueToday || undefined,
+    },
+  });
   return data;
 }
 
@@ -276,8 +304,36 @@ export async function submitReviewBookItem(reviewItemId: number, result: 'pass' 
   return data;
 }
 
+export async function getReviewPractice() {
+  const { data } = await http.get<ReviewPracticeResponse>('/me/review-book/practice');
+  return data;
+}
+
+export async function submitReviewPracticeResults(
+  planDayKey: string,
+  results: Array<{ reviewItemId: number; result: 'pass' | 'fail' }>,
+) {
+  const { data } = await http.post('/me/review-book/practice/submit', { planDayKey, results });
+  return data as { success: boolean; submittedCount: number; skippedCount: number };
+}
+
+export async function syncReviewPracticeTime(planDayKey: string, totalPracticeSeconds: number) {
+  const { data } = await http.post('/me/review-book/practice/time', { planDayKey, totalPracticeSeconds });
+  return data as { success: boolean; practiceSeconds: number; addedSeconds: number };
+}
+
 export async function archiveReviewBookItem(reviewItemId: number) {
   const { data } = await http.delete(`/me/review-book/items/${reviewItemId}`);
+  return data;
+}
+
+export async function clearReviewBookItems(input: {
+  keyword?: string;
+  category: 'all' | 'wrong' | 'fav_sentence' | 'fav_word';
+  coursePublicId?: string;
+  dueToday: boolean;
+}) {
+  const { data } = await http.post<{ success: true; clearedCount: number }>('/me/review-book/clear', input);
   return data;
 }
 

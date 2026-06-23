@@ -186,14 +186,14 @@ export interface UserProfile {
   ignorePersonNames: boolean;
   autoShowAnswerAfter?: number | null;
   autoAddReviewAfter?: number | null;
-  ttsVoice: 'us_female' | 'us_male' | 'us_child' | 'uk_female' | 'uk_male' | 'uk_child';
+  ttsVoice: string;
   settings?: {
     appearance?: {
       themeMode?: 'light' | 'dark' | 'system';
       fontFamily?: 'system' | 'anonymouspro';
     };
     pronunciation?: {
-      ttsVoice?: 'us_female' | 'us_male' | 'us_child' | 'uk_female' | 'uk_male' | 'uk_child';
+      ttsVoice?: string;
       ttsRate?: number;
       ttsVolume?: number;
     };
@@ -364,6 +364,58 @@ export interface ReviewTodaySummary {
 export interface ReviewTodayResponse {
   summary: ReviewTodaySummary;
   items: ReviewTaskItem[];
+}
+
+export interface ReviewBookCourseFacet {
+  key: string;
+  title: string;
+  subtitle: string;
+  coverUrl?: string | null;
+  count: number;
+  dueCount: number;
+}
+
+export interface ReviewBookPageResponse {
+  items: ReviewBookItem[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+  courseFacets: ReviewBookCourseFacet[];
+  totalRecords: number;
+  tomorrowCount: number;
+}
+
+export type ReviewPracticeKind = 'sentence_dictation' | 'word_cloze' | 'word_dictation';
+
+export interface ReviewPracticeQuestion {
+  key: string;
+  kind: ReviewPracticeKind;
+  order: number;
+  reviewItems: Array<{
+    id: number;
+    targetText: string;
+    targetMeaning?: string | null;
+    sourceType: ReviewSourceType;
+  }>;
+  sentence?: ReviewLinkedSentence & {
+    audioUrl?: string | null;
+    analysis?: string | null;
+    wordMeta?: unknown;
+    learningUnits?: unknown;
+    grammarUnits?: unknown;
+    teachingNotes?: unknown;
+  };
+  targetTokenIndexes?: Record<string, number[]>;
+}
+
+export interface ReviewPracticeResponse {
+  planDayKey: string;
+  practiceSeconds: number;
+  itemCount: number;
+  questions: ReviewPracticeQuestion[];
 }
 
 export interface CourseRequestPayload {

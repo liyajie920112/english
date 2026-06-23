@@ -338,6 +338,11 @@ export const ttsVoiceCodeSchema = z.enum(
   { error: '发音人取值不合法' },
 );
 
+export const ttsVoicePreferenceSchema = z.union([
+  ttsVoiceCodeSchema,
+  z.string().trim().regex(/^\d+$/, { message: '腾讯云音色ID格式不正确' }).max(120),
+]);
+
 export const learningUnitStageSchema = z.enum(['word', 'phrase', 'sentence'], {
   error: '学习单元阶段取值不合法',
 });
@@ -523,7 +528,7 @@ export const chapterListQuerySchema = z
       .refine((v) => v === undefined || (Number.isInteger(v) && v > 0), {
         message: '课程ID必须为正整数',
       }),
-    coursePublicId: coursePublicIdSchema.optional(),
+    coursePublicId: z.union([coursePublicIdSchema, z.literal('uncategorized')]).optional(),
   })
   .strict();
 
@@ -543,6 +548,12 @@ export const sentenceListQuerySchema = z
 export const ttsQuerySchema = z
   .object({
     text: requiredString('朗读文本', 500),
+    provider: z
+      .union([
+        z.literal('edge'),
+        z.string().trim().regex(/^t_\d+$/, { message: '腾讯云发音服务格式不正确' }),
+      ])
+      .optional(),
     accent: z.enum(['us', 'uk'], { message: '发音类型必须是 us 或 uk' }).optional(),
     voice: z
       .string({ error: '音色不能为空' })
@@ -558,8 +569,8 @@ export const ttsQuerySchema = z
       .optional(),
     rate: z
       .preprocess((value) => (value === undefined || value === '' ? undefined : Number(value)), z.number().optional())
-      .refine((value) => value === undefined || (Number.isFinite(value) && value >= 0.5 && value <= 2), {
-        message: '语速必须是 0.5 到 2 之间的数字',
+      .refine((value) => value === undefined || (Number.isFinite(value) && value >= -2 && value <= 2), {
+        message: '语速必须是 -2 到 2 之间的数字',
       })
       .optional(),
     pitch: z
@@ -683,7 +694,7 @@ export const updateProfileSchema = z
     ignorePersonNames: z.boolean().optional(),
     autoShowAnswerAfter: optionalPracticeThreshold('自动显示答案'),
     autoAddReviewAfter: optionalPracticeThreshold('记录到复习本'),
-    ttsVoice: ttsVoiceCodeSchema.optional(),
+    ttsVoice: ttsVoicePreferenceSchema.optional(),
     settings: z
       .object({
         appearance: z
@@ -694,11 +705,11 @@ export const updateProfileSchema = z
           .optional(),
         pronunciation: z
           .object({
-            ttsVoice: ttsVoiceCodeSchema.optional(),
+            ttsVoice: ttsVoicePreferenceSchema.optional(),
             ttsRate: z
               .number()
               .finite()
-              .min(0.5)
+              .min(-2)
               .max(2)
               .optional(),
             ttsVolume: z
@@ -999,10 +1010,55 @@ export const submitReviewItemSchema = z.object({
   result: reviewSubmitResultSchema,
 });
 
+export const reviewPlanDayKeySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, {
+  message: '复习计划日期格式不正确',
+});
+
+export const submitReviewPracticeSchema = z.object({
+  planDayKey: reviewPlanDayKeySchema,
+  results: z
+    .array(
+      z.object({
+        reviewItemId: positiveInt('复习项'),
+        result: reviewSubmitResultSchema,
+      }),
+    )
+    .min(1, { message: '至少提交一个复习结果' })
+    .max(20, { message: '单次最多提交20个复习结果' }),
+});
+
+export const syncReviewPracticeTimeSchema = z.object({
+  planDayKey: reviewPlanDayKeySchema,
+  totalPracticeSeconds: nonNegativeInt('累计练习时长'),
+});
+
 export const reviewBookTodayQuerySchema = z
   .object({
     itemType: reviewItemTypeSchema.optional(),
     sourceType: reviewSourceTypeSchema.optional(),
+  })
+  .strict();
+
+export const reviewBookLibraryQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(20),
+    keyword: z.string().trim().max(100).optional(),
+    category: z.enum(['all', 'wrong', 'fav_sentence', 'fav_word']).default('all'),
+    coursePublicId: coursePublicIdSchema.optional(),
+    dueToday: z
+      .union([z.boolean(), z.enum(['true', 'false'])])
+      .optional()
+      .transform((value) => value === true || value === 'true'),
+  })
+  .strict();
+
+export const clearReviewBookSchema = z
+  .object({
+    keyword: z.string().trim().max(100).optional(),
+    category: z.enum(['all', 'wrong', 'fav_sentence', 'fav_word']).default('all'),
+    coursePublicId: z.union([coursePublicIdSchema, z.literal('uncategorized')]).optional(),
+    dueToday: z.boolean().default(false),
   })
   .strict();
 
@@ -1084,7 +1140,11 @@ export type ReviewSubmitResult = z.infer<typeof reviewSubmitResultSchema>;
 export type AddReviewFavoriteSentenceInput = z.infer<typeof addReviewFavoriteSentenceSchema>;
 export type AddReviewFavoriteWordInput = z.infer<typeof addReviewFavoriteWordSchema>;
 export type SubmitReviewItemInput = z.infer<typeof submitReviewItemSchema>;
+export type SubmitReviewPracticeInput = z.infer<typeof submitReviewPracticeSchema>;
+export type SyncReviewPracticeTimeInput = z.infer<typeof syncReviewPracticeTimeSchema>;
 export type ReviewBookTodayQuery = z.infer<typeof reviewBookTodayQuerySchema>;
+export type ReviewBookLibraryQuery = z.infer<typeof reviewBookLibraryQuerySchema>;
+export type ClearReviewBookInput = z.infer<typeof clearReviewBookSchema>;
 export type ChapterProgressQuery = z.infer<typeof chapterProgressQuerySchema>;
 export type ResetChapterPracticeInput = z.infer<typeof resetChapterPracticeSchema>;
 export type ResetChapterPracticeByPublicIdInput = z.infer<typeof resetChapterPracticeByPublicIdSchema>;

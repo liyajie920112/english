@@ -1,6 +1,7 @@
 import { http } from '../api/http';
 
 type TtsAudioOptions = {
+  provider?: 'edge' | 'tencent' | `t_${string}`;
   accent?: 'us' | 'uk';
   voice?: string;
   volume?: number;
@@ -13,6 +14,11 @@ type TtsAudioResponse = {
   path?: string;
   contentType?: string;
   cacheStatus?: 'HIT' | 'MISS';
+};
+
+export type TencentTtsVoiceOption = {
+  value: string;
+  label: string;
 };
 
 const resolvedUrlCache = new Map<string, string>();
@@ -31,17 +37,33 @@ function buildCacheKey(text: string, options?: TtsAudioOptions) {
   const normalizedText = normalizeTextForCache(text);
   const voice = String(options?.voice || '').trim().toLowerCase();
   const accent = String(options?.accent || '').trim().toLowerCase();
-  return `${normalizedText}|${voice}|${accent}`;
+  const provider = String(options?.provider || 'edge').trim().toLowerCase();
+  const rate = Number.isFinite(options?.rate) ? options?.rate : '';
+  const volume = Number.isFinite(options?.volume) ? options?.volume : '';
+  const pitch = Number.isFinite(options?.pitch) ? options?.pitch : '';
+  return `${normalizedText}|${provider}|${voice}|${accent}|${rate}|${volume}|${pitch}`;
 }
 
 async function requestTtsAudioUrl(apiBase: string, text: string, noStore: boolean, options?: TtsAudioOptions) {
   const params = new URLSearchParams({ text });
 
-  if (options?.voice) {
+  if (options?.provider) {
+    params.set('provider', options.provider);
+  }
+  if (options?.voice && !options.provider?.startsWith('t_')) {
     params.set('voice', options.voice);
   }
   if (options?.accent) {
     params.set('accent', options.accent);
+  }
+  if (Number.isFinite(options?.rate)) {
+    params.set('rate', String(options?.rate));
+  }
+  if (Number.isFinite(options?.volume)) {
+    params.set('volume', String(options?.volume));
+  }
+  if (Number.isFinite(options?.pitch)) {
+    params.set('pitch', String(options?.pitch));
   }
 
   const response = await http.get<TtsAudioResponse>('/tts', {
@@ -87,6 +109,13 @@ export async function getTtsAudioUrl(apiBase: string, text: string, options?: Tt
 
 export async function getTtsAudioUrlNoCache(apiBase: string, text: string, options?: TtsAudioOptions) {
   return await requestTtsAudioUrl(apiBase, text, true, options);
+}
+
+export async function getTencentTtsVoices() {
+  const response = await http.get<TencentTtsVoiceOption[]>('/tts/voices', {
+    params: { provider: 'tencent' },
+  });
+  return response.data;
 }
 
 export function disposeTtsAudioUrls() {

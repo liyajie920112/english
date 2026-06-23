@@ -141,14 +141,14 @@ export function useAuth() {
     ignorePersonNames?: boolean;
     autoShowAnswerAfter?: number | null;
     autoAddReviewAfter?: number | null;
-    ttsVoice?: 'us_female' | 'us_male' | 'us_child' | 'uk_female' | 'uk_male' | 'uk_child';
+    ttsVoice?: string;
     settings?: {
       appearance?: {
         themeMode?: 'light' | 'dark' | 'system';
         fontFamily?: 'system' | 'anonymouspro';
       };
       pronunciation?: {
-        ttsVoice?: 'us_female' | 'us_male' | 'us_child' | 'uk_female' | 'uk_male' | 'uk_child';
+        ttsVoice?: string;
         ttsRate?: number;
         ttsVolume?: number;
       };

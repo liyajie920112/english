@@ -8,8 +8,8 @@ export type PronunciationPreference = {
 };
 
 const pronunciation = ref<PronunciationPreference>({
-  ttsVoice: 'us_female',
-  ttsRate: 1,
+  ttsVoice: '501008',
+  ttsRate: 0,
   ttsVolume: 100,
 });
 let inited = false;
@@ -40,4 +40,3 @@ export function usePronunciationPreference() {
 }
 
 export { initPronunciationPreference };
-

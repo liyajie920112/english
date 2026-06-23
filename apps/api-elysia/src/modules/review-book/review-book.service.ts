@@ -1,15 +1,22 @@
 import type {
   AddReviewFavoriteSentenceInput,
   AddReviewFavoriteWordInput,
+  ClearReviewBookInput,
   RecordReviewSentenceByPublicIdInput,
   RecordReviewSentenceInput,
   RecordReviewWordInput,
+  ReviewBookLibraryQuery,
   ReviewBookTodayQuery,
+  SubmitReviewPracticeInput,
   SubmitReviewItemInput,
+  SyncReviewPracticeTimeInput,
 } from '@english/schemas';
 import type { Prisma } from '@prisma/client';
 import { HttpError } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
+import { PracticeUsageService, calculatePracticeTimeDelta } from '../practice-usage/practice-usage.service';
+import { buildReviewPracticeQuestions } from './review-practice-builder';
+import { partitionTodayReviewItems } from './review-today-state';
 
 const SHANGHAI_TZ = 'Asia/Shanghai';
 const DAILY_LIMIT = 20;
@@ -21,6 +28,8 @@ type ReviewItemType = 'sentence' | 'word';
 type ReviewSourceType = 'wrong_sentence' | 'wrong_word' | 'fav_sentence' | 'fav_word';
 
 export class ReviewBookService {
+  private readonly practiceUsageService = new PracticeUsageService();
+
   private getShanghaiDayKey(date: Date) {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: SHANGHAI_TZ,
@@ -130,7 +139,7 @@ export class ReviewBookService {
         where: { userId_dayKey: { userId, dayKey } },
         update: { itemIds: dueItemIds },
         create: { userId, dayKey, itemIds: dueItemIds },
-        select: { id: true, itemIds: true },
+        select: { id: true, itemIds: true, practiceSeconds: true },
       });
     }
 
@@ -152,7 +161,7 @@ export class ReviewBookService {
       where: { userId_dayKey: { userId, dayKey } },
       update: { itemIds: nextIds },
       create: { userId, dayKey, itemIds: nextIds },
-      select: { id: true, itemIds: true },
+      select: { id: true, itemIds: true, practiceSeconds: true },
     });
   }
 
@@ -187,6 +196,7 @@ export class ReviewBookService {
 
   async getToday(userId: number, query: ReviewBookTodayQuery = {}) {
     const items = await this.getTodayItems(userId);
+    const dayKey = this.getShanghaiDayKey(new Date());
 
     const filtered = items.filter((item) => {
       if (query.itemType && item.itemType !== query.itemType) return false;
@@ -194,18 +204,19 @@ export class ReviewBookService {
       return true;
     });
 
-    const doneCount = filtered.filter((item) => item.lastReviewedAt && item.lastReviewedAt >= this.startOfToday()).length;
+    const { completed, remaining } = partitionTodayReviewItems(filtered, dayKey);
+    const doneCount = completed.length;
 
     return {
       summary: {
         total: filtered.length,
-        dueCount: filtered.length,
+        dueCount: remaining.length,
         doneCount,
-        remainingCount: Math.max(0, filtered.length - doneCount),
+        remainingCount: remaining.length,
         completionRate: filtered.length ? Math.round((doneCount / filtered.length) * 100) : 0,
         dailyLimit: DAILY_LIMIT,
       },
-      items: filtered.map((item) => ({
+      items: remaining.map((item) => ({
         id: item.id,
         itemType: item.itemType,
         sourceType: item.sourceType,
@@ -230,10 +241,127 @@ export class ReviewBookService {
     };
   }
 
-  private startOfToday() {
-    const now = new Date();
-    const key = this.getShanghaiDayKey(now);
-    return new Date(`${key}T00:00:00+08:00`);
+  async getPractice(userId: number) {
+    const plan = await this.syncTodayPlan(userId);
+    const dayKey = this.getShanghaiDayKey(new Date());
+    const planItemIds = this.normalizePlanItemIds(plan.itemIds);
+    if (!planItemIds.length) {
+      return { planDayKey: dayKey, practiceSeconds: plan.practiceSeconds, itemCount: 0, questions: [] };
+    }
+
+    const items = await prisma.userReviewItem.findMany({
+      where: { userId, id: { in: planItemIds }, status: 'active' },
+      include: {
+        sentence: {
+          select: {
+            publicId: true,
+            englishText: true,
+            chineseText: true,
+            audioUrl: true,
+            analysis: true,
+            wordMeta: true,
+            learningUnits: true,
+            grammarUnits: true,
+            teachingNotes: true,
+            chapter: {
+              select: {
+                publicId: true,
+                title: true,
+                course: { select: { publicId: true, title: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const order = new Map(planItemIds.map((id, index) => [id, index]));
+    const remainingItems = items
+      .filter((item) => !item.lastReviewedAt || this.getShanghaiDayKey(item.lastReviewedAt) !== dayKey)
+      .sort((a, b) => (order.get(a.id) ?? 9999) - (order.get(b.id) ?? 9999));
+
+    return {
+      planDayKey: dayKey,
+      practiceSeconds: plan.practiceSeconds,
+      itemCount: remainingItems.length,
+      questions: buildReviewPracticeQuestions(remainingItems),
+    };
+  }
+
+  async submitPractice(userId: number, dto: SubmitReviewPracticeInput) {
+    const currentDayKey = this.getShanghaiDayKey(new Date());
+    if (dto.planDayKey !== currentDayKey) throw new HttpError(400, '复习计划已过期，请刷新后重试');
+
+    return prisma.$transaction(async (tx) => {
+      const plan = await tx.userReviewDailyPlan.findUnique({
+        where: { userId_dayKey: { userId, dayKey: dto.planDayKey } },
+        select: { itemIds: true },
+      });
+      if (!plan) throw new HttpError(404, '今日复习计划不存在');
+      const planItemIds = new Set(this.normalizePlanItemIds(plan.itemIds));
+      const uniqueResults = Array.from(new Map(dto.results.map((result) => [result.reviewItemId, result])).values());
+      if (uniqueResults.some((result) => !planItemIds.has(result.reviewItemId))) {
+        throw new HttpError(400, '提交内容不属于今日复习计划');
+      }
+
+      const items = await tx.userReviewItem.findMany({
+        where: { userId, id: { in: uniqueResults.map((result) => result.reviewItemId) }, status: 'active' },
+      });
+      if (items.length !== uniqueResults.length) throw new HttpError(404, '部分复习项不存在');
+
+      let submittedCount = 0;
+      let skippedCount = 0;
+      const now = new Date();
+      for (const result of uniqueResults) {
+        const item = items.find((entry) => entry.id === result.reviewItemId);
+        if (!item) continue;
+        if (item.lastReviewedAt && this.getShanghaiDayKey(item.lastReviewedAt) === dto.planDayKey) {
+          skippedCount += 1;
+          continue;
+        }
+        const passed = result.result === 'pass';
+        const nextStep = passed ? this.sanitizeStep(item.srsStep + 1) : 0;
+        await tx.userReviewItem.update({
+          where: { id: item.id },
+          data: {
+            srsStep: nextStep,
+            nextReviewAt: this.addMinutes(now, SRS_STEP_MINUTES[nextStep]),
+            lastReviewedAt: now,
+            reviewCount: { increment: 1 },
+            passCount: passed ? { increment: 1 } : undefined,
+            failCount: passed ? undefined : { increment: 1 },
+          },
+        });
+        submittedCount += 1;
+      }
+
+      return { success: true, submittedCount, skippedCount };
+    }, { isolationLevel: 'Serializable' });
+  }
+
+  async syncPracticeTime(userId: number, dto: SyncReviewPracticeTimeInput) {
+    const currentDayKey = this.getShanghaiDayKey(new Date());
+    if (dto.planDayKey !== currentDayKey) throw new HttpError(400, '复习计划已过期，请刷新后重试');
+
+    return prisma.$transaction(async (tx) => {
+      const plan = await tx.userReviewDailyPlan.findUnique({
+        where: { userId_dayKey: { userId, dayKey: dto.planDayKey } },
+        select: { id: true, practiceSeconds: true },
+      });
+      if (!plan) throw new HttpError(404, '今日复习计划不存在');
+      const addedSeconds = calculatePracticeTimeDelta(plan.practiceSeconds, dto.totalPracticeSeconds);
+      await this.practiceUsageService.consume(tx, userId, addedSeconds);
+      if (addedSeconds > 0) {
+        await tx.userReviewDailyPlan.update({
+          where: { id: plan.id },
+          data: { practiceSeconds: dto.totalPracticeSeconds },
+        });
+      }
+      return {
+        success: true,
+        practiceSeconds: Math.max(plan.practiceSeconds, dto.totalPracticeSeconds),
+        addedSeconds,
+      };
+    }, { isolationLevel: 'Serializable' });
   }
 
   async submit(userId: number, dto: SubmitReviewItemInput) {
@@ -264,6 +392,49 @@ export class ReviewBookService {
     if (!item) throw new HttpError(404, '复习项不存在');
     await prisma.userReviewItem.update({ where: { id: reviewItemId }, data: { status: 'archived' } });
     return { success: true };
+  }
+
+  async clearByFilter(userId: number, input: ClearReviewBookInput) {
+    const categoryWhere: Prisma.UserReviewItemWhereInput =
+      input.category === 'wrong'
+        ? { sourceType: { in: ['wrong_sentence', 'wrong_word'] } }
+        : input.category === 'fav_sentence'
+          ? { sourceType: 'fav_sentence' }
+          : input.category === 'fav_word'
+            ? { sourceType: 'fav_word' }
+            : {};
+    const keyword = input.keyword?.trim();
+    const dueIds = input.dueToday
+      ? partitionTodayReviewItems(await this.getTodayItems(userId), this.getShanghaiDayKey(new Date())).remaining.map((item) => item.id)
+      : [];
+    const where: Prisma.UserReviewItemWhereInput = {
+      userId,
+      status: 'active',
+      ...categoryWhere,
+      ...(input.dueToday ? { id: { in: dueIds.length ? dueIds : [-1] } } : {}),
+      ...(input.coursePublicId
+        ? input.coursePublicId === 'uncategorized'
+          ? { sentence: null }
+          : { sentence: { chapter: { course: { publicId: input.coursePublicId } } } }
+        : {}),
+      ...(keyword
+        ? {
+            OR: [
+              { targetText: { contains: keyword, mode: 'insensitive' } },
+              { targetMeaning: { contains: keyword, mode: 'insensitive' } },
+              { sentence: { englishText: { contains: keyword, mode: 'insensitive' } } },
+              { sentence: { chineseText: { contains: keyword, mode: 'insensitive' } } },
+              { sentence: { chapter: { title: { contains: keyword, mode: 'insensitive' } } } },
+              { sentence: { chapter: { course: { title: { contains: keyword, mode: 'insensitive' } } } } },
+            ],
+          }
+        : {}),
+    };
+    const result = await prisma.userReviewItem.updateMany({
+      where,
+      data: { status: 'archived' },
+    });
+    return { success: true, clearedCount: result.count };
   }
 
   async addFavoriteSentence(userId: number, dto: AddReviewFavoriteSentenceInput) {
@@ -395,14 +566,59 @@ export class ReviewBookService {
     return { success: true, itemId: item.id };
   }
 
-  async findByUser(userId: number) {
-    return prisma.userReviewItem
-      .findMany({
-        where: {
-          userId,
-          status: 'active',
-        },
+  async findByUser(userId: number, query: ReviewBookLibraryQuery) {
+    const todayItems = await this.getTodayItems(userId);
+    const dayKey = this.getShanghaiDayKey(new Date());
+    const { remaining } = partitionTodayReviewItems(todayItems, dayKey);
+    const dueIds = remaining.map((item) => item.id);
+    const dueIdSet = new Set(dueIds);
+    const categoryWhere: Prisma.UserReviewItemWhereInput =
+      query.category === 'wrong'
+        ? { sourceType: { in: ['wrong_sentence', 'wrong_word'] } }
+        : query.category === 'fav_sentence'
+          ? { sourceType: 'fav_sentence' }
+          : query.category === 'fav_word'
+            ? { sourceType: 'fav_word' }
+            : {};
+    const keyword = query.keyword?.trim();
+    const baseWhere: Prisma.UserReviewItemWhereInput = {
+      userId,
+      status: 'active',
+      ...categoryWhere,
+      ...(query.dueToday ? { id: { in: dueIds.length ? dueIds : [-1] } } : {}),
+      ...(keyword
+        ? {
+            OR: [
+              { targetText: { contains: keyword, mode: 'insensitive' } },
+              { targetMeaning: { contains: keyword, mode: 'insensitive' } },
+              { sentence: { englishText: { contains: keyword, mode: 'insensitive' } } },
+              { sentence: { chineseText: { contains: keyword, mode: 'insensitive' } } },
+              { sentence: { chapter: { title: { contains: keyword, mode: 'insensitive' } } } },
+              { sentence: { chapter: { course: { title: { contains: keyword, mode: 'insensitive' } } } } },
+            ],
+          }
+        : {}),
+    };
+    const where: Prisma.UserReviewItemWhereInput = {
+      ...baseWhere,
+      ...(query.coursePublicId
+        ? query.coursePublicId === 'uncategorized'
+          ? { sentence: null }
+          : { sentence: { chapter: { course: { publicId: query.coursePublicId } } } }
+        : {}),
+    };
+    const tomorrowStart = new Date();
+    tomorrowStart.setHours(24, 0, 0, 0);
+    const tomorrowEnd = new Date(tomorrowStart);
+    tomorrowEnd.setHours(24, 0, 0, 0);
+
+    const [total, items, facetItems, totalRecords, tomorrowCount] = await Promise.all([
+      prisma.userReviewItem.count({ where }),
+      prisma.userReviewItem.findMany({
+        where,
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
         select: {
           id: true,
           itemType: true,
@@ -436,9 +652,61 @@ export class ReviewBookService {
             },
           },
         },
-      })
-      .then((items) =>
-        items.map((item) => ({
+      }),
+      prisma.userReviewItem.findMany({
+        where: baseWhere,
+        select: {
+          id: true,
+          sentence: {
+            select: {
+              chapter: {
+                select: {
+                  title: true,
+                  course: { select: { publicId: true, title: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+      prisma.userReviewItem.count({ where: { userId, status: 'active' } }),
+      prisma.userReviewItem.count({
+        where: {
+          userId,
+          status: 'active',
+          nextReviewAt: { gte: tomorrowStart, lt: tomorrowEnd },
+        },
+      }),
+    ]);
+
+    const courseMap = new Map<string, {
+      key: string;
+      title: string;
+      subtitle: string;
+      coverUrl: string | null;
+      count: number;
+      dueCount: number;
+    }>();
+    for (const item of facetItems) {
+      const course = item.sentence?.chapter.course;
+      const key = course?.publicId || 'uncategorized';
+      const current = courseMap.get(key);
+      if (current) {
+        current.count += 1;
+        if (dueIdSet.has(item.id)) current.dueCount += 1;
+        continue;
+      }
+      courseMap.set(key, {
+        key,
+        title: course?.title || '未关联课程',
+        subtitle: item.sentence?.chapter.title || '独立复习内容',
+        coverUrl: null,
+        count: 1,
+        dueCount: dueIdSet.has(item.id) ? 1 : 0,
+      });
+    }
+
+    const mappedItems = items.map((item) => ({
           id: item.id,
           itemType: item.itemType,
           sourceType: item.sourceType,
@@ -452,8 +720,21 @@ export class ReviewBookService {
           failCount: item.failCount,
           updatedAt: item.updatedAt,
           sentence: item.sentence,
-        })),
-      );
+        }));
+    const totalPages = Math.max(1, Math.ceil(total / query.pageSize));
+
+    return {
+      items: mappedItems,
+      pagination: {
+        page: Math.min(query.page, totalPages),
+        pageSize: query.pageSize,
+        total,
+        totalPages,
+      },
+      courseFacets: [...courseMap.values()].sort((a, b) => b.count - a.count),
+      totalRecords,
+      tomorrowCount,
+    };
   }
 
   async listAdminItems(query: { userId?: number; status?: 'active' | 'archived' }) {

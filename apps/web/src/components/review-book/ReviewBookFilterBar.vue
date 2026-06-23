@@ -24,51 +24,132 @@ function handleSearchInput(event: Event) {
 </script>
 
 <template>
-  <section class="rounded-[18px] border border-white/65 bg-white/72 px-4 py-3.5 shadow-[0_16px_36px_rgba(27,40,78,0.08)] backdrop-blur-xl lg:px-5">
-    <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-      <div class="flex flex-wrap items-center gap-2">
+  <section class="review-library-toolbar">
+    <div class="review-library-toolbar__heading">
+      <div>
+        <h2>{{ smartReviewMode ? '今日复习清单' : '复习资料库' }}</h2>
+        <p>{{ currentCourseLabel }} · {{ selectedCategoryLabel }} · {{ visibleCount }} 条记录</p>
+      </div>
+      <button
+        v-if="smartReviewMode"
+        type="button"
+        class="btn btn-ghost btn-sm rounded-lg border border-base-300 normal-case shadow-none"
+        @click="emit('exitSmartReview')"
+      >
+        <Icon icon="solar:restart-linear" />
+        查看全部记录
+      </button>
+    </div>
+
+    <div class="review-library-toolbar__controls">
+      <div class="review-category-tabs" role="tablist" aria-label="复习记录分类">
         <button
           v-for="option in props.categoryOptions"
           :key="option.key"
           type="button"
-          class="rounded-lg px-4 py-2 text-[15px] font-semibold transition"
-          :class="props.selectedCategory === option.key ? 'bg-primary/10 text-primary shadow-[inset_0_0_0_1px_rgba(59,91,219,0.16)]' : 'text-slate-500 hover:bg-slate-100/80'"
+          class="review-category-tab"
+          :class="{ 'is-active': props.selectedCategory === option.key }"
           @click="emit('selectCategory', option.key)"
         >
-          {{ option.label }}
-        </button>
-        <button
-          v-if="smartReviewMode"
-          type="button"
-          class="ml-2 inline-flex items-center gap-2 rounded-2xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
-          @click="emit('exitSmartReview')"
-        >
-          <Icon icon="solar:restart-bold" />
-          查看全部
+          {{ option.key === 'wrong' ? '错词 / 错题' : option.label }}
         </button>
       </div>
 
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <span class="text-[15px] text-slate-500">
-          共<span class="mx-1 font-semibold text-slate-900">{{ visibleCount }}</span>条记录
-        </span>
-        <label class="flex h-[42px] items-center gap-3 rounded-xl bg-slate-50 px-4 text-slate-400 shadow-[inset_0_0_0_1px_rgba(148,163,184,0.12)]">
-          <Icon icon="solar:magnifer-linear" class="text-lg" />
-          <input
-            :value="props.searchKeyword"
-            type="search"
-            class="w-[190px] bg-transparent text-[13px] text-slate-700 outline-none placeholder:text-slate-400"
-            placeholder="搜索题目"
-            @input="handleSearchInput"
-          />
-        </label>
-      </div>
-    </div>
-
-    <div class="mt-3 flex flex-wrap items-center gap-2.5 text-[13px] text-slate-500">
-      <span class="rounded-full bg-slate-100 px-3 py-1.5">当前分类：{{ props.selectedCategoryLabel }}</span>
-      <span class="rounded-full bg-slate-100 px-3 py-1.5">当前课程：{{ props.currentCourseLabel }}</span>
-      <span v-if="props.smartReviewMode" class="rounded-full bg-amber-50 px-3 py-1.5 text-amber-600">智能复习模式</span>
+      <label class="input input-bordered input-sm review-search">
+        <Icon icon="solar:magnifer-linear" class="text-base-content/45" />
+        <input
+          :value="props.searchKeyword"
+          type="search"
+          placeholder="搜索单词或句子"
+          @input="handleSearchInput"
+        />
+      </label>
     </div>
   </section>
 </template>
+
+<style scoped>
+.review-library-toolbar {
+  border-bottom: 1px solid color-mix(in srgb, var(--color-base-content) 10%, transparent);
+  padding-bottom: 12px;
+}
+
+.review-library-toolbar__heading,
+.review-library-toolbar__controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.review-library-toolbar__heading h2 {
+  margin: 0;
+  color: var(--color-base-content);
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.review-library-toolbar__heading p {
+  margin: 5px 0 0;
+  color: color-mix(in srgb, var(--color-base-content) 42%, transparent);
+  font-size: 12px;
+}
+
+.review-library-toolbar__controls {
+  margin-top: 14px;
+}
+
+.review-category-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.review-category-tab {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  padding: 8px 12px;
+  color: color-mix(in srgb, var(--color-base-content) 55%, transparent);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.review-category-tab:hover {
+  border-color: color-mix(in srgb, var(--color-base-content) 9%, transparent);
+  color: color-mix(in srgb, var(--color-base-content) 78%, transparent);
+  background: color-mix(in srgb, var(--color-base-content) 5%, var(--color-base-100));
+}
+
+.review-category-tab.is-active {
+  border-color: color-mix(in srgb, var(--color-primary) 28%, transparent);
+  color: color-mix(in srgb, var(--color-primary) 76%, var(--color-base-content));
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-base-100));
+  font-weight: 900;
+}
+
+.review-search {
+  width: 230px;
+  min-height: 38px;
+  border-radius: 10px;
+  background: var(--color-base-100);
+}
+
+.review-search input {
+  min-width: 0;
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .review-library-toolbar__heading,
+  .review-library-toolbar__controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .review-search {
+    width: 100%;
+  }
+}
+</style>

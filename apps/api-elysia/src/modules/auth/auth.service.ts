@@ -1,7 +1,6 @@
 import {
   ABNORMAL_ACTION,
   ABNORMAL_BEHAVIOR_TYPE,
-  TTS_VOICE_CODE_MAP,
   type AbnormalBehaviorReportInput,
   type LoginInput,
   type LegalConsentInput,
@@ -65,19 +64,12 @@ const USER_PUBLIC_SELECT = {
   vipLastCheckinAt: true,
 } as const;
 
-const TTS_VOICE_VALUE_TO_CODE = Object.fromEntries(
-  Object.entries(TTS_VOICE_CODE_MAP).map(([code, voice]) => [voice, code]),
-) as Record<string, keyof typeof TTS_VOICE_CODE_MAP>;
-
-function normalizeUserTtsVoiceCode(value: string | null | undefined): keyof typeof TTS_VOICE_CODE_MAP {
+function normalizeUserTtsVoiceCode(value: string | null | undefined): string {
   const normalized = String(value || '').trim();
-  if (normalized in TTS_VOICE_CODE_MAP) {
-    return normalized as keyof typeof TTS_VOICE_CODE_MAP;
+  if (/^\d+$/.test(normalized)) {
+    return normalized;
   }
-  if (normalized in TTS_VOICE_VALUE_TO_CODE) {
-    return TTS_VOICE_VALUE_TO_CODE[normalized];
-  }
-  return 'us_female';
+  return '501008';
 }
 
 function isPhoneAccount(value: string) {

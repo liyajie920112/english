@@ -27,6 +27,11 @@ export function coursesController(service: CoursesService) {
     .strict();
 
   return new Elysia({ name: 'courses.controller' })
+    .group('/public', (app) =>
+      app.get('/courses', ({ query }) =>
+        service.findAllPublic(parseOrThrow(publicCourseListQuerySchema, query)),
+      ),
+    )
     .group('/courses', (app) =>
       app
         .get('/', async ({ headers, query }) => {

@@ -1,0 +1,2 @@
+ALTER TABLE "UserReviewDailyPlan"
+ADD COLUMN "practiceSeconds" INTEGER NOT NULL DEFAULT 0;

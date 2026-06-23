@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import { useAuth } from '../composables/useAuth';
 import { getPracticeQuotaStatus } from '../api/content';
 import { showPracticeQuotaBlockModal } from '../lib/practiceQuotaBlockModal';
+import LandingView from '../views/landing/LandingView.vue';
 import HomeView from '../views/home/HomeView.vue';
 import MineView from '../views/mine/MineView.vue';
 import CourseView from '../views/mine/CourseView.vue';
@@ -11,6 +12,7 @@ import SettingsView from '../views/settings/SettingsView.vue';
 import PlazaView from '../views/plaza/PlazaView.vue';
 import AuthView from '../views/auth/AuthView.vue';
 import ReviewBookView from '../views/review/ReviewBookView.vue';
+import ReviewPracticeView from '../views/review/ReviewPracticeView.vue';
 import ProfileView from '../views/profile/ProfileView.vue';
 import LegalContentView from '../views/legal/LegalContentView.vue';
 import LegalConsentView from '../views/legal/LegalConsentView.vue';
@@ -20,7 +22,7 @@ const router = createRouter({
   routes: [
     { path: '/login', name: 'login', component: AuthView, meta: { public: true } },
     { path: '/auth', redirect: (to) => ({ name: 'login', query: to.query }) },
-    { path: '/', redirect: '/home' },
+    { path: '/', name: 'landing', component: LandingView, meta: { public: true } },
     { path: '/home', name: 'HomeView', component: HomeView },
     { path: '/mine', name: 'mine', component: MineView },
     {
@@ -36,6 +38,7 @@ const router = createRouter({
     { path: '/settings', name: 'settings', component: SettingsView },
     { path: '/profile', name: 'profile', component: ProfileView },
     { path: '/review-book', name: 'review-book', component: ReviewBookView },
+    { path: '/review-book/practice', name: 'review-practice', component: ReviewPracticeView },
     { path: '/plaza', name: 'plaza', component: PlazaView },
     { path: '/legal/:docType(terms|privacy)', name: 'legal-content', component: LegalContentView, meta: { public: true } },
     { path: '/legal-consent', name: 'legal-consent', component: LegalConsentView },
@@ -67,7 +70,7 @@ router.beforeEach(async (to) => {
     };
   }
 
-  if (to.name === 'practice') {
+  if (to.name === 'practice' || to.name === 'review-practice') {
     try {
       const quota = await getPracticeQuotaStatus();
       if (quota.dailyQuotaEnabled && quota.exceeded) {

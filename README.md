@@ -55,3 +55,17 @@ pnpm dev
 - `development/test` 可开启 `AUTH_SMS_ALLOW_TEST_FALLBACK=true`，未配置腾讯云时回退 `AUTH_SMS_TEST_CODE`。
 - `production` 必须关闭回退（`false`），并完整配置腾讯云参数。
 - 短信模板变量顺序需与代码 `TemplateParamSet=[验证码, 有效分钟]` 保持一致。
+
+## 腾讯云语音合成配置
+
+腾讯云 TTS 复用 `TENCENT_SMS_SECRET_ID`、`TENCENT_SMS_SECRET_KEY` 和
+`TENCENT_SMS_REGION`，并通过以下 JSON 环境变量配置 admin 可选音色：
+
+```env
+TENCENT_TTS_VOICES=[{"value":"101001","label":"英文女声"},{"value":"101002","label":"英文男声"}]
+```
+
+- `value` 为腾讯云基础语音合成的 `VoiceType`。
+- 数组第一项作为默认音色。
+- 未配置有效音色时，admin 不显示“腾讯云语音合成”选项。
+- 合成固定使用英文、MP3、16kHz，并将结果缓存到现有 COS。

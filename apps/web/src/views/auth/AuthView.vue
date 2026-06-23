@@ -96,7 +96,7 @@ let smsCountdownTimer: ReturnType<typeof setInterval> | null = null;
 
 const redirectTo = computed(() => {
   const redirect = route.query.redirect;
-  return typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/';
+  return typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/home';
 });
 
 const loginTabMode = computed<LoginTabMode>(() => (mode.value === 'register' ? 'password-login' : mode.value));

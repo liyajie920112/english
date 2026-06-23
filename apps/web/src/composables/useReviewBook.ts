@@ -1,6 +1,7 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
-import { archiveReviewBookItem, getReviewBook, getTodayReviewBook, submitReviewBookItem } from '../api/content';
-import type { ReviewBookItem, ReviewSourceType, ReviewTodayResponse } from '../api/types';
+import { useRouter } from 'vue-router';
+import { archiveReviewBookItem, clearReviewBookItems, getReviewBook, getTodayReviewBook, submitReviewBookItem } from '../api/content';
+import type { ReviewBookCourseFacet, ReviewBookItem, ReviewSourceType, ReviewTodayResponse } from '../api/types';
 
 export type ReviewCategoryFilter = 'all' | 'wrong' | 'fav_sentence' | 'fav_word';
 export type ReviewCourseFilter = 'all' | string;
@@ -13,14 +14,6 @@ export interface ReviewCourseCard {
   count: number;
   dueCount: number;
   icon: string;
-}
-
-export interface ReviewSourceBarSegment {
-  key: string;
-  label: string;
-  count: number;
-  width: string;
-  color: string;
 }
 
 export interface ReviewDisplayItem extends ReviewBookItem {
@@ -59,23 +52,9 @@ export function formatReviewDateTime(value?: string | null) {
   });
 }
 
-export function itemTagClass(item: ReviewDisplayItem) {
-  if (item.sourceType === 'wrong_sentence' || item.sourceType === 'wrong_word') {
-    return 'border-rose-200 bg-rose-50 text-rose-600';
-  }
-  if (item.sourceType === 'fav_sentence') {
-    return 'border-sky-200 bg-sky-50 text-sky-600';
-  }
-  return 'border-violet-200 bg-violet-50 text-violet-600';
-}
-
-export function itemAccentClass(item: ReviewDisplayItem) {
-  if (item.sourceType === 'wrong_sentence' || item.sourceType === 'wrong_word') return 'from-rose-500/90 to-orange-400/85';
-  if (item.sourceType === 'fav_sentence') return 'from-sky-500/90 to-cyan-400/85';
-  return 'from-violet-500/90 to-indigo-500/85';
-}
-
 export function useReviewBook() {
+  const pageSize = 20;
+  const router = useRouter();
   const loading = shallowRef(true);
   const clearing = shallowRef(false);
   const submittingId = shallowRef<number | null>(null);
@@ -84,6 +63,8 @@ export function useReviewBook() {
   const selectedCourse = shallowRef<ReviewCourseFilter>('all');
   const searchKeyword = shallowRef('');
   const smartReviewMode = shallowRef(false);
+  const reviewCompletePromptVisible = shallowRef(false);
+  const clearPromptVisible = shallowRef(false);
   const activeDetailId = shallowRef<number | null>(null);
   const errorMessage = shallowRef('');
   const todayPayload = shallowRef<ReviewTodayResponse>({
@@ -91,7 +72,15 @@ export function useReviewBook() {
     items: [],
   });
   const libraryItems = shallowRef<ReviewBookItem[]>([]);
+  const courseFacets = shallowRef<ReviewBookCourseFacet[]>([]);
+  const page = shallowRef(1);
+  const total = shallowRef(0);
+  const totalPages = shallowRef(1);
+  const totalRecords = shallowRef(0);
+  const libraryTomorrowCount = shallowRef(0);
   const listAnchorRef = ref<HTMLElement | null>(null);
+  let libraryRequestId = 0;
+  let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   const dueItemIdSet = computed(() => new Set(todayPayload.value.items.map((item) => item.id)));
 
@@ -123,103 +112,32 @@ export function useReviewBook() {
     }),
   );
 
-  const totalRecordCount = computed(() => displayItems.value.length);
-  const wrongRecordCount = computed(() => displayItems.value.filter((item) => item.sourceType === 'wrong_sentence' || item.sourceType === 'wrong_word').length);
-  const favoriteSentenceCount = computed(() => displayItems.value.filter((item) => item.sourceType === 'fav_sentence').length);
-  const favoriteWordCount = computed(() => displayItems.value.filter((item) => item.sourceType === 'fav_word').length);
-  const tomorrowCount = computed(() => {
-    const now = new Date();
-    const start = new Date(now);
-    start.setHours(24, 0, 0, 0);
-    const end = new Date(start);
-    end.setHours(48, 0, 0, 0);
-    return displayItems.value.filter((item) => {
-      const next = new Date(item.nextReviewAt);
-      return next >= start && next < end;
-    }).length;
-  });
-
-  const sourceBarSegments = computed<ReviewSourceBarSegment[]>(() => {
-    const total = Math.max(1, wrongRecordCount.value + favoriteSentenceCount.value + favoriteWordCount.value);
-    return [
-      { key: 'wrong', label: '错题', count: wrongRecordCount.value, width: `${(wrongRecordCount.value / total) * 100}%`, color: '#f43f5e' },
-      { key: 'fav_sentence', label: '收藏句子', count: favoriteSentenceCount.value, width: `${(favoriteSentenceCount.value / total) * 100}%`, color: '#8b5cf6' },
-      { key: 'fav_word', label: '收藏单词', count: favoriteWordCount.value, width: `${(favoriteWordCount.value / total) * 100}%`, color: '#38bdf8' },
-    ];
-  });
-
-  const filteredByCategory = computed(() =>
-    displayItems.value.filter((item) => {
-      if (selectedCategory.value === 'wrong') {
-        return item.sourceType === 'wrong_sentence' || item.sourceType === 'wrong_word';
-      }
-      if (selectedCategory.value === 'fav_sentence') return item.sourceType === 'fav_sentence';
-      if (selectedCategory.value === 'fav_word') return item.sourceType === 'fav_word';
-      return true;
-    }),
-  );
-
-  const filteredBySearch = computed(() => {
-    const keyword = searchKeyword.value.trim().toLowerCase();
-    if (!keyword) return filteredByCategory.value;
-    return filteredByCategory.value.filter((item) => item.searchableText.includes(keyword));
-  });
+  const totalRecordCount = computed(() => totalRecords.value);
+  const tomorrowCount = computed(() => libraryTomorrowCount.value);
 
   const courseCards = computed<ReviewCourseCard[]>(() => {
-    const records = smartReviewMode.value ? filteredBySearch.value.filter((item) => item.dueToday) : filteredBySearch.value;
-    const totalDue = records.filter((item) => item.dueToday).length;
+    const facetTotal = courseFacets.value.reduce((sum, item) => sum + item.count, 0);
+    const totalDue = courseFacets.value.reduce((sum, item) => sum + item.dueCount, 0);
     const cards: ReviewCourseCard[] = [
       {
         key: 'all',
         title: '全部课程',
-        subtitle: `${records.length}条记录`,
-        count: records.length,
+        subtitle: `${facetTotal}条记录`,
+        count: facetTotal,
         dueCount: totalDue,
         icon: 'solar:notebook-bookmark-bold-duotone',
       },
     ];
 
-    const courseMap = new Map<string, ReviewCourseCard>();
-    for (const item of records) {
-      const existing = courseMap.get(item.courseKey);
-      if (existing) {
-        existing.count += 1;
-        if (item.dueToday) existing.dueCount += 1;
-        continue;
-      }
-
-      courseMap.set(item.courseKey, {
-        key: item.courseKey,
-        title: item.courseTitle,
-        subtitle: item.chapterTitle,
-        coverUrl: item.courseCoverUrl || null,
-        count: 1,
-        dueCount: item.dueToday ? 1 : 0,
-        icon: item.courseKey === 'uncategorized' ? 'solar:bookmark-circle-bold-duotone' : 'solar:book-bookmark-bold-duotone',
-      });
-    }
-
     return cards.concat(
-      [...courseMap.values()].sort((a, b) => {
-        if (a.key === 'uncategorized') return 1;
-        if (b.key === 'uncategorized') return -1;
-        return b.count - a.count;
-      }),
+      courseFacets.value.map((item) => ({
+        ...item,
+        icon: item.key === 'uncategorized' ? 'solar:bookmark-circle-bold-duotone' : 'solar:book-bookmark-bold-duotone',
+      })),
     );
   });
 
-  const visibleRecords = computed(() => {
-    const records = filteredBySearch.value.filter((item) => {
-      if (smartReviewMode.value && !item.dueToday) return false;
-      if (selectedCourse.value !== 'all' && item.courseKey !== selectedCourse.value) return false;
-      return true;
-    });
-
-    return records.sort((a, b) => {
-      if (Number(b.dueToday) !== Number(a.dueToday)) return Number(b.dueToday) - Number(a.dueToday);
-      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-    });
-  });
+  const visibleRecords = computed(() => displayItems.value);
 
   const activeDetailItem = computed(() => displayItems.value.find((item) => item.id === activeDetailId.value) || null);
   const empty = computed(() => !loading.value && !errorMessage.value && visibleRecords.value.length === 0);
@@ -227,26 +145,73 @@ export function useReviewBook() {
   const selectedCategoryLabel = computed(() => categoryOptions.find((item) => item.key === selectedCategory.value)?.label || '全部');
   const currentCourseLabel = computed(() => courseCards.value.find((item) => item.key === selectedCourse.value)?.title || '全部课程');
 
-  async function load() {
+  async function loadLibrary() {
+    const requestId = ++libraryRequestId;
     loading.value = true;
     errorMessage.value = '';
     try {
-      const [today, library] = await Promise.all([getTodayReviewBook(), getReviewBook()]);
-      todayPayload.value = today;
-      libraryItems.value = library;
+      const library = await getReviewBook({
+        page: page.value,
+        pageSize,
+        keyword: searchKeyword.value.trim(),
+        category: selectedCategory.value,
+        coursePublicId: selectedCourse.value === 'all' ? undefined : selectedCourse.value,
+        dueToday: smartReviewMode.value,
+      });
+      if (requestId !== libraryRequestId) return;
+      if (library.pagination.page !== page.value) {
+        page.value = library.pagination.page;
+        await loadLibrary();
+        return;
+      }
+      libraryItems.value = library.items;
+      courseFacets.value = library.courseFacets;
+      total.value = library.pagination.total;
+      totalPages.value = library.pagination.totalPages;
+      totalRecords.value = library.totalRecords;
+      libraryTomorrowCount.value = library.tomorrowCount;
     } catch (error: any) {
+      if (requestId !== libraryRequestId) return;
       errorMessage.value = error?.response?.data?.message || '复习本加载失败，请稍后重试';
     } finally {
+      if (requestId === libraryRequestId) loading.value = false;
+    }
+  }
+
+  async function load() {
+    try {
+      const [today] = await Promise.all([getTodayReviewBook(), loadLibrary()]);
+      todayPayload.value = today;
+    } catch (error: any) {
+      errorMessage.value = error?.response?.data?.message || '复习本加载失败，请稍后重试';
       loading.value = false;
     }
   }
 
-  onMounted(load);
+  onMounted(() => {
+    void load();
+  });
 
-  watch([selectedCategory, searchKeyword, smartReviewMode, courseCards], () => {
+  watch([selectedCategory, selectedCourse, smartReviewMode], () => {
+    page.value = 1;
+    closeDetail();
+    void loadLibrary();
+  });
+
+  watch(searchKeyword, () => {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      page.value = 1;
+      closeDetail();
+      void loadLibrary();
+    }, 300);
+  });
+
+  watch(courseCards, (cards) => {
     if (selectedCourse.value === 'all') return;
-    const exists = courseCards.value.some((item) => item.key === selectedCourse.value);
-    if (!exists) selectedCourse.value = 'all';
+    if (!cards.some((item) => item.key === selectedCourse.value)) {
+      selectedCourse.value = 'all';
+    }
   });
 
   watch(visibleRecords, (records) => {
@@ -270,18 +235,35 @@ export function useReviewBook() {
   }
 
   function startSmartReview() {
+    if (!smartReviewBadgeCount.value) {
+      reviewCompletePromptVisible.value = true;
+      return;
+    }
+    void router.push({ name: 'review-practice' });
+  }
+
+  function closeReviewCompletePrompt() {
+    reviewCompletePromptVisible.value = false;
+  }
+
+  function openTodayList() {
     smartReviewMode.value = true;
     selectedCourse.value = 'all';
+    closeDetail();
     scrollToList();
-    const next = visibleRecords.value.find((item) => item.dueToday) || visibleRecords.value[0];
-    if (next) {
-      activeDetailId.value = next.id;
-    }
   }
 
   function exitSmartReview() {
     smartReviewMode.value = false;
     closeDetail();
+  }
+
+  function goToPage(nextPage: number) {
+    const normalized = Math.min(Math.max(nextPage, 1), totalPages.value);
+    if (normalized === page.value) return;
+    page.value = normalized;
+    closeDetail();
+    void loadLibrary().then(scrollToList);
   }
 
   async function submit(item: ReviewDisplayItem, result: 'pass' | 'fail') {
@@ -317,15 +299,29 @@ export function useReviewBook() {
     }
   }
 
-  async function clearVisibleItems() {
-    if (!visibleRecords.value.length) return;
-    const shouldClear = window.confirm(`确认清空当前可见的 ${visibleRecords.value.length} 条复习记录吗？`);
-    if (!shouldClear) return;
+  function openClearPrompt() {
+    if (!total.value || clearing.value) return;
+    clearPromptVisible.value = true;
+  }
 
+  function closeClearPrompt() {
+    if (clearing.value) return;
+    clearPromptVisible.value = false;
+  }
+
+  async function clearVisibleItems() {
+    if (!total.value || clearing.value) return;
     clearing.value = true;
     errorMessage.value = '';
     try {
-      await Promise.all(visibleRecords.value.map((item) => archiveReviewBookItem(item.id)));
+      await clearReviewBookItems({
+        keyword: searchKeyword.value.trim() || undefined,
+        category: selectedCategory.value,
+        coursePublicId: selectedCourse.value === 'all' ? undefined : selectedCourse.value,
+        dueToday: smartReviewMode.value,
+      });
+      clearPromptVisible.value = false;
+      page.value = 1;
       closeDetail();
       await load();
     } catch (error: any) {
@@ -344,20 +340,19 @@ export function useReviewBook() {
     selectedCourse,
     searchKeyword,
     smartReviewMode,
+    reviewCompletePromptVisible,
+    clearPromptVisible,
     activeDetailId,
     errorMessage,
     todayPayload,
     libraryItems,
+    page,
+    total,
+    totalPages,
     listAnchorRef,
     displayItems,
     totalRecordCount,
-    wrongRecordCount,
-    favoriteSentenceCount,
-    favoriteWordCount,
     tomorrowCount,
-    sourceBarSegments,
-    filteredByCategory,
-    filteredBySearch,
     courseCards,
     visibleRecords,
     activeDetailItem,
@@ -369,7 +364,12 @@ export function useReviewBook() {
     openDetail,
     closeDetail,
     startSmartReview,
+    closeReviewCompletePrompt,
+    openClearPrompt,
+    closeClearPrompt,
+    openTodayList,
     exitSmartReview,
+    goToPage,
     submit,
     archive,
     clearVisibleItems,

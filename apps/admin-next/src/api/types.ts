@@ -136,7 +136,7 @@ export interface BatchSplitUnit {
   typeName: string;
 }
 
-export type TtsProviderType = 'edge' | 'kokoro';
+export type TtsProviderType = 'edge' | 'kokoro' | 'tencent';
 
 export interface TtsProviderOption {
   id: string;

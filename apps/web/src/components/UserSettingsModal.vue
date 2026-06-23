@@ -5,7 +5,8 @@ import { useAuth } from '../composables/useAuth';
 import { useFontPreference, type AppFontFamily } from '../composables/useFontPreference';
 import { usePronunciationPreference } from '../composables/usePronunciationPreference';
 import { useTheme, type ThemeMode } from '../composables/useTheme';
-import { getTtsAudioUrl } from '../composables/useTtsCache';
+import { getTencentTtsVoices, getTtsAudioUrl, type TencentTtsVoiceOption } from '../composables/useTtsCache';
+import { resolveBrowserTtsPlaybackRate } from '../utils/ttsPlaybackRate';
 
 type SettingsSection = 'answer' | 'pronunciation' | 'appearance';
 
@@ -27,6 +28,9 @@ const message = ref('');
 const messageType = ref<'success' | 'error'>('success');
 const hydratingForms = ref(false);
 const previewingVoice = ref(false);
+const pronunciationOptions = ref<TencentTtsVoiceOption[]>([
+  { label: '美式男声', value: '501008' },
+]);
 
 const answerForm = ref({
   ignoreCase: true,
@@ -36,14 +40,8 @@ const answerForm = ref({
 });
 
 const pronunciationForm = ref({
-  ttsVoice: 'us_female' as
-    | 'us_female'
-    | 'us_male'
-    | 'us_child'
-    | 'uk_female'
-    | 'uk_male'
-    | 'uk_child',
-  ttsRate: 1,
+  ttsVoice: '501008',
+  ttsRate: 0,
   ttsVolume: 100,
 });
 
@@ -52,15 +50,6 @@ const sections: Array<{ key: SettingsSection; label: string; icon: string; descr
   { key: 'pronunciation', label: '发音', icon: 'solar:volume-loud-linear', description: '音色与试听' },
   { key: 'appearance', label: '外观', icon: 'solar:pallete-2-linear', description: '主题与界面' },
 ];
-
-const pronunciationOptions = [
-  { label: '美式女声', value: 'us_female', accent: '美式' },
-  { label: '美式男声', value: 'us_male', accent: '美式' },
-  { label: '儿童美式', value: 'us_child', accent: '美式' },
-  { label: '英式女声', value: 'uk_female', accent: '英式' },
-  { label: '英式男声', value: 'uk_male', accent: '英式' },
-  { label: '儿童英式', value: 'uk_child', accent: '英式' },
-] as const;
 
 const themeOptions: Array<{ label: string; value: ThemeMode; description: string }> = [
   { label: '明亮模式', value: 'light', description: '适合白天使用，界面更清爽。' },
@@ -122,6 +111,13 @@ watch(
     message.value = '';
     activeSection.value = 'answer';
     hydratingForms.value = true;
+    void getTencentTtsVoices().then((voices) => {
+      if (!voices.length) return;
+      pronunciationOptions.value = voices;
+      if (!voices.some((item) => item.value === pronunciationForm.value.ttsVoice)) {
+        pronunciationForm.value.ttsVoice = voices[0].value;
+      }
+    }).catch(() => undefined);
     syncFormsFromUser();
     window.setTimeout(() => {
       hydratingForms.value = false;
@@ -225,14 +221,12 @@ async function previewVoice() {
 
     const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
     const audioUrl = await getTtsAudioUrl(apiBase, 'Hello! Nice to meet you.', {
-      voice: pronunciationForm.value.ttsVoice,
-      rate: pronunciationForm.value.ttsRate,
-      volume: pronunciationForm.value.ttsVolume,
+      provider: `t_${pronunciationForm.value.ttsVoice}`,
     });
     previewAudio?.pause();
     previewAudio = new Audio(audioUrl);
     previewAudio.preload = 'auto';
-    previewAudio.playbackRate = Math.max(0.5, Math.min(2, pronunciationForm.value.ttsRate || 1));
+    previewAudio.playbackRate = resolveBrowserTtsPlaybackRate(pronunciationForm.value.ttsRate);
     previewAudio.volume = Math.max(0, Math.min(1, (pronunciationForm.value.ttsVolume || 0) / 100));
     previewAudio.onended = () => {
       previewingVoice.value = false;
@@ -380,23 +374,24 @@ onBeforeUnmount(() => {
                   <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0 flex-1">
                       <h4 class="text-base font-bold text-base-content">发音人语速</h4>
-                      <p class="mt-1 text-sm leading-6 text-base-content/58">范围 0.5 - 2，默认 1。</p>
+                    <p class="mt-1 text-sm leading-6 text-base-content/58">浏览器播放语速，范围 -2 到 2，默认 0。</p>
                     </div>
-                    <span class="badge badge-outline rounded-full px-3 py-3 text-sm font-semibold">{{ pronunciationForm.ttsRate.toFixed(1) }}x</span>
+                    <span class="badge badge-outline rounded-full px-3 py-3 text-sm font-semibold">{{ pronunciationForm.ttsRate.toFixed(1) }}</span>
                   </div>
                   <input
                     v-model.number="pronunciationForm.ttsRate"
                     type="range"
-                    min="0.5"
+                    min="-2"
                     max="2"
                     step="0.1"
                     class="range range-primary mt-1 block w-full"
                   />
                   <div class="flex w-full justify-between text-xs text-base-content/45">
-                    <span>0.5</span>
-                    <span>1.0</span>
-                    <span>1.5</span>
-                    <span>2.0</span>
+                    <span>-2</span>
+                    <span>-1</span>
+                    <span>0</span>
+                    <span>1</span>
+                    <span>2</span>
                   </div>
                 </div>
               </div>

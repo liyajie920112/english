@@ -10,7 +10,6 @@ import {
   getMyChapterProgress,
   getCourse,
   getCourses,
-  recordReviewSentence,
   recordReviewWord,
   reportChapterCompletion,
   resetChapterProgress,
@@ -26,12 +25,10 @@ import type {
   Sentence,
   SentenceWordMeta,
 } from '../../api/types';
-import WordInputRow from './components/WordInputRow.vue';
-import PracticeAnswerCard from './components/PracticeAnswerCard.vue';
 import PracticePuzzleRow from './components/PracticePuzzleRow.vue';
 import PracticeTopBar from './components/PracticeTopBar.vue';
 import PracticeSegmentStatus from './components/PracticeSegmentStatus.vue';
-import PracticeFooterControls from './components/PracticeFooterControls.vue';
+import PracticeWorkspace from './components/PracticeWorkspace.vue';
 import { useAuth } from '../../composables/useAuth';
 import { useFontPreference } from '../../composables/useFontPreference';
 import { usePracticeLaunchState, rememberLastPracticeMode as persistLastPracticeMode } from '../../composables/usePracticeLaunch';
@@ -43,9 +40,11 @@ import { usePracticeAudio } from '../../composables/usePracticeAudio';
 import { usePracticeInputFlow } from '../../composables/usePracticeInputFlow';
 import { usePracticeUiState } from '../../composables/usePracticeUiState';
 import { usePronunciationPreference } from '../../composables/usePronunciationPreference';
+import { getTencentTtsVoices, type TencentTtsVoiceOption } from '../../composables/useTtsCache';
 import { resolvePosName, resolvePosUnderlineColor, resolveTagName } from '../../config/linguistics';
 import { type PracticeLaunchOptions } from '../../utils/practiceLaunch';
 import { calculateUnsyncedPracticeSeconds } from './utils/practiceDurationSync';
+import './components/practice-screen.css';
 
 const route = useRoute();
 const router = useRouter();
@@ -89,6 +88,9 @@ const skippedCount = ref(0);
 const currentStreak = ref(0);
 const maxStreak = ref(0);
 const audioUnlocked = ref(false);
+const ttsVoiceOptions = ref<TencentTtsVoiceOption[]>([
+  { value: '501008', label: '美式男声' },
+]);
 const lessonChapters = ref<Chapter[]>([]);
 const navCoursePublicId = ref('');
 const chapterCompletionReported = ref(false);
@@ -103,20 +105,20 @@ const feedbackAckText = ref('');
 const sentenceFeedbackForm = ref<Pick<SentenceFeedbackPayload, 'message'>>({
   message: '',
 });
-const answerCardRef = ref<InstanceType<typeof PracticeAnswerCard> | null>(null);
 const chapterProgress = ref<ChapterProgress | null>(null);
-const reviewRecordedSentenceIds = ref<Set<string>>(new Set());
 const reviewRecordedWordKeys = ref<Set<string>>(new Set());
+const reviewPendingWordKeys = ref<Set<string>>(new Set());
+const reviewVisibleWordKeys = ref<Set<string>>(new Set());
 const wrongWordTryMap = ref<Record<string, number>>({});
 let timer: number | undefined;
 let puzzleRevealTimer: number | undefined;
 let persistPracticeSettingsTimer: number | undefined;
+const reviewVisibilityTimers = new Map<string, number>();
 const lastPersistedElapsedSeconds = ref(0);
 let lastPersistedCheckpointKey = '';
 let isPersistingProgress = false;
 let pendingProgressPersist = false;
-const rowRef = ref<InstanceType<typeof WordInputRow> | null>(null);
-const practiceStageRef = ref<HTMLElement | null>(null);
+const rowRef = ref<InstanceType<typeof PracticeWorkspace> | null>(null);
 const summaryModalRef = ref<HTMLElement | null>(null);
 const prefersReducedMotion = ref(false);
 let reducedMotionMediaQuery: MediaQueryList | null = null;
@@ -581,6 +583,16 @@ const words = computed(() =>
         .split(/\s+/)
         .filter(Boolean)
     : [],
+);
+const reviewAddedWordIndexes = computed(() =>
+  words.value
+    .map((word, index) => {
+      const normalizedWord = sanitizeReviewWord(word);
+      if (!normalizedWord) return -1;
+      const key = buildPracticeReviewWordKey(practiceItemIndex.value, normalizedWord);
+      return reviewVisibleWordKeys.value.has(key) ? index : -1;
+    })
+    .filter((index) => index >= 0),
 );
 const isPuzzleMode = computed(() => practiceMode.value === 'puzzle');
 function normalizePuzzleToken(raw: string) {
@@ -1329,8 +1341,9 @@ function resetPractice() {
   summaryVisible.value = false;
   summaryShownAt.value = 0;
   chapterCompletionReported.value = false;
-  reviewRecordedSentenceIds.value = new Set();
   reviewRecordedWordKeys.value = new Set();
+  reviewPendingWordKeys.value = new Set();
+  clearReviewAddedIndicators();
   resetForSentence();
 }
 
@@ -1605,7 +1618,15 @@ function setSegmentedPracticePreference(nextValue: boolean) {
 
 function setTtsRate(event: Event) {
   const target = event.target as HTMLInputElement | null;
-  setPronunciationPreference({ ttsRate: Number(target?.value || 1) });
+  setPronunciationPreference({ ttsRate: Number(target?.value || 0) });
+  queuePersistPracticeSettingsToUser();
+}
+
+function setTtsVoice(event: Event) {
+  const target = event.target as HTMLSelectElement | null;
+  const voice = String(target?.value || '').trim();
+  if (!voice) return;
+  setPronunciationPreference({ ttsVoice: voice });
   queuePersistPracticeSettingsToUser();
 }
 
@@ -1832,23 +1853,30 @@ function playCorrectAnswerOnce() {
   }, 120);
 }
 
-async function maybeRecordReviewSentence(wrongCount: number) {
-  const sentencePublicId = currentPracticeItem.value?.sentencePublicId;
-  const threshold = autoAddReviewAfter.value;
-  if (!sentencePublicId || !threshold || wrongCount < threshold) return;
-  if (reviewRecordedSentenceIds.value.has(sentencePublicId)) return;
+function showReviewAddedIndicator(reviewKey: string) {
+  const visible = new Set(reviewVisibleWordKeys.value);
+  visible.add(reviewKey);
+  reviewVisibleWordKeys.value = visible;
 
-  const next = new Set(reviewRecordedSentenceIds.value);
-  next.add(sentencePublicId);
-  reviewRecordedSentenceIds.value = next;
+  const existingTimer = reviewVisibilityTimers.get(reviewKey);
+  if (existingTimer) window.clearTimeout(existingTimer);
+  reviewVisibilityTimers.set(
+    reviewKey,
+    window.setTimeout(() => {
+      const nextVisible = new Set(reviewVisibleWordKeys.value);
+      nextVisible.delete(reviewKey);
+      reviewVisibleWordKeys.value = nextVisible;
+      reviewVisibilityTimers.delete(reviewKey);
+    }, 3000),
+  );
+}
 
-  try {
-    await recordReviewSentence(sentencePublicId, wrongCount);
-  } catch {
-    const rollback = new Set(reviewRecordedSentenceIds.value);
-    rollback.delete(sentencePublicId);
-    reviewRecordedSentenceIds.value = rollback;
+function clearReviewAddedIndicators() {
+  for (const timerId of reviewVisibilityTimers.values()) {
+    window.clearTimeout(timerId);
   }
+  reviewVisibilityTimers.clear();
+  reviewVisibleWordKeys.value = new Set();
 }
 
 async function maybeRecordReviewWord(wordIndex: number, wrongCount: number) {
@@ -1860,18 +1888,24 @@ async function maybeRecordReviewWord(wordIndex: number, wrongCount: number) {
   if (!word || isIgnoredPracticeWord(rawWord)) return;
 
   const reviewKey = buildPracticeReviewWordKey(practiceItemIndex.value, word);
-  if (reviewRecordedWordKeys.value.has(reviewKey)) return;
+  if (reviewRecordedWordKeys.value.has(reviewKey) || reviewPendingWordKeys.value.has(reviewKey)) return;
 
-  const next = new Set(reviewRecordedWordKeys.value);
-  next.add(reviewKey);
-  reviewRecordedWordKeys.value = next;
+  const pending = new Set(reviewPendingWordKeys.value);
+  pending.add(reviewKey);
+  reviewPendingWordKeys.value = pending;
 
   try {
     await recordReviewWord(word, findWordMeta(word)?.meaning || null, wrongCount, currentPracticeItem.value?.sentencePublicId);
+    const recorded = new Set(reviewRecordedWordKeys.value);
+    recorded.add(reviewKey);
+    reviewRecordedWordKeys.value = recorded;
+    showReviewAddedIndicator(reviewKey);
   } catch {
-    const rollback = new Set(reviewRecordedWordKeys.value);
-    rollback.delete(reviewKey);
-    reviewRecordedWordKeys.value = rollback;
+    // Failed requests remain eligible for retry on the next wrong attempt.
+  } finally {
+    const nextPending = new Set(reviewPendingWordKeys.value);
+    nextPending.delete(reviewKey);
+    reviewPendingWordKeys.value = nextPending;
   }
 }
 
@@ -1898,7 +1932,6 @@ function checkWord(index: number) {
 
   if (wrongIndexes.length) {
     const currentTryCount = sentenceTryMap.value[practiceItemIndex.value] || 0;
-    void maybeRecordReviewSentence(currentTryCount);
     const wrongSet = new Set(wrongIndexes);
     correctWordIndexes.value = words.value
       .map((_, wordIndex) => wordIndex)
@@ -2131,6 +2164,16 @@ syncPracticeLaunchFromStorage();
 
 onMounted(async () => {
   if (!chapterPublicId.value) return;
+  void getTencentTtsVoices()
+    .then((voices) => {
+      if (!voices.length) return;
+      ttsVoiceOptions.value = voices;
+      if (!voices.some((item) => item.value === pronunciation.value.ttsVoice)) {
+        setPronunciationPreference({ ttsVoice: voices[0].value });
+        queuePersistPracticeSettingsToUser();
+      }
+    })
+    .catch(() => undefined);
   capturePracticeThemeSnapshot();
   applyPracticeScopedRootTheme();
   completedSentenceIndexes.value = new Set();
@@ -2146,8 +2189,9 @@ onMounted(async () => {
   summaryShownAt.value = 0;
   score.value = 0;
   chapterCompletionReported.value = false;
-  reviewRecordedSentenceIds.value = new Set();
   reviewRecordedWordKeys.value = new Set();
+  reviewPendingWordKeys.value = new Set();
+  clearReviewAddedIndicators();
   setupEffectAudio();
   reducedMotionMediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   prefersReducedMotion.value = reducedMotionMediaQuery.matches;
@@ -2248,6 +2292,7 @@ onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer);
   if (puzzleRevealTimer) window.clearTimeout(puzzleRevealTimer);
   if (persistPracticeSettingsTimer) window.clearTimeout(persistPracticeSettingsTimer);
+  clearReviewAddedIndicators();
   if (reducedMotionMediaQuery && handleReducedMotionChange) {
     reducedMotionMediaQuery.removeEventListener('change', handleReducedMotionChange);
   }
@@ -2272,6 +2317,8 @@ onBeforeUnmount(() => {
       :answer-display-style="answerDisplayStyle"
       :practice-theme-options="practiceThemeOptions"
       :practice-theme="practicePageTheme"
+      :tts-voice="pronunciation.ttsVoice"
+      :tts-voice-options="ttsVoiceOptions"
       :tts-rate="pronunciation.ttsRate"
       :tts-volume="pronunciation.ttsVolume"
       :play-count-options="playCountOptions"
@@ -2292,6 +2339,7 @@ onBeforeUnmount(() => {
       @toggle-settings="toggleSettingsMenu"
       @set-answer-style="setAnswerDisplayStyle"
       @set-theme="setPracticePageTheme"
+      @set-tts-voice="setTtsVoice"
       @set-tts-rate="setTtsRate"
       @set-tts-volume="setTtsVolume"
       @preview-voice="previewSettingsVoice"
@@ -2446,114 +2494,86 @@ onBeforeUnmount(() => {
       </form>
     </div>
 
-    <Transition name="answer-preview">
-      <div v-if="answerPreviewVisible && currentSentence && (!showAnswer || forcedRevealMistakes)" class="answer-preview-float">
-        <PracticeAnswerCard
-          variant="preview"
-          :items="answerDisplayItems"
-          :chinese-text="answerCardChineseText"
-          :overall-phonetic="overallPhonetic"
-          :phonetic-mode="phoneticMode"
-          :sentence-text="answerCardSentenceText"
-          :grammar-units="answerCardGrammarUnits"
-          :display-style="answerDisplayStyle"
-          @replay="replaySentence"
-        />
-      </div>
-    </Transition>
-
-    <section
-      v-if="currentSentence"
-      ref="practiceStageRef"
-      class="practice-stage mt-1 gap-4 px-3 py-6 md:gap-5 md:px-5 md:py-8"
-    >
-      <div class="practice-feedback-entry">
-        <button
-          type="button"
-          class="practice-feedback-entry-btn"
-          aria-label="错误反馈"
-          @click="openSentenceFeedback"
-        >
-          <Icon icon="solar:flag-2-linear" class="text-base" />
-          <span>错误反馈</span>
-        </button>
-      </div>
-
-      <p
-        v-if="!showAnswer && shouldShowChineseHint && displayChineseHint"
-        class="practice-hint max-w-4xl text-center text-lg font-semibold leading-8 text-base-content/70 md:text-[1.75rem]"
-      >
-        {{ displayChineseHint }}
-      </p>
-      <PracticePuzzleRow
-        v-if="!showAnswer && isPuzzleMode"
-        :available-tokens="puzzleAvailableTokens"
-        :selected-tokens="puzzleSelectedTokens"
-        :selected-token-ids="puzzleSelectedTokenIds"
-        :enabled="audioUnlocked"
-        :has-error="puzzleError"
-        :error-nonce="wrongShakeNonce"
-        @choose="choosePuzzleToken"
-        @unchoose="unchoosePuzzleToken"
-        @clear="clearPuzzleSelection"
-      />
-      <WordInputRow
-        v-if="(!showAnswer || showCorrectionRow) && !isListeningMode && !isPuzzleMode"
-        ref="rowRef"
-        v-model="inputWords"
-        :words="words"
-        :active-index="activeWordIndex"
-        :wrong-indexes="wrongWordIndexes"
-        :readonly-indexes="getReadonlyWordIndexes()"
-        :correction-indexes="showCorrectionRow ? wrongWordIndexes : []"
-        :enabled="audioUnlocked && !showAnswer"
-        :wrong-shake-nonce="wrongShakeNonce"
-        @input-word="handleInputWord"
-        @submit-word="checkWord"
-        @space-word="handleSpaceWord"
-        @backspace-empty="handleBackspaceEmpty"
-        @activate-word="handleActivateWord"
-        @request-start="startPracticeAudio(startMode)"
-      />
-      <PracticeAnswerCard
-        v-if="showAnswer && !forcedRevealMistakes"
-        ref="answerCardRef"
-        variant="inline"
-        :items="answerDisplayItems"
-        :chinese-text="answerCardChineseText"
-        :overall-phonetic="overallPhonetic"
-          :phonetic-mode="phoneticMode"
-          :sentence-text="answerCardSentenceText"
-          :grammar-units="answerCardGrammarUnits"
-          :display-style="answerDisplayStyle"
-          @replay="replaySentence"
-        />
-    </section>
-
-    <section v-else class="practice-stage justify-center px-4 py-8 md:px-5 md:py-10">
-      <p class="text-lg text-base-content/60">该章节暂无句子。</p>
-    </section>
-
-    <PracticeSegmentStatus
-      :visible="segmentedStatusMeta.visible"
-      :current="segmentedStatusMeta.current"
-      :total="segmentedStatusMeta.total"
-      :can-skip="segmentedStatusMeta.canSkip"
-      @skip="skipSegmentedPartsForCurrentSentence"
-    />
-
-    <PracticeFooterControls
+    <PracticeWorkspace
+      ref="rowRef"
+      v-model="inputWords"
+      :has-content="Boolean(currentSentence)"
+      :words="words"
+      :active-index="activeWordIndex"
+      :wrong-indexes="wrongWordIndexes"
+      :review-added-indexes="reviewAddedWordIndexes"
+      :readonly-indexes="getReadonlyWordIndexes()"
+      :correction-indexes="showCorrectionRow ? wrongWordIndexes : []"
+      :input-enabled="audioUnlocked && !showAnswer"
+      :wrong-shake-nonce="wrongShakeNonce"
+      :show-input="(!showAnswer || showCorrectionRow) && !isListeningMode && !isPuzzleMode"
+      :show-inline-answer="showAnswer && !forcedRevealMistakes"
+      :answer-preview-visible="answerPreviewVisible && (!showAnswer || forcedRevealMistakes)"
+      :answer-items="answerDisplayItems"
+      :answer-chinese-text="answerCardChineseText"
+      :answer-overall-phonetic="overallPhonetic"
+      :phonetic-mode="phoneticMode"
+      :answer-sentence-text="answerCardSentenceText"
+      :answer-grammar-units="answerCardGrammarUnits"
+      :answer-display-style="answerDisplayStyle"
+      :hint-text="displayChineseHint"
+      :show-hint="!showAnswer && shouldShowChineseHint"
+      empty-text="该章节暂无句子。"
       :show-prev="practiceItemIndex > 0"
       :show-next="practiceItemIndex < practiceItems.length - 1"
       :show-toggle-answer="!isListeningMode"
       :show-submit="!isListeningMode && !isPuzzleMode"
-      :answer-visible="answerPreviewVisible"
+      @input-word="handleInputWord"
+      @submit-word="checkWord"
+      @space-word="handleSpaceWord"
+      @backspace-empty="handleBackspaceEmpty"
+      @activate-word="handleActivateWord"
+      @request-start="startPracticeAudio(startMode)"
       @prev="prevSentence"
       @next="nextSentence"
       @replay="replaySentence"
       @toggle-answer="toggleAnswerPreview"
       @submit="checkWord(activeWordIndex)"
-    />
+    >
+      <template #stage-actions>
+        <div class="practice-feedback-entry">
+          <button
+            type="button"
+            class="practice-feedback-entry-btn"
+            aria-label="错误反馈"
+            @click="openSentenceFeedback"
+          >
+            <Icon icon="solar:flag-2-linear" class="text-base" />
+            <span>错误反馈</span>
+          </button>
+        </div>
+      </template>
+
+      <template #before-input>
+        <PracticePuzzleRow
+          v-if="!showAnswer && isPuzzleMode"
+          :available-tokens="puzzleAvailableTokens"
+          :selected-tokens="puzzleSelectedTokens"
+          :selected-token-ids="puzzleSelectedTokenIds"
+          :enabled="audioUnlocked"
+          :has-error="puzzleError"
+          :error-nonce="wrongShakeNonce"
+          @choose="choosePuzzleToken"
+          @unchoose="unchoosePuzzleToken"
+          @clear="clearPuzzleSelection"
+        />
+      </template>
+
+      <template #after-stage>
+        <PracticeSegmentStatus
+          :visible="segmentedStatusMeta.visible"
+          :current="segmentedStatusMeta.current"
+          :total="segmentedStatusMeta.total"
+          :can-skip="segmentedStatusMeta.canSkip"
+          @skip="skipSegmentedPartsForCurrentSentence"
+        />
+      </template>
+    </PracticeWorkspace>
 
     <div v-if="sentenceFeedbackVisible" class="modal modal-open z-[150]">
       <div class="modal-box practice-feedback-modal">
@@ -2713,8 +2733,8 @@ onBeforeUnmount(() => {
       <div class="modal-backdrop bg-black/50"></div>
     </div>
 
-    <div v-if="summaryVisible" class="summary-mask">
-      <section ref="summaryModalRef" class="summary-modal">
+    <div v-if="summaryVisible" class="summary-mask practice-summary-mask">
+      <section ref="summaryModalRef" class="summary-modal practice-summary-modal">
         <header class="summary-head">
           <div class="summary-title-wrap">
             <span class="summary-title-icon">

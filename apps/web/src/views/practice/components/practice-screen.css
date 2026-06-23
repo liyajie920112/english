@@ -1,0 +1,85 @@
+.practice-screen {
+  --practice-page-bg: var(--color-base-200);
+  --practice-page-radial: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  --practice-header-bg: color-mix(in srgb, var(--color-base-100) 72%, transparent);
+  --practice-border: color-mix(in srgb, var(--color-base-content) 12%, transparent);
+  display: flex;
+  height: 100dvh;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--color-base-content);
+  background:
+    radial-gradient(circle at top left, var(--practice-page-radial), transparent 22%),
+    linear-gradient(180deg, var(--practice-page-bg), var(--practice-page-bg));
+}
+
+.practice-screen > header {
+  border-color: var(--practice-border);
+  background: var(--practice-header-bg);
+}
+
+.practice-theme-light {
+  --practice-page-bg: var(--color-base-200);
+}
+
+.practice-theme-dark {
+  --color-base-100: #18202c;
+  --color-base-200: #101722;
+  --color-base-300: #263244;
+  --color-base-content: #edf4ff;
+  --color-primary: #4f9cff;
+  --color-primary-content: #ffffff;
+  --practice-page-bg: #101722;
+  --practice-page-radial: rgba(79, 156, 255, 0.18);
+  --practice-header-bg: rgba(24, 32, 44, 0.78);
+  --practice-border: rgba(210, 224, 244, 0.14);
+}
+
+.practice-theme-light-eye {
+  --color-base-100: #fbf8ee;
+  --color-base-200: #f3efdf;
+  --color-base-300: #ded6bd;
+  --color-base-content: #343329;
+  --color-primary: #2f7d67;
+  --color-primary-content: #ffffff;
+  --practice-page-bg: #f3efdf;
+  --practice-page-radial: rgba(96, 155, 126, 0.2);
+  --practice-header-bg: rgba(251, 248, 238, 0.78);
+  --practice-border: rgba(81, 76, 55, 0.14);
+}
+
+.practice-theme-dark-eye {
+  --color-base-100: #1e2a24;
+  --color-base-200: #141d19;
+  --color-base-300: #314138;
+  --color-base-content: #eef1e5;
+  --color-primary: #76c8a5;
+  --color-primary-content: #0f1915;
+  --practice-page-bg: #141d19;
+  --practice-page-radial: rgba(118, 200, 165, 0.16);
+  --practice-header-bg: rgba(30, 42, 36, 0.78);
+  --practice-border: rgba(229, 236, 218, 0.14);
+}
+
+.practice-summary-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgba(15, 23, 42, 0.38);
+  backdrop-filter: blur(7px);
+}
+
+.practice-summary-modal {
+  width: min(92vw, 1040px);
+  max-height: calc(100vh - 28px);
+  overflow: auto;
+  border: 1px solid rgba(156, 190, 235, 0.52);
+  border-radius: 18px;
+  padding: 22px 24px;
+  color: var(--color-base-content);
+  background: color-mix(in srgb, var(--color-base-100) 94%, transparent);
+  box-shadow: 0 24px 70px rgba(28, 82, 143, 0.2);
+}

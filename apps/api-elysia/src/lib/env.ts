@@ -90,6 +90,7 @@ export const env = {
   tencentSmsSignName: process.env.TENCENT_SMS_SIGN_NAME?.trim() || '',
   tencentSmsTemplateIdLogin: process.env.TENCENT_SMS_TEMPLATE_ID_LOGIN?.trim() || '',
   tencentSmsRegion: process.env.TENCENT_SMS_REGION?.trim() || 'ap-guangzhou',
+  tencentTtsVoices: process.env.TENCENT_TTS_VOICES?.trim() || '',
   phoneEncryptionSecret:
     process.env.PHONE_ENCRYPTION_SECRET?.trim() || process.env.AUTH_PHONE_SECRET?.trim() || 'english-phone-secret-dev',
   sentryDsn: process.env.SENTRY_DSN?.trim() || '',

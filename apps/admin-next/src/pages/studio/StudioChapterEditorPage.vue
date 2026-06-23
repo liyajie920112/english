@@ -18,6 +18,10 @@ import type {
 import GrammarUnitsVisualEditor from '@/components/studio/GrammarUnitsVisualEditor.vue';
 import LearningUnitsVisualEditor from '@/components/studio/LearningUnitsVisualEditor.vue';
 import WordMetaVisualEditor from '@/components/studio/WordMetaVisualEditor.vue';
+import {
+  buildTtsPrewarmGroups,
+  removeSuccessfulTtsSelections,
+} from './tts-prewarm-groups';
 
 interface EditorState {
   id?: number;
@@ -46,6 +50,15 @@ const selectedBatchGroupIndexes = ref<number[]>([]);
 const selectedSentenceGroupIndexes = ref<number[]>([]);
 const ttsPrewarmVisible = ref(false);
 const ttsSelectedKeys = ref<string[]>([]);
+const ttsSelectedGroupIndexes = ref<number[]>([]);
+const ttsCurrentGroupIndex = ref<number | null>(null);
+const ttsGroupFeedback = ref<Record<number, {
+  status: 'running' | 'success' | 'partial' | 'failed';
+  success: number;
+  failed: number;
+  total: number;
+  durationMs: number;
+}>>({});
 const ttsProviderSelection = ref<TtsProviderType>('edge');
 const ttsServiceBaseUrl = ref('');
 const ttsVoice = ref('');
@@ -177,6 +190,10 @@ const ttsPrewarmRows = computed(() => {
   return rows;
 });
 const ttsSelectedCount = computed(() => ttsSelectedKeys.value.length);
+const ttsPrewarmGroups = computed(() => buildTtsPrewarmGroups(ttsPrewarmRows.value, 5));
+const ttsCompletedGroupCount = computed(() =>
+  Object.values(ttsGroupFeedback.value).filter((item) => item.status === 'success').length,
+);
 const ttsProviderOptions = computed(() =>
   (ttsProvidersQuery.data.value?.providers || []).map((item) => ({
     label: item.label,
@@ -453,6 +470,9 @@ function handleBatchInputScroll(event: Event) {
 
 function openTtsPrewarmModal() {
   ttsSelectedKeys.value = ttsPrewarmRows.value.map((item) => item.key);
+  ttsSelectedGroupIndexes.value = ttsPrewarmGroups.value.map((group) => group.index);
+  ttsCurrentGroupIndex.value = null;
+  ttsGroupFeedback.value = {};
   applySavedTtsPreferences();
   ttsPrewarmVisible.value = true;
 }
@@ -462,7 +482,7 @@ function applySavedTtsPreferences() {
   if (!raw) return;
   try {
     const parsed = JSON.parse(raw) as { provider?: TtsProviderType; serviceBaseUrl?: string; voice?: string };
-    if (parsed.provider === 'edge' || parsed.provider === 'kokoro') {
+    if (parsed.provider === 'edge' || parsed.provider === 'kokoro' || parsed.provider === 'tencent') {
       ttsProviderSelection.value = parsed.provider;
     }
     if (parsed.serviceBaseUrl) {
@@ -488,19 +508,50 @@ function saveTtsPreferences() {
 }
 
 function toggleTtsItem(key: string) {
+  if (ttsPrewarmMutation.isPending.value) return;
   if (ttsSelectedKeys.value.includes(key)) {
     ttsSelectedKeys.value = ttsSelectedKeys.value.filter((item) => item !== key);
-    return;
+  } else {
+    ttsSelectedKeys.value = [...ttsSelectedKeys.value, key];
   }
-  ttsSelectedKeys.value = [...ttsSelectedKeys.value, key];
+
+  const group = ttsPrewarmGroups.value.find((item) => item.itemKeys.includes(key));
+  if (!group) return;
+  const hasSelectedItem = group.itemKeys.some((itemKey) => ttsSelectedKeys.value.includes(itemKey));
+  if (hasSelectedItem && !ttsSelectedGroupIndexes.value.includes(group.index)) {
+    ttsSelectedGroupIndexes.value = [...ttsSelectedGroupIndexes.value, group.index].sort((a, b) => a - b);
+  } else if (!hasSelectedItem) {
+    ttsSelectedGroupIndexes.value = ttsSelectedGroupIndexes.value.filter((item) => item !== group.index);
+  }
 }
 
 function toggleSelectAllTtsItems() {
+  if (ttsPrewarmMutation.isPending.value) return;
   if (ttsSelectedKeys.value.length === ttsPrewarmRows.value.length) {
     ttsSelectedKeys.value = [];
+    ttsSelectedGroupIndexes.value = [];
     return;
   }
   ttsSelectedKeys.value = ttsPrewarmRows.value.map((item) => item.key);
+  ttsSelectedGroupIndexes.value = ttsPrewarmGroups.value.map((group) => group.index);
+}
+
+function toggleTtsGroup(groupIndex: number) {
+  if (ttsPrewarmMutation.isPending.value) return;
+  const group = ttsPrewarmGroups.value.find((item) => item.index === groupIndex);
+  if (!group) return;
+
+  if (ttsSelectedGroupIndexes.value.includes(groupIndex)) {
+    const groupKeySet = new Set(group.itemKeys);
+    ttsSelectedKeys.value = ttsSelectedKeys.value.filter((key) => !groupKeySet.has(key));
+    ttsSelectedGroupIndexes.value = ttsSelectedGroupIndexes.value.filter((item) => item !== groupIndex);
+    return;
+  }
+
+  ttsSelectedKeys.value = Array.from(new Set([...ttsSelectedKeys.value, ...group.itemKeys]));
+  ttsSelectedGroupIndexes.value = [...ttsSelectedGroupIndexes.value, groupIndex].sort((a, b) => a - b);
+  const { [groupIndex]: _removed, ...remainingFeedback } = ttsGroupFeedback.value;
+  ttsGroupFeedback.value = remainingFeedback;
 }
 
 const saveMutation = useMutation({
@@ -701,33 +752,112 @@ const ttsPrewarmMutation = useMutation({
     if (!ttsVoice.value) {
       throw new Error('请先选择发音人');
     }
-    return aiApi.prewarmTtsByChapter(chapterPublicId.value, true, selectedItems, {
-      provider: ttsProviderSelection.value,
-      serviceBaseUrl: ttsServiceBaseUrl.value || undefined,
-      voice: ttsVoice.value,
-    });
-  },
-  onSuccess: (result) => {
+    const selectedKeySet = new Set(selectedItems.map((item) => item.key));
+    const queue = ttsPrewarmGroups.value
+      .filter((group) => ttsSelectedGroupIndexes.value.includes(group.index))
+      .map((group) => ({
+        ...group,
+        items: ttsPrewarmRows.value
+          .filter((item) => group.itemKeys.includes(item.key) && selectedKeySet.has(item.key))
+          .map((item) => ({ key: item.key, text: item.text })),
+      }))
+      .filter((group) => group.items.length > 0);
+    if (!queue.length) {
+      throw new Error('请先选择需要生成的分组');
+    }
+
     saveTtsPreferences();
-    const durationSec = Math.max(0, Math.round((result.summary.durationMs || 0) / 1000));
-    message.success(`TTS预热完成：成功 ${result.summary.success}/${result.summary.total}，耗时 ${durationSec}s`);
-    const successItems = result.items.filter((item) => item.success);
-    if (successItems.length) {
-      const successKeySet = new Set(successItems.map((item) => item.key));
-      const successTextSet = new Set(successItems.map((item) => normalizeText(item.text)));
-      ttsSelectedKeys.value = ttsSelectedKeys.value.filter((selectedKey) => {
-        if (successKeySet.has(selectedKey)) return false;
-        const row = ttsPrewarmRows.value.find((item) => item.key === selectedKey);
-        if (!row) return true;
-        return !successTextSet.has(normalizeText(row.text));
-      });
+    let totalSuccess = 0;
+    let totalFailed = 0;
+
+    for (let position = 0; position < queue.length; position += 1) {
+      const group = queue[position];
+      ttsCurrentGroupIndex.value = group.index;
+      ttsGroupFeedback.value = {
+        ...ttsGroupFeedback.value,
+        [group.index]: {
+          status: 'running',
+          success: 0,
+          failed: 0,
+          total: group.items.length,
+          durationMs: 0,
+        },
+      };
+
+      try {
+        const result = await aiApi.prewarmTtsByChapter(chapterPublicId.value, true, group.items, {
+          provider: ttsProviderSelection.value,
+          serviceBaseUrl: ttsServiceBaseUrl.value || undefined,
+          voice: ttsVoice.value,
+        });
+        const successItems = result.items.filter((item) => item.success);
+        const successKeys = successItems.map((item) => item.key);
+        const successTextSet = new Set(successItems.map((item) => normalizeText(item.text)));
+        const matchedSuccessKeys = ttsPrewarmRows.value
+          .filter((item) => successTextSet.has(normalizeText(item.text)))
+          .map((item) => item.key);
+        ttsSelectedKeys.value = removeSuccessfulTtsSelections(
+          ttsSelectedKeys.value,
+          [...successKeys, ...matchedSuccessKeys],
+        );
+
+        totalSuccess += result.summary.success;
+        totalFailed += result.summary.failed;
+        const status = result.summary.failed === 0 ? 'success' : result.summary.success > 0 ? 'partial' : 'failed';
+        ttsGroupFeedback.value = {
+          ...ttsGroupFeedback.value,
+          [group.index]: {
+            status,
+            success: result.summary.success,
+            failed: result.summary.failed,
+            total: result.summary.total,
+            durationMs: result.summary.durationMs,
+          },
+        };
+        const groupHasRemainingItems = group.itemKeys.some((key) => ttsSelectedKeys.value.includes(key));
+        if (!groupHasRemainingItems) {
+          ttsSelectedGroupIndexes.value = ttsSelectedGroupIndexes.value.filter((item) => item !== group.index);
+        }
+
+        const progressLabel = `第 ${position + 1}/${queue.length} 组`;
+        if (status === 'success') {
+          message.success(`${progressLabel} 已成功：${result.summary.success} 条`);
+        } else {
+          message.warning(`${progressLabel} 完成：成功 ${result.summary.success} 条，失败 ${result.summary.failed} 条`);
+        }
+      } catch (error) {
+        totalFailed += group.items.length;
+        ttsGroupFeedback.value = {
+          ...ttsGroupFeedback.value,
+          [group.index]: {
+            status: 'failed',
+            success: 0,
+            failed: group.items.length,
+            total: group.items.length,
+            durationMs: 0,
+          },
+        };
+        message.error(`第 ${position + 1}/${queue.length} 组失败：${resolveApiError(error)}`);
+      }
     }
-    if (result.summary.failed > 0) {
-      const sample = result.failedDetails.slice(0, 2).map((item) => item.text).join('；');
-      message.warning(`有 ${result.summary.failed} 条失败${sample ? `，例如：${sample}` : ''}`);
-    }
+
+    ttsCurrentGroupIndex.value = null;
+    return {
+      total: totalSuccess + totalFailed,
+      success: totalSuccess,
+      failed: totalFailed,
+      groupCount: queue.length,
+    };
   },
-  onError: (error) => message.error(resolveApiError(error)),
+  onSuccess: (summary) => {
+    const resultMessage = `TTS队列完成（${summary.groupCount}组）：成功 ${summary.success} 条，失败 ${summary.failed} 条`;
+    if (summary.failed > 0) message.warning(resultMessage);
+    else message.success(resultMessage);
+  },
+  onError: (error) => {
+    ttsCurrentGroupIndex.value = null;
+    message.error(resolveApiError(error));
+  },
 });
 
 const ttsProvidersQuery = useQuery({
@@ -1082,13 +1212,21 @@ watch(
       <template #footer><div class="modal-actions"><NButton @click="batchVisible = false">取消</NButton><NButton type="primary" :disabled="!canEditChapterSentences || !batchLines.length" @click="saveBatch">确认录入</NButton></div></template>
     </NModal>
 
-    <NModal v-model:show="ttsPrewarmVisible" preset="card" title="批量生成TTS" class="batch-modal">
+    <NModal
+      v-model:show="ttsPrewarmVisible"
+      preset="card"
+      title="批量生成TTS"
+      class="batch-modal"
+      :closable="!ttsPrewarmMutation.isPending.value"
+      :mask-closable="!ttsPrewarmMutation.isPending.value"
+    >
       <div class="tts-config-grid">
         <NFormItem label="服务地址（预设）" size="small">
           <NSelect
             v-model:value="selectedProviderOptionValue"
             :options="ttsProviderOptions"
             :loading="ttsProvidersQuery.isLoading.value"
+            :disabled="ttsPrewarmMutation.isPending.value"
             placeholder="请选择服务地址"
           />
         </NFormItem>
@@ -1097,15 +1235,55 @@ watch(
             v-model:value="ttsVoice"
             :options="ttsVoiceOptions"
             :loading="ttsVoicesQuery.isLoading.value"
-            :disabled="!ttsVoiceOptions.length"
+            :disabled="!ttsVoiceOptions.length || ttsPrewarmMutation.isPending.value"
             placeholder="请选择发音人"
           />
         </NFormItem>
       </div>
+      <div class="tts-group-section">
+        <div class="batch-group-toolbar">
+          <div class="batch-group-toolbar-left">
+            <span class="batch-group-label">生成分组（每组5条）</span>
+            <span class="batch-group-count">
+              已完成 {{ ttsCompletedGroupCount }} / {{ ttsPrewarmGroups.length }} 组
+            </span>
+          </div>
+          <span class="batch-group-count">已选 {{ ttsSelectedGroupIndexes.length }} 组</span>
+        </div>
+        <div class="batch-group-list">
+          <button
+            v-for="group in ttsPrewarmGroups"
+            :key="group.index"
+            type="button"
+            class="batch-group-chip tts-group-chip"
+            :class="{
+              active: ttsSelectedGroupIndexes.includes(group.index),
+              running: ttsGroupFeedback[group.index]?.status === 'running',
+              success: ttsGroupFeedback[group.index]?.status === 'success',
+              partial: ttsGroupFeedback[group.index]?.status === 'partial',
+              failed: ttsGroupFeedback[group.index]?.status === 'failed',
+            }"
+            :disabled="ttsPrewarmMutation.isPending.value"
+            @click="toggleTtsGroup(group.index)"
+          >
+            <span>{{ group.label }} · {{ group.itemKeys.length }}条</span>
+            <small v-if="ttsGroupFeedback[group.index]?.status === 'running'">生成中</small>
+            <small v-else-if="ttsGroupFeedback[group.index]?.status === 'success'">
+              成功 {{ ttsGroupFeedback[group.index]?.success }} 条
+            </small>
+            <small v-else-if="ttsGroupFeedback[group.index]?.status === 'partial'">
+              成功 {{ ttsGroupFeedback[group.index]?.success }} / 失败 {{ ttsGroupFeedback[group.index]?.failed }}
+            </small>
+            <small v-else-if="ttsGroupFeedback[group.index]?.status === 'failed'">
+              失败 {{ ttsGroupFeedback[group.index]?.failed }} 条
+            </small>
+          </button>
+        </div>
+      </div>
       <div class="batch-group-toolbar">
         <div class="batch-group-toolbar-left">
           <span class="batch-group-label">默认全选，可取消不需要生成的项</span>
-          <NButton text size="small" @click="toggleSelectAllTtsItems">
+          <NButton text size="small" :disabled="ttsPrewarmMutation.isPending.value" @click="toggleSelectAllTtsItems">
             {{ ttsSelectedCount === ttsPrewarmRows.length ? '清空勾选' : '全选' }}
           </NButton>
         </div>
@@ -1116,10 +1294,15 @@ watch(
           v-for="item in ttsPrewarmRows"
           :key="item.key"
           class="tts-select-row"
-          :class="{ checked: ttsSelectedKeys.includes(item.key) }"
+          :class="{ checked: ttsSelectedKeys.includes(item.key), locked: ttsPrewarmMutation.isPending.value }"
           @click="toggleTtsItem(item.key)"
         >
-          <NCheckbox :checked="ttsSelectedKeys.includes(item.key)" @click.stop @update:checked="() => toggleTtsItem(item.key)" />
+          <NCheckbox
+            :checked="ttsSelectedKeys.includes(item.key)"
+            :disabled="ttsPrewarmMutation.isPending.value"
+            @click.stop
+            @update:checked="() => toggleTtsItem(item.key)"
+          />
           <div class="tts-select-content">
             <div class="tts-select-head">
               <span class="tts-select-type">{{ item.type === 'sentence' ? '整句' : `练习单元 · ${item.stage}` }}</span>
@@ -1131,9 +1314,13 @@ watch(
       </div>
       <template #footer>
         <div class="modal-actions">
-          <NButton @click="ttsPrewarmVisible = false">关闭</NButton>
+          <NButton :disabled="ttsPrewarmMutation.isPending.value" @click="ttsPrewarmVisible = false">关闭</NButton>
           <NButton type="primary" :disabled="!ttsSelectedCount || !ttsVoice" :loading="ttsPrewarmMutation.isPending.value" @click="ttsPrewarmMutation.mutate()">
-            生成选中项TTS
+            {{
+              ttsPrewarmMutation.isPending.value && ttsCurrentGroupIndex !== null
+                ? `正在生成第 ${ttsCurrentGroupIndex + 1} 组`
+                : '按组选中并生成TTS'
+            }}
           </NButton>
         </div>
       </template>
@@ -1202,6 +1389,15 @@ watch(
 .batch-group-chip { border: 1px solid var(--admin-border); background: #fff; color: var(--admin-text); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all .15s ease; }
 .batch-group-chip:hover { border-color: color-mix(in srgb, var(--admin-blue) 44%, var(--admin-border)); color: var(--admin-blue); }
 .batch-group-chip.active { border-color: var(--admin-blue); background: #f2f9ff; color: var(--admin-blue); }
+.tts-group-section { margin-bottom: 4px; padding: 10px 12px 0; border: 1px solid var(--admin-border); border-radius: 10px; background: var(--admin-surface-soft); }
+.tts-group-chip { display: grid; gap: 2px; min-width: 116px; text-align: left; }
+.tts-group-chip small { color: inherit; font-size: 10px; font-weight: 500; opacity: .82; }
+.tts-group-chip:disabled { cursor: not-allowed; }
+.tts-group-chip.running { border-color: #f59e0b; background: #fff8e6; color: #b45309; }
+.tts-group-chip.success { border-color: #22c55e; background: #effcf3; color: #15803d; }
+.tts-group-chip.partial { border-color: #f59e0b; background: #fff8e6; color: #b45309; }
+.tts-group-chip.failed { border-color: #ef4444; background: #fff1f1; color: #dc2626; }
+.tts-select-row.locked { cursor: wait; }
 .batch-layout { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 14px; }
 .batch-layout h3 { margin: 0 0 10px; font-size: 14px; }
 .batch-center { display: flex; align-items: center; }

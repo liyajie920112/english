@@ -1,4 +1,5 @@
 import { ref, type ComputedRef, type Ref } from 'vue';
+import { resolveBrowserTtsPlaybackRate } from '../utils/ttsPlaybackRate';
 import { getTtsAudioUrl } from './useTtsCache';
 
 type TtsOptions = { voice: string; rate: number; volume: number };
@@ -76,7 +77,9 @@ export function usePracticeAudio(options: UsePracticeAudioOptions) {
     const requestId = ++playRequestId;
     let audioUrl: string;
     try {
-      audioUrl = await getTtsAudioUrl(apiBase, answerText, options.ttsPlaybackOptions.value);
+      audioUrl = await getTtsAudioUrl(apiBase, answerText, {
+        provider: `t_${options.ttsPlaybackOptions.value.voice}`,
+      });
     } catch {
       return;
     }
@@ -93,7 +96,7 @@ export function usePracticeAudio(options: UsePracticeAudioOptions) {
       pauseAudio();
       audioPlayer = new Audio(audioUrl);
       audioPlayer.preload = 'auto';
-      audioPlayer.playbackRate = Math.max(0.5, Math.min(2, options.ttsPlaybackOptions.value.rate || 1));
+      audioPlayer.playbackRate = resolveBrowserTtsPlaybackRate(options.ttsPlaybackOptions.value.rate);
       audioPlayer.volume = Math.max(0, Math.min(1, (options.ttsPlaybackOptions.value.volume || 0) / 100));
       audioPlayer.pause();
       audioPlayer.currentTime = 0;

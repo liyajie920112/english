@@ -1,121 +1,114 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue';
-import { formatReviewDateTime, itemAccentClass, itemTagClass, type ReviewDisplayItem } from '../../composables/useReviewBook';
+import { formatReviewDateTime, type ReviewDisplayItem } from '../../composables/useReviewBook';
 
 defineProps<{
   records: ReviewDisplayItem[];
   loading: boolean;
   errorMessage: string;
   empty: boolean;
-  submittingId: number | null;
   archivingId: number | null;
 }>();
 
 defineEmits<{
   openDetail: [item: ReviewDisplayItem];
-  submit: [item: ReviewDisplayItem, result: 'pass' | 'fail'];
   archive: [item: ReviewDisplayItem];
 }>();
+
+function sourceBadgeClass(item: ReviewDisplayItem) {
+  if (item.sourceType === 'wrong_sentence' || item.sourceType === 'wrong_word') return 'is-wrong';
+  if (item.sourceType === 'fav_sentence') return 'is-sentence-favorite';
+  return 'is-word-favorite';
+}
+
+function accentClass(item: ReviewDisplayItem) {
+  if (item.dueToday) return 'is-due';
+  if (item.sourceType === 'fav_sentence' || item.sourceType === 'fav_word') return 'is-favorite';
+  return 'is-standard';
+}
 </script>
 
 <template>
-  <section class="space-y-4">
-    <div
-      v-if="loading"
-      class="flex min-h-[260px] items-center justify-center rounded-[20px] border border-white/65 bg-white/72 shadow-[0_16px_36px_rgba(27,40,78,0.08)]"
-    >
+  <section class="review-record-list">
+    <div v-if="loading" class="review-state-card">
       <span class="loading loading-dots loading-lg text-primary"></span>
+      <p>正在整理你的复习内容...</p>
     </div>
 
-    <div v-else-if="errorMessage" class="rounded-[20px] border border-rose-100 bg-white/88 p-5 shadow-[0_16px_36px_rgba(27,40,78,0.08)]">
-      <div class="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-4 text-rose-600">{{ errorMessage }}</div>
-    </div>
-
-    <div v-else-if="empty" class="rounded-[20px] border border-white/65 bg-white/80 px-6 py-14 text-center shadow-[0_16px_36px_rgba(27,40,78,0.08)]">
-      <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-slate-100 text-slate-400">
-        <Icon icon="solar:notebook-bookmark-bold-duotone" class="text-[2rem]" />
+    <div v-else-if="errorMessage" class="review-state-card">
+      <div role="alert" class="alert alert-error max-w-xl">
+        <Icon icon="solar:danger-triangle-bold-duotone" />
+        <span>{{ errorMessage }}</span>
       </div>
-      <h2 class="mt-6 text-2xl font-bold text-slate-800">当前筛选下还没有复习记录</h2>
-      <p class="mt-3 text-base leading-7 text-slate-500">继续练习、收藏句子或切换筛选条件后，这里会显示对应的复习内容。</p>
+    </div>
+
+    <div v-else-if="empty" class="review-state-card">
+      <div class="review-empty-icon">
+        <Icon icon="solar:notebook-bookmark-bold-duotone" />
+      </div>
+      <h2>当前筛选下还没有复习记录</h2>
+      <p>继续练习、收藏内容，或切换课程和分类后再看看。</p>
     </div>
 
     <template v-else>
-      <article
-        v-for="item in records"
-        :key="item.id"
-        class="overflow-hidden rounded-[16px] border border-white/70 bg-white/92 shadow-[0_14px_32px_rgba(27,40,78,0.08)] transition hover:shadow-[0_18px_38px_rgba(27,40,78,0.1)]"
-      >
-        <div class="h-1 w-full bg-gradient-to-r" :class="itemAccentClass(item)"></div>
-        <div class="px-5 py-3.5 lg:px-5 lg:py-4">
-          <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-3">
-                <span class="rounded-xl border px-3 py-1.5 text-[13px] font-semibold" :class="itemTagClass(item)">
-                  {{ item.sourceLabel }}
-                </span>
-                <span v-if="item.dueToday" class="rounded-full bg-amber-50 px-3 py-1 text-[11px] font-semibold tracking-[0.04em] text-amber-600">
-                  今日待复习
-                </span>
-                <span
-                  v-if="item.sourceType === 'fav_sentence' || item.sourceType === 'fav_word'"
-                  class="inline-flex items-center gap-1 rounded-full bg-yellow-50 px-3 py-1 text-[11px] font-semibold tracking-[0.04em] text-yellow-600"
-                >
-                  <Icon icon="solar:star-bold" />
-                  已收藏
-                </span>
-              </div>
+      <article v-for="item in records" :key="item.id" class="review-record">
+        <span class="review-record-accent" :class="accentClass(item)"></span>
 
-              <template v-if="item.itemType === 'word'">
-                <div class="mt-4 flex flex-wrap gap-2.5">
-                  <span class="review-word-chip">{{ item.targetText }}</span>
-                  <span v-if="item.targetMeaning" class="rounded-2xl bg-slate-100 px-3 py-1 text-[13px] text-slate-500">{{ item.targetMeaning }}</span>
-                </div>
-                <p v-if="item.sentence?.englishText" class="mt-3 text-[14px] italic leading-6 text-slate-700">
-                  {{ item.sentence.englishText }}
-                </p>
-              </template>
-              <template v-else>
-                <h3 class="mt-3 text-[15px] font-bold tracking-[-0.01em] text-slate-900">{{ item.targetText }}</h3>
-                <p class="mt-1.5 text-[13px] leading-6 text-slate-500">{{ item.targetMeaning || item.sentence?.chineseText || '暂无释义' }}</p>
-              </template>
-
-              <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-slate-400">
-                <span class="inline-flex items-center gap-2">
-                  <Icon icon="solar:book-outline" class="text-[14px]" />
-                  {{ item.courseTitle }}
-                </span>
-                <span class="inline-flex items-center gap-2">
-                  <Icon icon="solar:sidebar-minimalistic-outline" class="text-[14px]" />
-                  {{ item.chapterTitle }}
-                </span>
-                <span class="inline-flex items-center gap-2">
-                  <Icon icon="solar:calendar-linear" class="text-[14px]" />
-                  {{ formatReviewDateTime(item.updatedAt) }}
-                </span>
-              </div>
-            </div>
-
-            <div class="flex items-center gap-2.5 lg:pt-1">
-              <button
-                type="button"
-                class="rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-[12px] font-semibold text-slate-500 transition hover:border-slate-300 hover:text-slate-700"
-                @click="$emit('openDetail', item)"
-              >
-                <span class="inline-flex items-center gap-2">
-                  <Icon icon="solar:document-text-linear" class="text-[15px]" />
-                  详情
-                </span>
-              </button>
-              <button
-                type="button"
-                class="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-400 transition hover:border-rose-200 hover:text-rose-500"
-                :disabled="archivingId === item.id"
-                @click="$emit('archive', item)"
-              >
-                <Icon icon="solar:trash-bin-trash-linear" class="text-lg" />
-              </button>
-            </div>
+        <div class="review-record__content">
+          <div class="review-record__badges">
+            <span v-if="item.dueToday" class="review-due-badge">今日待复习</span>
+            <span class="review-source-badge" :class="sourceBadgeClass(item)">{{ item.sourceLabel }}</span>
+            <span class="review-memory-stage">{{ item.memoryStageLabel }}</span>
           </div>
+
+          <div v-if="item.itemType === 'word'" class="review-record__target">
+            <strong>{{ item.targetText }}</strong>
+            <span v-if="item.targetMeaning">{{ item.targetMeaning }}</span>
+          </div>
+          <div v-else class="review-record__sentence">
+            <strong>{{ item.targetText }}</strong>
+            <span>{{ item.targetMeaning || item.sentence?.chineseText || '暂无释义' }}</span>
+          </div>
+
+          <p v-if="item.itemType === 'word' && item.sentence?.englishText" class="review-record__example">
+            {{ item.sentence.englishText }}
+          </p>
+
+          <div class="review-record__meta">
+            <span><Icon icon="solar:book-outline" />{{ item.courseTitle }}</span>
+            <span><Icon icon="solar:sidebar-minimalistic-outline" />{{ item.chapterTitle }}</span>
+            <span><Icon icon="solar:calendar-linear" />{{ formatReviewDateTime(item.nextReviewAt) }}</span>
+            <span v-if="item.failCount"><Icon icon="solar:restart-linear" />需巩固 {{ item.failCount }} 次</span>
+          </div>
+        </div>
+
+        <div class="review-record__actions">
+          <button
+            v-if="item.dueToday"
+            type="button"
+            class="btn btn-primary btn-sm rounded-lg normal-case"
+            @click="$emit('openDetail', item)"
+          >
+            开始复习
+          </button>
+          <button
+            v-else
+            type="button"
+            class="btn btn-ghost btn-sm rounded-lg border border-base-300 normal-case shadow-none"
+            @click="$emit('openDetail', item)"
+          >
+            详情
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm btn-square rounded-lg text-base-content/45 shadow-none hover:bg-error/10 hover:text-error"
+            :disabled="archivingId === item.id"
+            aria-label="移除复习记录"
+            @click="$emit('archive', item)"
+          >
+            <span v-if="archivingId === item.id" class="loading loading-spinner loading-xs"></span>
+            <Icon v-else icon="solar:trash-bin-trash-linear" class="text-lg" />
+          </button>
         </div>
       </article>
     </template>
@@ -123,17 +116,201 @@ defineEmits<{
 </template>
 
 <style scoped>
-.review-word-chip {
-  display: inline-flex;
+.review-record-list {
+  display: grid;
+  gap: 9px;
+  margin-top: 12px;
+}
+
+.review-state-card {
+  display: flex;
+  min-height: 260px;
   align-items: center;
   justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  border: 1px solid color-mix(in srgb, var(--color-base-content) 9%, transparent);
+  border-radius: 16px;
+  background: var(--color-base-100);
+  color: color-mix(in srgb, var(--color-base-content) 48%, transparent);
+  text-align: center;
+}
+
+.review-state-card h2 {
+  margin: 5px 0 0;
+  color: var(--color-base-content);
+  font-size: 19px;
+  font-weight: 900;
+}
+
+.review-state-card p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.review-empty-icon {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  place-items: center;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--color-primary) 9%, var(--color-base-100));
+  color: var(--color-primary);
+  font-size: 28px;
+}
+
+.review-record {
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr) auto;
+  gap: 15px;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, var(--color-base-content) 9%, transparent);
   border-radius: 14px;
-  background: linear-gradient(180deg, #eef4ff 0%, #dce8ff 100%);
-  padding: 8px 14px;
-  font-size: 1.58rem;
-  font-weight: 800;
+  background: var(--color-base-100);
+  padding: 15px 16px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.review-record:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--color-primary) 20%, var(--color-base-300));
+  box-shadow: 0 12px 25px color-mix(in srgb, var(--color-base-content) 5%, transparent);
+}
+
+.review-record-accent {
+  width: 6px;
+  height: 44px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-base-content) 16%, transparent);
+}
+
+.review-record-accent.is-due {
+  background: #f59e0b;
+}
+
+.review-record-accent.is-favorite {
+  background: var(--color-primary);
+}
+
+.review-record-accent.is-standard {
+  background: #22a57a;
+}
+
+.review-record__content {
+  min-width: 0;
+}
+
+.review-record__badges,
+.review-record__meta,
+.review-record__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.review-memory-stage {
+  color: color-mix(in srgb, var(--color-base-content) 42%, transparent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.review-due-badge,
+.review-source-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 850;
   line-height: 1;
-  color: #2f55ca;
-  box-shadow: 0 8px 18px rgba(87, 131, 255, 0.18);
+}
+
+.review-due-badge {
+  border-color: color-mix(in srgb, var(--color-warning) 32%, transparent);
+  color: color-mix(in srgb, var(--color-warning) 72%, var(--color-base-content));
+  background: color-mix(in srgb, var(--color-warning) 12%, var(--color-base-100));
+}
+
+.review-source-badge.is-wrong {
+  border-color: color-mix(in srgb, var(--color-error) 28%, transparent);
+  color: color-mix(in srgb, var(--color-error) 72%, var(--color-base-content));
+  background: color-mix(in srgb, var(--color-error) 10%, var(--color-base-100));
+}
+
+.review-source-badge.is-sentence-favorite {
+  border-color: color-mix(in srgb, var(--color-info) 28%, transparent);
+  color: color-mix(in srgb, var(--color-info) 70%, var(--color-base-content));
+  background: color-mix(in srgb, var(--color-info) 10%, var(--color-base-100));
+}
+
+.review-source-badge.is-word-favorite {
+  border-color: color-mix(in srgb, var(--color-secondary) 28%, transparent);
+  color: color-mix(in srgb, var(--color-secondary) 70%, var(--color-base-content));
+  background: color-mix(in srgb, var(--color-secondary) 10%, var(--color-base-100));
+}
+
+.review-record__target,
+.review-record__sentence {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.review-record__target strong {
+  color: var(--color-base-content);
+  font-size: 21px;
+  font-weight: 900;
+}
+
+.review-record__target span,
+.review-record__sentence span {
+  color: color-mix(in srgb, var(--color-base-content) 49%, transparent);
+  font-size: 12px;
+}
+
+.review-record__sentence strong {
+  color: var(--color-base-content);
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.review-record__example {
+  margin: 7px 0 0;
+  color: color-mix(in srgb, var(--color-base-content) 62%, transparent);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.review-record__meta {
+  margin-top: 9px;
+  color: color-mix(in srgb, var(--color-base-content) 39%, transparent);
+  font-size: 11px;
+}
+
+.review-record__meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.review-record__actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 760px) {
+  .review-record {
+    grid-template-columns: 5px minmax(0, 1fr);
+  }
+
+  .review-record__actions {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
 }
 </style>

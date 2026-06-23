@@ -17,6 +17,7 @@ import { isPublicId } from '../../lib/public-id';
 import { prisma } from '../../lib/prisma';
 import { StorageService } from '../storage/storage.service';
 import { KokoroTtsService } from '../tts/kokoro-tts.service';
+import { TencentTtsService } from '../tts/tencent-tts.service';
 import { TtsService } from '../tts/tts.service';
 
 const KOKORO_DEFAULT_LANG_CODE = 'a';
@@ -137,7 +138,7 @@ interface RequestModelJsonOptions {
 type TtsProviderOption = {
   id: string;
   label: string;
-  provider: 'edge' | 'kokoro';
+  provider: 'edge' | 'kokoro' | 'tencent';
   baseUrl: string;
   langCode?: string;
   defaultVoice?: string;
@@ -162,7 +163,7 @@ export const regenerateWordMetaByWordBodySchema = z.object({
 export const prewarmChapterTtsBodySchema = z.object({
   chapterPublicId: z.string().trim().min(1, { message: 'chapterPublicId不能为空' }),
   includeLearningUnits: z.boolean().optional(),
-  provider: z.enum(['edge', 'kokoro']).optional(),
+  provider: z.enum(['edge', 'kokoro', 'tencent']).optional(),
   serviceBaseUrl: z.string().trim().url().max(300).optional(),
   voice: z.string().trim().max(120).optional(),
   selectedItems: z
@@ -190,7 +191,7 @@ export const batchSplitLearningUnitsBodySchema = z.object({
 });
 
 export const ttsVoicesQuerySchema = z.object({
-  provider: z.enum(['edge', 'kokoro']).optional(),
+  provider: z.enum(['edge', 'kokoro', 'tencent']).optional(),
   serviceBaseUrl: z.string().trim().url().max(300).optional(),
 });
 
@@ -303,12 +304,22 @@ export class AiService {
   private readonly storageService = new StorageService();
   private readonly ttsService = new TtsService();
   private readonly kokoroTtsService = new KokoroTtsService();
+  private readonly tencentTtsService = new TencentTtsService();
 
   private parseTtsProviderEndpoints() {
     const fallback: TtsProviderOption[] = [
       { id: 'edge-default', label: 'Edge TTS（内置）', provider: 'edge' as const, baseUrl: '' },
       { id: 'kokoro-local', label: 'Kokoro Local', provider: 'kokoro' as const, baseUrl: 'http://127.0.0.1:8880' },
     ];
+    if (this.tencentTtsService.listVoices().length) {
+      fallback.push({
+        id: 'tencent-cloud',
+        label: '腾讯云语音合成',
+        provider: 'tencent',
+        baseUrl: '',
+        defaultVoice: this.tencentTtsService.listVoices()[0]?.value,
+      });
+    }
     const raw = String(env.ttsProviderEndpoints || '').trim();
     if (!raw) return fallback;
     try {
@@ -316,7 +327,9 @@ export class AiService {
       if (!Array.isArray(parsed)) return fallback;
       const endpoints: TtsProviderOption[] = parsed
         .map((item, index) => {
-          const provider: 'edge' | 'kokoro' = trimString(item.provider) === 'kokoro' ? 'kokoro' : 'edge';
+          const rawProvider = trimString(item.provider);
+          const provider: 'edge' | 'kokoro' | 'tencent' =
+            rawProvider === 'kokoro' || rawProvider === 'tencent' ? rawProvider : 'edge';
           return {
           id: trimString(item.id) || `provider-${index + 1}`,
           label: trimString(item.label) || trimString(item.id) || `Provider ${index + 1}`,
@@ -326,7 +339,11 @@ export class AiService {
           defaultVoice: trimString(item.defaultVoice) || undefined,
           };
         })
-        .filter((item) => item.provider === 'edge' || item.baseUrl);
+        .filter((item) => item.provider !== 'kokoro' || item.baseUrl);
+      const hasTencent = endpoints.some((item) => item.provider === 'tencent');
+      if (!hasTencent && this.tencentTtsService.listVoices().length) {
+        endpoints.push(fallback.find((item) => item.provider === 'tencent')!);
+      }
       return endpoints.length ? endpoints : fallback;
     } catch {
       return fallback;
@@ -350,8 +367,18 @@ export class AiService {
     };
   }
 
-  async listTtsVoices(input: { provider?: 'edge' | 'kokoro'; serviceBaseUrl?: string }) {
+  async listTtsVoices(input: { provider?: 'edge' | 'kokoro' | 'tencent'; serviceBaseUrl?: string }) {
     const provider = input.provider || 'edge';
+    if (provider === 'tencent') {
+      const voices = this.tencentTtsService.listVoices();
+      if (!voices.length) {
+        throw new HttpError(400, '腾讯云 TTS 音色未配置');
+      }
+      return {
+        provider,
+        voices,
+      };
+    }
     if (provider === 'kokoro') {
       const serviceBaseUrl = trimString(input.serviceBaseUrl);
       const allowed = this.parseTtsProviderEndpoints()
@@ -3866,6 +3893,7 @@ Have some milk
     const resolvedEndpoint = providerEndpoints.find((item) => {
       if (item.provider !== provider) return false;
       if (provider === 'edge') return true;
+      if (provider === 'tencent') return true;
       return item.baseUrl === trimString(input.serviceBaseUrl);
     });
     if (provider === 'kokoro' && !resolvedEndpoint) {
@@ -3874,7 +3902,11 @@ Have some milk
     const serviceBaseUrl = provider === 'kokoro' ? trimString(resolvedEndpoint?.baseUrl || input.serviceBaseUrl) : undefined;
     const voice = trimString(input.voice)
       || trimString(resolvedEndpoint?.defaultVoice)
-      || (provider === 'edge' ? this.getDefaultTtsVoiceCode() : 'af_heart');
+      || (provider === 'edge'
+        ? this.getDefaultTtsVoiceCode()
+        : provider === 'tencent'
+          ? this.tencentTtsService.listVoices()[0]?.value || ''
+          : 'af_heart');
     const itemResults: Array<{ key: string; text: string; success: boolean; error?: string }> = [];
     const requestIntervalMs = provider === 'kokoro' ? 0 : 120;
     const retryDelayMs = provider === 'kokoro' ? 900 : 500;
@@ -3892,10 +3924,19 @@ Have some milk
         || message.includes('rate limit')
         || message.includes('timeout')
         || message.includes('504')
+        || message.includes('limitexceeded')
+        || message.includes('noresource')
       );
     };
 
     const prewarmOne = async (text: string) => {
+      if (provider === 'tencent') {
+        await this.tencentTtsService.fetchAudioUrl({
+          text,
+          voice,
+        });
+        return;
+      }
       if (provider === 'kokoro') {
         await this.kokoroTtsService.fetchAudioUrl({
           baseUrl: serviceBaseUrl || '',

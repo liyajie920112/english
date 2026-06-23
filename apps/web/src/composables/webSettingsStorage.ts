@@ -1,6 +1,6 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type AppFontFamily = 'system' | 'anonymouspro';
-export type TtsVoiceCode = 'us_female' | 'us_male' | 'us_child' | 'uk_female' | 'uk_male' | 'uk_child';
+export type TtsVoiceCode = string;
 export type PracticeAnswerDisplayStyle = 'compact' | 'standard' | 'detailed';
 export type PracticePageTheme = 'light' | 'dark' | 'lightEyeCare' | 'darkEyeCare';
 
@@ -45,8 +45,8 @@ const DEFAULT_SETTINGS: WebSettings = {
     fontFamily: 'system',
   },
   pronunciation: {
-    ttsVoice: 'us_female',
-    ttsRate: 1,
+    ttsVoice: '501008',
+    ttsRate: 0,
     ttsVolume: 100,
   },
   practice: {
@@ -67,14 +67,7 @@ function isFontFamily(value: unknown): value is AppFontFamily {
 }
 
 function isTtsVoiceCode(value: unknown): value is TtsVoiceCode {
-  return (
-    value === 'us_female' ||
-    value === 'us_male' ||
-    value === 'us_child' ||
-    value === 'uk_female' ||
-    value === 'uk_male' ||
-    value === 'uk_child'
-  );
+  return typeof value === 'string' && /^\d+$/.test(value.trim());
 }
 
 function isPracticeAnswerDisplayStyle(value: unknown): value is PracticeAnswerDisplayStyle {
@@ -101,10 +94,14 @@ function normalizeSettings(input: unknown): WebSettings {
 
   const themeMode = isThemeMode(appearanceInput.themeMode) ? appearanceInput.themeMode : DEFAULT_SETTINGS.appearance.themeMode;
   const fontFamily = isFontFamily(appearanceInput.fontFamily) ? appearanceInput.fontFamily : DEFAULT_SETTINGS.appearance.fontFamily;
-  const ttsVoice = isTtsVoiceCode(pronunciationInput.ttsVoice) ? pronunciationInput.ttsVoice : DEFAULT_SETTINGS.pronunciation.ttsVoice;
+  const savedTtsVoice = String(pronunciationInput.ttsVoice || '').trim();
+  const hasTencentVoice = isTtsVoiceCode(savedTtsVoice);
+  const ttsVoice = hasTencentVoice ? savedTtsVoice : DEFAULT_SETTINGS.pronunciation.ttsVoice;
 
   const rawRate = Number(pronunciationInput.ttsRate);
-  const ttsRate = Number.isFinite(rawRate) ? clamp(rawRate, 0.5, 2) : DEFAULT_SETTINGS.pronunciation.ttsRate;
+  const ttsRate = hasTencentVoice && Number.isFinite(rawRate) && rawRate >= -2 && rawRate <= 2
+    ? clamp(rawRate, -2, 2)
+    : DEFAULT_SETTINGS.pronunciation.ttsRate;
 
   const rawVolume = Number(pronunciationInput.ttsVolume);
   const ttsVolume = Number.isFinite(rawVolume) ? clamp(Math.round(rawVolume), 0, 100) : DEFAULT_SETTINGS.pronunciation.ttsVolume;

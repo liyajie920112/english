@@ -1,0 +1,161 @@
+<style>
+  .direction-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .direction {
+    border: 2px solid transparent;
+    border-radius: 22px;
+    background: #fffdf9;
+    box-shadow: 0 14px 36px rgba(55, 72, 96, .10);
+    overflow: hidden;
+    cursor: pointer;
+    transition: .2s ease;
+  }
+  .direction:hover { transform: translateY(-3px); box-shadow: 0 20px 44px rgba(55,72,96,.15); }
+  .direction.selected { border-color: #ff7a59; box-shadow: 0 0 0 4px rgba(255,122,89,.12), 0 20px 44px rgba(55,72,96,.15); }
+  .browser {
+    min-height: 520px;
+    padding: 14px;
+    color: #243044;
+    background:
+      radial-gradient(circle at 90% 5%, rgba(255,190,139,.18), transparent 28%),
+      #f7f5f0;
+  }
+  .topline { display:flex; align-items:center; justify-content:space-between; font-size:10px; color:#798497; margin-bottom:12px; }
+  .brand { font-weight:900; color:#243044; }
+  .hero { border:1px solid #ebe6dc; border-radius:17px; background:#fff; padding:14px; box-shadow:0 8px 20px rgba(50,60,80,.06); }
+  .eyebrow { font-size:9px; font-weight:800; color:#ff7a59; letter-spacing:.08em; text-transform:uppercase; }
+  .hero h4 { margin:5px 0 4px; font-size:18px; line-height:1.1; }
+  .muted { font-size:9px; color:#8791a0; }
+  .cta { border:0; border-radius:10px; background:#ff7a59; color:#fff; font-weight:800; padding:8px 12px; font-size:10px; }
+  .ghost { border:1px solid #e8e2d8; border-radius:9px; background:#fff; color:#667184; padding:7px 9px; font-size:9px; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin-top:10px; }
+  .stat { border-radius:11px; background:#f8f6f1; padding:8px; }
+  .stat b { display:block; font-size:15px; }
+  .stat span { font-size:8px; color:#8992a0; }
+  .toolbar { display:flex; align-items:center; gap:6px; margin:11px 0 8px; }
+  .pill { border-radius:999px; background:#ece9e2; padding:5px 8px; font-size:8px; color:#657083; }
+  .pill.active { background:#fff0eb; color:#ef6848; font-weight:800; }
+  .search { margin-left:auto; border:1px solid #e8e3da; border-radius:9px; padding:6px 8px; font-size:8px; color:#9aa2ae; background:#fff; }
+  .records { display:grid; gap:7px; }
+  .record { border:1px solid #ebe6dc; border-radius:13px; background:#fff; padding:10px; }
+  .record-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+  .record strong { font-size:12px; }
+  .tag { border-radius:999px; background:#fff1ed; color:#ef6848; padding:3px 6px; font-size:7px; font-weight:800; }
+  .meta { margin-top:5px; font-size:7px; color:#9aa2ad; }
+  .course-row { display:flex; gap:7px; overflow:hidden; margin:10px 0; }
+  .course { min-width:78px; border:1px solid #e9e4da; border-radius:11px; padding:8px; background:#fff; }
+  .course.active { border-color:#ff9b80; background:#fff7f3; }
+  .course b { display:block; font-size:8px; }
+  .course small { font-size:7px; color:#929aa6; }
+  .split-body { display:grid; grid-template-columns:96px 1fr; gap:9px; margin-top:10px; }
+  .side { border:1px solid #ebe6dc; border-radius:13px; background:#fff; padding:8px; }
+  .side-item { padding:7px; border-radius:8px; font-size:8px; margin-bottom:4px; color:#697486; }
+  .side-item.active { background:#fff0eb; color:#ed6547; font-weight:800; }
+  .focus-card { border-radius:17px; padding:15px; color:#fff; background:linear-gradient(135deg,#ff875f,#ff6b54); }
+  .focus-card h4 { margin:4px 0; font-size:18px; }
+  .queue { display:grid; grid-template-columns:1.25fr .75fr; gap:8px; margin-top:9px; }
+  .queue-card { border:1px solid #ebe6dc; border-radius:13px; background:#fff; padding:10px; }
+  .progress { height:5px; border-radius:99px; background:#eeeae4; overflow:hidden; margin-top:7px; }
+  .progress span { display:block; width:58%; height:100%; background:#ff7a59; }
+  .direction-copy { padding:15px 16px 17px; border-top:1px solid #efeae2; background:#fff; }
+  .direction-copy h3 { margin:0 0 5px; font-size:16px; }
+  .direction-copy p { margin:0; font-size:12px; line-height:1.55; color:#707b8d; }
+  .recommend { display:inline-block; margin-bottom:8px; border-radius:999px; background:#fff0eb; color:#ef6848; padding:4px 8px; font-size:10px; font-weight:900; }
+  @media(max-width:1000px){.direction-grid{grid-template-columns:1fr}.browser{min-height:430px}}
+</style>
+
+<h2>复习本首屏：哪种信息结构最适合学习？</h2>
+<p class="subtitle">三种方案都保留智能复习、课程筛选、分类搜索、详情、删除和清空。请选择你希望继续深化的布局方向。</p>
+
+<div class="direction-grid">
+  <div class="direction" data-choice="a" onclick="toggleSelect(this)">
+    <div class="browser">
+      <div class="topline"><span class="brand">小鸟英语 · 复习本</span><span>学习中心</span></div>
+      <section class="hero">
+        <div class="eyebrow">Today’s review</div>
+        <div style="display:flex;align-items:end;justify-content:space-between;gap:8px">
+          <div><h4>今天还有 8 项待复习</h4><div class="muted">用 6 分钟巩固今天最容易遗忘的内容</div></div>
+          <button class="cta">开始复习 →</button>
+        </div>
+        <div class="stats">
+          <div class="stat"><b>12</b><span>今日计划</span></div>
+          <div class="stat"><b>4</b><span>已经完成</span></div>
+          <div class="stat"><b>76%</b><span>近期待掌握</span></div>
+        </div>
+      </section>
+      <div class="course-row">
+        <div class="course active"><b>全部课程</b><small>18 条 · 8 待复习</small></div>
+        <div class="course"><b>PEP 三年级</b><small>7 条 · 3 待复习</small></div>
+        <div class="course"><b>日常表达</b><small>6 条 · 4 待复习</small></div>
+      </div>
+      <div class="toolbar"><span class="pill active">全部</span><span class="pill">错词</span><span class="pill">收藏句子</span><span class="search">搜索复习内容</span></div>
+      <div class="records">
+        <div class="record"><div class="record-head"><div><span class="tag">今日待复习</span><br><strong>beautiful</strong></div><button class="ghost">开始复习</button></div><div class="meta">日常表达 · Unit 2 · 错误 3 次</div></div>
+        <div class="record"><div class="record-head"><div><span class="tag">错词</span><br><strong>grandpa</strong></div><span class="muted">次日记忆</span></div><div class="meta">PEP 三年级 · My family</div></div>
+        <div class="record"><div class="record-head"><div><span class="tag">收藏句子</span><br><strong>Would you like some rice?</strong></div><span class="muted">06-22</span></div></div>
+      </div>
+    </div>
+    <div class="direction-copy"><span class="recommend">推荐</span><h3>A · 今日任务优先</h3><p>先告诉用户今天要做什么，再展示课程和资料库。最符合“快速进入学习”的产品原则。</p></div>
+  </div>
+
+  <div class="direction" data-choice="b" onclick="toggleSelect(this)">
+    <div class="browser">
+      <div class="topline"><span class="brand">小鸟英语 · 复习本</span><span>学习中心</span></div>
+      <div class="split-body">
+        <aside class="side">
+          <div class="side-item active">全部记录　18</div>
+          <div class="side-item">今日待复习　8</div>
+          <div class="side-item">错词　9</div>
+          <div class="side-item">收藏句子　5</div>
+          <div class="side-item">收藏单词　4</div>
+          <div style="height:1px;background:#eee9e0;margin:8px 0"></div>
+          <div class="side-item">PEP 三年级</div>
+          <div class="side-item">日常表达</div>
+        </aside>
+        <main>
+          <section class="hero">
+            <div style="display:flex;justify-content:space-between;align-items:center"><div><div class="eyebrow">Review library</div><h4>复习资料库</h4></div><button class="cta">智能复习 8</button></div>
+            <div class="stats"><div class="stat"><b>18</b><span>全部</span></div><div class="stat"><b>8</b><span>今天</span></div><div class="stat"><b>4</b><span>已掌握</span></div></div>
+          </section>
+          <div class="toolbar"><span class="pill active">最近加入</span><span class="pill">待复习优先</span><span class="search">搜索</span></div>
+          <div class="records">
+            <div class="record"><div class="record-head"><strong>beautiful</strong><span class="tag">待复习</span></div><div class="meta">日常表达 · 错词 · 初记</div></div>
+            <div class="record"><div class="record-head"><strong>grandpa</strong><button class="ghost">详情</button></div><div class="meta">PEP 三年级 · 错词 · 次日</div></div>
+            <div class="record"><div class="record-head"><strong>Would you like some rice?</strong><span class="muted">收藏</span></div><div class="meta">日常表达 · Unit 1</div></div>
+            <div class="record"><div class="record-head"><strong>How many books do we have?</strong><span class="muted">收藏</span></div><div class="meta">PEP 三年级 · Unit 3</div></div>
+          </div>
+        </main>
+      </div>
+    </div>
+    <div class="direction-copy"><h3>B · 资料库导航</h3><p>把分类和课程固定在左侧，更适合大量记录的管理，但整体更接近后台工具，学习行动感较弱。</p></div>
+  </div>
+
+  <div class="direction" data-choice="c" onclick="toggleSelect(this)">
+    <div class="browser">
+      <div class="topline"><span class="brand">小鸟英语 · 复习本</span><span>学习中心</span></div>
+      <section class="focus-card">
+        <div class="eyebrow" style="color:#ffe5d9">Memory focus</div>
+        <h4>今天，先记住这 8 个</h4>
+        <div style="display:flex;align-items:center;justify-content:space-between"><span style="font-size:9px;opacity:.78">预计 6 分钟 · 已完成 4/12</span><button class="ghost">继续复习</button></div>
+        <div class="progress"><span></span></div>
+      </section>
+      <div class="queue">
+        <section class="queue-card">
+          <div class="eyebrow">Next up</div><h4 style="font-size:22px;margin:7px 0 3px">beautiful</h4><div class="muted">美丽的 · 日常表达</div>
+          <div style="display:flex;gap:5px;margin-top:12px"><button class="cta">开始</button><button class="ghost">换一个</button></div>
+        </section>
+        <section class="queue-card"><div class="eyebrow">Progress</div><div class="stats" style="grid-template-columns:1fr"><div class="stat"><b>76%</b><span>本周掌握率</span></div><div class="stat"><b>3</b><span>连续复习天数</span></div></div></section>
+      </div>
+      <div class="toolbar"><span class="pill active">待复习队列</span><span class="pill">全部记录</span><span class="search">搜索</span></div>
+      <div class="records">
+        <div class="record"><div class="record-head"><strong>grandpa</strong><span class="tag">接下来</span></div><div class="meta">PEP 三年级 · 预计 20 秒</div></div>
+        <div class="record"><div class="record-head"><strong>rice and meat</strong><span class="muted">初记</span></div><div class="meta">日常表达 · 预计 30 秒</div></div>
+        <div class="record"><div class="record-head"><strong>Would you like some rice?</strong><span class="muted">巩固</span></div><div class="meta">收藏句子</div></div>
+      </div>
+    </div>
+    <div class="direction-copy"><h3>C · 复习队列沉浸式</h3><p>最强调“下一个复习内容”，行动感强，但对浏览全部记录和课程筛选不如 A 清晰。</p></div>
+  </div>
+</div>

@@ -6,6 +6,7 @@ const props = defineProps<{
   modelValue: string[];
   activeIndex: number;
   wrongIndexes: number[];
+  reviewAddedIndexes: number[];
   readonlyIndexes: number[];
   correctionIndexes: number[];
   enabled: boolean;
@@ -295,6 +296,9 @@ onMounted(() => {
       class="word-cell"
       @mousedown.stop="onWordMouseDown(index, $event)"
     >
+      <span v-if="reviewAddedIndexes.includes(index)" class="word-review-status" role="status">
+        已加入复习本
+      </span>
       <div class="word-input-wrap">
         <span
           :style="{ width: `${Math.max(wordBaseLength(word), (modelValue[index] || '').trim().length, 2) + 1.8}ch` }"
@@ -335,14 +339,16 @@ onMounted(() => {
 .practice-word-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px 10px;
+  gap: 38px 10px;
   justify-content: center;
   max-width: 1280px;
 }
 
 .word-cell {
-  display: flex;
-  align-items: flex-end;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-items: end;
 }
 
 .word-input-wrap {
@@ -402,6 +408,49 @@ onMounted(() => {
   line-height: 1;
   color: color-mix(in srgb, var(--color-base-content) 88%, transparent);
   user-select: none;
+}
+
+.word-review-status {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 7px);
+  z-index: 2;
+  transform: translateX(-50%);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 11px;
+  line-height: 1.1;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, #ff7a59, #ef4444);
+  box-shadow: 0 7px 18px rgba(239, 68, 68, 0.3);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: review-status-pop 0.24s ease-out;
+}
+
+.word-review-status::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 7px;
+  height: 7px;
+  background: #ef4444;
+  transform: translate(-50%, -55%) rotate(45deg);
+}
+
+@keyframes review-status-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 5px) scale(0.86);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
 }
 
 :global(:root[data-theme='dark']) .word-input {

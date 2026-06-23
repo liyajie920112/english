@@ -13,52 +13,144 @@ defineEmits<{
 </script>
 
 <template>
-  <section class="flex flex-wrap gap-4">
-    <button
-      v-for="card in cards"
-      :key="card.key"
-      type="button"
-      class="course-card group relative w-[176px] overflow-hidden rounded-[12px] border px-0 text-left transition hover:-translate-y-0.5 hover:shadow-[0_16px_28px_rgba(59,91,219,0.1)]"
-      :class="selectedCourse === card.key ? 'border-primary/70 shadow-[0_18px_36px_rgba(59,91,219,0.18)]' : 'border-slate-200/80 shadow-[0_12px_28px_rgba(25,38,69,0.08)]'"
-      @click="$emit('select', card.key)"
-    >
-      <div class="course-cover">
-        <img v-if="card.coverUrl" :src="card.coverUrl" :alt="card.title" class="h-full w-full object-cover" />
-        <div v-else class="course-cover-fallback">
-          <Icon :icon="card.icon" class="text-[2.9rem] text-white" />
-        </div>
-      </div>
-      <div class="space-y-2 px-4 py-3.5">
-        <div class="min-h-[54px]">
-          <p class="line-clamp-2 text-[12px] font-bold leading-5 text-slate-800">{{ card.title }}</p>
-          <p class="mt-1 line-clamp-2 text-[11px] leading-4.5 text-slate-500">{{ card.subtitle }}</p>
-        </div>
-        <div class="flex items-center justify-between text-[11px] text-slate-500">
-          <span class="inline-flex items-center gap-2">
-            <Icon icon="solar:notebook-outline" class="text-[14px]" />
-            {{ card.count }}条
+  <section class="review-course-section">
+    <div class="review-section-heading">
+      <h2>按课程查看</h2>
+      <span>选择课程后，分类和搜索会继续生效</span>
+    </div>
+    <div class="review-course-strip">
+      <button
+        v-for="card in cards"
+        :key="card.key"
+        type="button"
+        class="course-filter-card"
+        :class="{ 'is-active': selectedCourse === card.key }"
+        @click="$emit('select', card.key)"
+      >
+        <div class="course-filter-card__top">
+          <span class="course-filter-card__icon">
+            <Icon :icon="card.icon" />
           </span>
-          <span class="inline-flex items-center gap-2 font-semibold text-amber-500">
-            <Icon icon="solar:refresh-circle-linear" class="text-[14px]" />
-            {{ card.dueCount }}待复习
+          <span v-if="card.dueCount" class="review-due-badge">
+            {{ card.dueCount }} 待复习
           </span>
         </div>
-      </div>
-    </button>
+        <strong>{{ card.title }}</strong>
+        <span>{{ card.count }} 条复习记录</span>
+      </button>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.course-cover {
-  height: 94px;
-  overflow: hidden;
-  background: linear-gradient(135deg, #3d63ec 0%, #2f52db 100%);
+.review-course-section {
+  min-width: 0;
 }
 
-.course-cover-fallback {
+.review-section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 11px;
+}
+
+.review-section-heading h2 {
+  margin: 0;
+  color: var(--color-base-content);
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.review-section-heading span {
+  color: color-mix(in srgb, var(--color-base-content) 42%, transparent);
+  font-size: 12px;
+}
+
+.review-course-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 2px 2px 8px;
+  scrollbar-width: thin;
+}
+
+.course-filter-card {
+  flex: 0 0 180px;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--color-base-content) 9%, transparent);
+  border-radius: 14px;
+  background: var(--color-base-100);
+  padding: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.course-filter-card:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--color-primary) 28%, transparent);
+}
+
+.course-filter-card.is-active {
+  border-color: color-mix(in srgb, var(--color-primary) 48%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-base-100));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 7%, transparent);
+}
+
+.course-filter-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.course-filter-card__icon {
   display: grid;
-  height: 100%;
+  width: 34px;
+  height: 34px;
   place-items: center;
-  background: linear-gradient(135deg, #3d63ec 0%, #2f52db 100%);
+  border-radius: 10px;
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-base-100));
+  font-size: 18px;
+}
+
+.course-filter-card.is-active .course-filter-card__icon {
+  color: var(--color-primary-content);
+  background: var(--color-primary);
+}
+
+.review-due-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 32%, transparent);
+  border-radius: 999px;
+  padding: 3px 8px;
+  color: color-mix(in srgb, var(--color-warning) 72%, var(--color-base-content));
+  background: color-mix(in srgb, var(--color-warning) 12%, var(--color-base-100));
+  font-size: 11px;
+  font-weight: 850;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.course-filter-card > strong {
+  display: block;
+  overflow: hidden;
+  margin-top: 12px;
+  color: var(--color-base-content);
+  font-size: 13px;
+  font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.course-filter-card > span {
+  display: block;
+  margin-top: 5px;
+  color: color-mix(in srgb, var(--color-base-content) 43%, transparent);
+  font-size: 11px;
 }
 </style>

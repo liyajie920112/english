@@ -5,6 +5,7 @@ import type { CSSProperties } from 'vue';
 import type { GrammarUnit } from '../../../api/types';
 import type { PracticeAnswerDisplayStyle } from '../../../composables/usePracticeSettings';
 import { resolveGrammarRoleName, resolveGrammarRoleStyle } from '../../../config/linguistics';
+import { findFlexibleTextRange } from '../utils/grammarTextRange';
 
 interface AnswerCardItem {
   word: string;
@@ -169,7 +170,7 @@ function buildGrammarRanges(sentenceText: string, grammarUnits: GrammarUnit[]) {
 
   for (const unit of [...grammarUnits].filter((item) => item.text?.trim()).sort((a, b) => a.order - b.order)) {
     const key = normalizeGrammarMatchKey(unit.text);
-    const match = findFlexibleRange(sentenceText, unit.text, occurrenceCursorByText.get(key) || 0);
+    const match = findFlexibleTextRange(sentenceText, unit.text, occurrenceCursorByText.get(key) || 0);
     if (!match || match.end <= match.start) continue;
     ranges.push({
       ...match,
@@ -181,28 +182,6 @@ function buildGrammarRanges(sentenceText: string, grammarUnits: GrammarUnit[]) {
   }
 
   return ranges.sort((a, b) => b.priority - a.priority || b.length - a.length || a.unit.order - b.unit.order);
-}
-
-function findFlexibleRange(source: string, needle: string, start: number) {
-  const rawNeedle = needle.trim();
-  if (!rawNeedle) return null;
-
-  const normalizedSource = normalizeApostrophes(source).toLowerCase();
-  const normalizedNeedle = normalizeApostrophes(rawNeedle).toLowerCase();
-  const directIndex = normalizedSource.indexOf(normalizedNeedle, start);
-  if (directIndex >= 0) {
-    return { start: directIndex, end: directIndex + rawNeedle.length };
-  }
-
-  const pattern = normalizeApostrophes(rawNeedle)
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('\\s+');
-  const match = new RegExp(pattern, 'i').exec(normalizeApostrophes(source.slice(start)));
-  if (!match?.[0]) return null;
-  const rangeStart = start + match.index;
-  return { start: rangeStart, end: rangeStart + match[0].length };
 }
 
 function buildTokenSegments(
@@ -301,10 +280,6 @@ function normalizeGrammarMatchKey(value: string) {
     .replace(/\s+/g, ' ')
     .replace(/[.,!?;:，。！？；：]+$/g, '')
     .toLowerCase();
-}
-
-function normalizeApostrophes(value: string) {
-  return value.replace(/[’‘]/g, "'");
 }
 
 function grammarRangePriority(role: GrammarUnit['role']) {
@@ -879,6 +854,7 @@ defineExpose({});
 
 .answer-meaning {
   margin: 0;
+  padding-inline: 6px;
   color: #475569;
   font-size: clamp(12px, 1.2vw, 18px);
   font-weight: 600;

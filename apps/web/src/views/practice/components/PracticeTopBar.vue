@@ -20,7 +20,7 @@
         <span>{{ elapsedLabel }}</span>
       </div>
 
-      <div class="dropdown dropdown-bottom dropdown-end">
+      <div v-if="showModeSelector" class="dropdown dropdown-bottom dropdown-end">
         <button
           type="button"
           tabindex="0"
@@ -52,7 +52,7 @@
         </ul>
       </div>
 
-      <div class="tooltip tooltip-bottom" data-tip="练习内容">
+      <div v-if="showContentButton" class="tooltip tooltip-bottom" data-tip="练习内容">
         <button type="button" class="btn btn-ghost btn-sm btn-circle shadow-none hover:bg-base-200/70" @click="$emit('open-content')">
           <Icon icon="solar:list-check-linear" class="text-lg" />
         </button>
@@ -128,11 +128,19 @@
 
               <div v-if="activeSettingsTab === 'voice'" class="practice-settings-block">
                 <p class="practice-settings-label">发音偏好</p>
-                <p class="practice-settings-static">美式女声 · 美式</p>
+                <select
+                  class="select select-bordered select-sm w-full"
+                  :value="ttsVoice"
+                  @change="$emit('set-tts-voice', $event)"
+                >
+                  <option v-for="item in ttsVoiceOptions" :key="item.value" :value="item.value">
+                    {{ item.label }}
+                  </option>
+                </select>
                 <div class="practice-settings-sliders">
                   <label>
-                    <span>语速 {{ ttsRate.toFixed(1) }}x</span>
-                    <input type="range" min="0.7" max="1.3" step="0.1" :value="ttsRate" @input="$emit('set-tts-rate', $event)" />
+                    <span>语速 {{ ttsRate.toFixed(1) }}</span>
+                    <input type="range" min="-2" max="2" step="0.1" :value="ttsRate" @input="$emit('set-tts-rate', $event)" />
                   </label>
                   <label>
                     <span>音量 {{ ttsVolume }}%</span>
@@ -172,7 +180,7 @@
               </button>
 
               <button
-                v-if="activeSettingsTab === 'practice'"
+                v-if="activeSettingsTab === 'practice' && showSegmentedSetting"
                 type="button"
                 class="tooltip tooltip-top practice-settings-block practice-settings-switch-card practice-settings-practice-half"
                 data-tip="将整句拆成多个练习单元逐步练习"
@@ -202,7 +210,7 @@
               </button>
 
               <button
-                v-if="activeSettingsTab === 'practice'"
+                v-if="activeSettingsTab === 'practice' && showPersonNameSetting"
                 type="button"
                 class="tooltip tooltip-top practice-settings-block practice-settings-switch-card practice-settings-practice-half"
                 data-tip="判题时忽略人名差异，减少专有名词干扰"
@@ -228,7 +236,7 @@
               </button>
 
               <button
-                v-if="activeSettingsTab === 'practice'"
+                v-if="activeSettingsTab === 'practice' && showAutoAddReviewSetting"
                 type="button"
                 class="tooltip tooltip-top practice-settings-block practice-settings-switch-card practice-settings-practice-half"
                 data-tip="连续答错达到次数后自动加入复习本"
@@ -266,7 +274,7 @@
         </button>
       </div>
 
-      <div class="tooltip tooltip-bottom" data-tip="重置进度">
+      <div v-if="showResetAction" class="tooltip tooltip-bottom" data-tip="重置进度">
         <button type="button" class="btn btn-ghost btn-sm btn-circle text-error shadow-none hover:bg-error/10" @click="$emit('open-reset')">
           <Icon icon="solar:restart-linear" class="text-lg" />
         </button>
@@ -308,6 +316,8 @@ const props = defineProps({
   answerDisplayStyle: { type: String as PropType<PracticeAnswerDisplayStyle>, required: true },
   practiceThemeOptions: { type: Array as PropType<ReadonlyArray<{ label: string; value: PracticePageTheme; description: string }>>, required: true },
   practiceTheme: { type: String as PropType<PracticePageTheme>, required: true },
+  ttsVoice: { type: String, required: true },
+  ttsVoiceOptions: { type: Array as PropType<ReadonlyArray<{ value: string; label: string }>>, required: true },
   ttsRate: { type: Number, required: true },
   ttsVolume: { type: Number, required: true },
   playCountOptions: { type: Array as PropType<ReadonlyArray<number>>, required: true },
@@ -322,6 +332,12 @@ const props = defineProps({
   thresholdOptions: { type: Array as PropType<ReadonlyArray<{ label: string; value: number | null }>>, required: true },
   fontFamily: { type: String as PropType<'system' | 'anonymouspro'>, required: true },
   progressPercent: { type: Number, required: true },
+  showModeSelector: { type: Boolean, default: true },
+  showContentButton: { type: Boolean, default: true },
+  showSegmentedSetting: { type: Boolean, default: true },
+  showPersonNameSetting: { type: Boolean, default: true },
+  showAutoAddReviewSetting: { type: Boolean, default: true },
+  showResetAction: { type: Boolean, default: true },
 });
 
 defineEmits<{
@@ -331,6 +347,7 @@ defineEmits<{
   (e: 'toggle-settings'): void;
   (e: 'set-answer-style', value: PracticeAnswerDisplayStyle): void;
   (e: 'set-theme', value: PracticePageTheme): void;
+  (e: 'set-tts-voice', event: Event): void;
   (e: 'set-tts-rate', event: Event): void;
   (e: 'set-tts-volume', event: Event): void;
   (e: 'preview-voice'): void;
@@ -701,23 +718,6 @@ function currentThresholdLabel(value: number | null) {
   font-weight: 900;
   color: color-mix(in srgb, var(--color-base-content) 66%, transparent);
   background: color-mix(in srgb, var(--color-base-100) 82%, transparent);
-}
-
-.practice-settings-select {
-  width: 100%;
-  height: 34px;
-  border: 0;
-  border-radius: 10px;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--color-base-content);
-  background: color-mix(in srgb, var(--color-base-100) 88%, transparent);
-  outline: none;
-}
-
-.practice-settings-select:focus {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 30%, transparent);
 }
 
 .practice-settings-static {

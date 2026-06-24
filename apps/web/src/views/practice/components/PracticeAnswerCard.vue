@@ -617,22 +617,27 @@ defineExpose({});
 .answer-grammar-tooltip {
   position: absolute;
   left: 50%;
-  bottom: calc(100% + 9px);
-  z-index: 8;
+  bottom: calc(100% + 12px);
+  z-index: 120;
   display: grid;
-  min-width: 150px;
-  max-width: min(280px, 72vw);
-  gap: 4px;
-  border: 1px solid color-mix(in srgb, var(--color-base-content) 10%, transparent);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--color-base-100) 94%, white);
+  width: max-content;
+  min-width: 180px;
+  max-width: min(360px, calc(100vw - 48px));
+  max-height: 180px;
+  overflow: auto;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--grammar-border) 64%, var(--color-base-content) 8%);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-base-100) 96%, white);
   color: var(--color-base-content);
-  padding: 9px 10px;
+  padding: 12px 14px;
   font-size: 12px;
-  font-weight: 600;
-  line-height: 1.45;
+  font-weight: 650;
+  line-height: 1.55;
   text-align: left;
-  box-shadow: 0 14px 32px color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: 0 18px 42px color-mix(in srgb, var(--color-base-content) 16%, transparent);
   opacity: 0;
   pointer-events: none;
   transform: translate(-50%, 4px);
@@ -641,9 +646,28 @@ defineExpose({});
     transform 0.14s ease;
 }
 
+.answer-grammar-tooltip::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  border-right: 1px solid color-mix(in srgb, var(--grammar-border) 64%, var(--color-base-content) 8%);
+  border-bottom: 1px solid color-mix(in srgb, var(--grammar-border) 64%, var(--color-base-content) 8%);
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+
 .answer-grammar-tooltip strong {
   color: var(--grammar-text);
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 850;
+  line-height: 1.25;
+}
+
+.answer-grammar-tooltip span {
+  color: color-mix(in srgb, var(--color-base-content) 78%, transparent);
 }
 
 .answer-grammar-group.highlighted:hover .answer-grammar-tooltip,

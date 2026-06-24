@@ -352,7 +352,7 @@ onBeforeUnmount(() => {
   min-height: 480px;
   margin-top: 54px;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid #d7e4f3;
   border-radius: 22px;
   background: rgba(255, 255, 255, 0.96);
@@ -444,14 +444,25 @@ onBeforeUnmount(() => {
 }
 
 .dictation-shell :deep(.practice-stage) {
-  min-height: 260px;
-  padding-top: 28px;
-  padding-bottom: 28px;
+  min-height: 300px;
+  overflow: visible;
+  padding-top: 124px;
+  padding-bottom: 32px;
 }
 
 .dictation-shell :deep(.practice-word-grid) {
   max-width: 1080px;
+  overflow: visible;
   padding: 0 24px;
+}
+
+.dictation-shell :deep(.answer-showcase),
+.dictation-shell :deep(.answer-words) {
+  overflow: visible;
+}
+
+.dictation-shell :deep(.answer-grammar-tooltip) {
+  z-index: 160;
 }
 
 .dictation-shell :deep(footer) {

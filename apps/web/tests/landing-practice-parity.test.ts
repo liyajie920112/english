@@ -16,8 +16,8 @@ test('首页示例句提供正式答案卡需要的逐词学习信息', async ()
   assert.match(source, /landingPracticeSentence/);
   assert.match(source, /LANDING_WORD_META/);
   assert.match(source, /LANDING_GRAMMAR_UNITS/);
-  assert.equal(LANDING_PRACTICE_SENTENCE.englishText, 'Small steps every day lead to big changes.');
-  assert.equal(LANDING_WORD_META.length, 8);
+  assert.equal(LANDING_PRACTICE_SENTENCE.englishText, 'I can learn English step by step.');
+  assert.equal(LANDING_WORD_META.length, 7);
   assert.ok(LANDING_WORD_META.every((item) => item.usPhonetic && item.pos && item.meaning));
   assert.ok(LANDING_GRAMMAR_UNITS.some((item) => item.role === 'subject'));
   assert.ok(LANDING_GRAMMAR_UNITS.some((item) => item.role === 'predicate'));

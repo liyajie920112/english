@@ -72,7 +72,7 @@ const correctionIndexes = computed(() => {
 
 const inputEnabled = computed(() => phase.value === 'active');
 const statusText = computed(() => {
-  if (phase.value === 'preview') return '答案、音标、翻译和语法已全部展开';
+  if (phase.value === 'preview') return '';
   if (phase.value === 'completed') return '这一句已经写对了';
   if (audioError.value) return audioError.value;
   if (answerVisible.value) return '答案已显示，你可以边核对边继续输入';
@@ -233,7 +233,7 @@ onBeforeUnmount(() => {
       <header class="dictation-shell__header">
         <div>
           <span class="dictation-shell__mode"><Icon icon="solar:headphones-round-line-duotone" /> 听写体验</span>
-          <strong>{{ statusText }}</strong>
+          <strong v-if="statusText">{{ statusText }}</strong>
         </div>
         <span class="dictation-shell__progress">{{ phase === 'completed' ? '1 / 1' : '0 / 1' }}</span>
       </header>

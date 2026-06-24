@@ -24,7 +24,7 @@ export function showPracticeQuotaBlockModal(message?: string) {
     'background:#fff',
     'padding:22px 20px 18px',
     'box-shadow:0 18px 40px rgba(0,0,0,.2)',
-    'font-family:Inter, -apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Helvetica Neue, Arial, sans-serif',
+    'font-family:var(--app-font-sans, var(--font-sans))',
     'color:#1f2937',
   ].join(';');
 

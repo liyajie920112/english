@@ -78,9 +78,16 @@ function openCourse(coursePublicId: string) {
 .landing-page {
   min-height: 100vh;
   overflow-x: hidden;
+  padding-top: 68px;
   color: #0b1f42;
   background:
     radial-gradient(circle at 50% 6%, rgba(220, 237, 255, 0.82), transparent 26rem),
     #f8fbff;
+}
+
+.landing-page :deep(#dictation),
+.landing-page :deep(#method),
+.landing-page :deep(#courses) {
+  scroll-margin-top: 84px;
 }
 </style>

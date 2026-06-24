@@ -61,8 +61,8 @@ function navigate(id: string) {
 
 <style scoped>
 .landing-header {
-  position: sticky;
-  top: 0;
+  position: fixed;
+  inset: 0 0 auto;
   z-index: 40;
   border-bottom: 1px solid rgba(204, 220, 240, 0.72);
   background: rgba(248, 251, 255, 0.9);

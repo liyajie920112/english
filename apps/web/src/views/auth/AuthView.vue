@@ -892,7 +892,7 @@ getLegalCurrent()
               </button>
             </form>
 
-            <template v-if="mode === 'password-login' || mode === 'code-login'">
+            <!-- <template v-if="mode === 'password-login' || mode === 'code-login'">
               <div class="other-divider">
                 <span></span>
                 <p>或使用其他方式登录</p>
@@ -903,7 +903,7 @@ getLegalCurrent()
                 <Icon icon="mdi:wechat" />
                 微信扫码登录
               </button>
-            </template>
+            </template> -->
 
             <footer class="login-footer">
               <template v-if="mode === 'register'">
@@ -936,7 +936,7 @@ getLegalCurrent()
     radial-gradient(circle at 23% 48%, rgba(255, 255, 255, 0.78) 0 8%, transparent 24%),
     linear-gradient(180deg, #d8edff 0%, #eaf6ff 50%, #f8fcff 100%);
   color: #0a3158;
-  font-family: Inter, 'Songti SC', 'Noto Sans SC', sans-serif;
+  font-family: var(--app-font-sans, var(--font-sans));
 }
 
 .auth-bg-picture,

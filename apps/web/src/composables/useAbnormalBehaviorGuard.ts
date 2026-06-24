@@ -109,7 +109,7 @@ function showTerminateOverlay(redirectSeconds: number) {
     'background:#fff',
     'padding:24px 22px 20px',
     'box-shadow:0 18px 48px rgba(0,0,0,.26)',
-    'font-family:Inter,-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,Helvetica Neue,Arial,sans-serif',
+    'font-family:var(--app-font-sans, var(--font-sans))',
     'color:#172033',
   ].join(';');
 

@@ -12,7 +12,7 @@ const emit = defineEmits<{
 const tabs: Array<{ key: LoginTabMode; label: string }> = [
   { key: 'password-login', label: '账号密码登录' },
   { key: 'code-login', label: '验证码登录' },
-  { key: 'wechat-login', label: '微信扫码登录' },
+  // { key: 'wechat-login', label: '微信扫码登录' },
 ];
 </script>
 

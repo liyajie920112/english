@@ -26,3 +26,18 @@ test('首页听写体验不调用登录、配额、进度或在线 TTS 接口', 
   assert.match(source, /landing-small-steps\.mp3/);
   assert.doesNotMatch(source, /getTtsAudioUrl|practice-quota|chapter-progress|useAuth|\/tts/);
 });
+
+test('首页顶部导航固定并为正文和锚点预留空间', async () => {
+  const [headerSource, viewSource] = await Promise.all([
+    readFile(
+      new URL('../src/views/landing/components/LandingHeader.vue', import.meta.url),
+      'utf8',
+    ),
+    readFile(new URL('../src/views/landing/LandingView.vue', import.meta.url), 'utf8'),
+  ]);
+
+  assert.match(headerSource, /position:\s*fixed/);
+  assert.match(headerSource, /inset:\s*0 0 auto/);
+  assert.match(viewSource, /padding-top:\s*68px/);
+  assert.match(viewSource, /scroll-margin-top:\s*84px/);
+});

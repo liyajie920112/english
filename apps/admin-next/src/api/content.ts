@@ -177,7 +177,7 @@ export const aiApi = {
         voices: TtsVoiceOption[];
       }>('/ai/tts/voices', { params })
     ).data,
-  batchSplitLearningUnits: async (englishTexts: string[]) =>
+  batchSplitLearningUnits: async (englishTexts: string[], scheme?: 'meaning-group' | 'skeleton-ladder') =>
     (
       await http.post<{
         items: Array<{
@@ -186,7 +186,7 @@ export const aiApi = {
           learningUnits: LearningUnit[];
         }>;
         notice?: string;
-      }>('/ai/learning-units/batch-split', { englishTexts }, { timeout: 6 * 60 * 1000 })
+      }>('/ai/learning-units/batch-split', { englishTexts, ...(scheme ? { scheme } : {}) }, { timeout: 6 * 60 * 1000 })
     ).data,
 };
 

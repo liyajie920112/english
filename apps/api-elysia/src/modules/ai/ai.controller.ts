@@ -40,7 +40,7 @@ export function aiController(service: AiService) {
       })
       .post('/learning-units/batch-split', ({ body }) => {
         const parsed = parseOrThrow(batchSplitLearningUnitsBodySchema, body);
-        return service.batchSplitLearningUnits(parsed.englishTexts);
+        return service.batchSplitLearningUnits(parsed.englishTexts, parsed.scheme);
       })
       .post('/sentences/:id/word-meta', ({ params, body }) => {
         const { id } = parseOrThrow<IdParam>(idParamSchema, params);

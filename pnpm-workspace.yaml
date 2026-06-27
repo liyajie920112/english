@@ -1,5 +1,14 @@
 packages:
   - apps/*
   - packages/*
+allowBuilds:
+  '@prisma/engines': set this to true or false
+  '@sentry/cli': set this to true or false
+  better-sqlite3: set this to true or false
+  esbuild: set this to true or false
+  prisma: set this to true or false
+  vue-demi: set this to true or false
 onlyBuiltDependencies:
+  - '@prisma/engines'
+  - prisma
   - '@sentry/cli'

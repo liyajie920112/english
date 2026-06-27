@@ -6,6 +6,7 @@ interface ImportMetaEnv {
   readonly VITE_SENTRY_DSN?: string;
   readonly VITE_SENTRY_ENVIRONMENT?: string;
   readonly VITE_APP_RELEASE?: string;
+  readonly VITE_CAP_API_ENDPOINT?: string;
   readonly VITE_VERSION_CHECK_INTERVAL_MS?: string;
   readonly VITE_ABNORMAL_GUARD_ENABLED?: string;
   readonly VITE_ABNORMAL_GUARD_SCORE_THRESHOLD?: string;

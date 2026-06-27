@@ -7,6 +7,7 @@ import FeatureList from './components/FeatureList.vue';
 import LoginCard from './components/LoginCard.vue';
 import LoginTabs, { type LoginTabMode } from './components/LoginTabs.vue';
 import { getLegalCurrent, sendPhoneCode } from '../../api/auth';
+import { useCapCaptcha } from '../../composables/useCapCaptcha';
 import { useAuth } from '../../composables/useAuth';
 
 type AuthMode = LoginTabMode | 'register';
@@ -21,12 +22,14 @@ const {
   verifyResetCodeForAccount,
   resetPasswordForAccount,
 } = useAuth();
+const { solveCapToken, resetCapCaptcha } = useCapCaptcha();
 
 const mode = ref<AuthMode>('password-login');
 const passwordSubMode = ref<'login' | 'verify-code' | 'reset-password'>('login');
 const forgotPasswordVisible = ref(false);
 const pending = ref(false);
 const sendingCodeTarget = ref<'code-login' | 'register' | 'reset-password' | null>(null);
+const captchaVerifyingTarget = ref<'code-login' | 'register' | 'reset-password' | null>(null);
 const smsCountdown = ref(0);
 const errorMessage = ref('');
 const successMessage = ref('');
@@ -461,7 +464,7 @@ function startSmsCountdown(seconds: number) {
 }
 
 async function handleSendSmsCode(target: 'code-login' | 'register' | 'reset-password') {
-  if (smsCountdown.value > 0 || sendingCodeTarget.value) return;
+  if (smsCountdown.value > 0 || sendingCodeTarget.value || captchaVerifyingTarget.value) return;
 
   clearAllFieldErrors();
 
@@ -481,18 +484,28 @@ async function handleSendSmsCode(target: 'code-login' | 'register' | 'reset-pass
     return;
   }
 
+  const isPhone = isPhoneAccount(account);
+  let captchaToken: string | undefined;
+
   try {
+    if (isPhone) {
+      captchaVerifyingTarget.value = target;
+      captchaToken = await solveCapToken();
+    }
+
+    captchaVerifyingTarget.value = null;
     sendingCodeTarget.value = target;
     errorMessage.value = '';
     successMessage.value = '';
     const result = await sendPhoneCode({
       account,
       scene: target === 'register' ? 'register' : target === 'reset-password' ? 'reset-password' : 'login',
+      ...(captchaToken ? { captchaToken } : {}),
     });
     startSmsCountdown(result.retryAfterSeconds || 60);
     successMessage.value = isEmailAccount(account) ? '验证码已发送到邮箱，请注意查收' : '验证码已发送，请注意查收';
   } catch (error: any) {
-    const message = error?.response?.data?.message || '验证码发送失败，请稍后再试';
+    const message = error?.response?.data?.message || error?.message || '验证码发送失败，请稍后再试';
     errorMessage.value = message;
     if (target === 'code-login') {
       applyCodeLoginError(message);
@@ -502,11 +515,16 @@ async function handleSendSmsCode(target: 'code-login' | 'register' | 'reset-pass
       applyResetVerifyError(message);
     }
   } finally {
+    captchaVerifyingTarget.value = null;
     sendingCodeTarget.value = null;
+    if (isPhone) {
+      resetCapCaptcha();
+    }
   }
 }
 
 function smsButtonText(target: 'code-login' | 'register' | 'reset-password') {
+  if (captchaVerifyingTarget.value === target) return '验证中...';
   if (sendingCodeTarget.value === target) return '发送中...';
   if (smsCountdown.value > 0) return `${smsCountdown.value}s后重发`;
   return '获取验证码';
@@ -619,7 +637,7 @@ getLegalCurrent()
               <button
                 type="button"
                 class="code-btn"
-                :disabled="smsCountdown > 0 || !!sendingCodeTarget"
+                :disabled="smsCountdown > 0 || !!sendingCodeTarget || !!captchaVerifyingTarget"
                 @click="handleSendSmsCode('reset-password')"
               >
                 {{ smsButtonText('reset-password') }}
@@ -782,7 +800,7 @@ getLegalCurrent()
                   <button
                     type="button"
                     class="code-btn"
-                    :disabled="smsCountdown > 0 || !!sendingCodeTarget"
+                    :disabled="smsCountdown > 0 || !!sendingCodeTarget || !!captchaVerifyingTarget"
                     @click="handleSendSmsCode('code-login')"
                   >
                     {{ smsButtonText('code-login') }}
@@ -833,7 +851,7 @@ getLegalCurrent()
                   <button
                     type="button"
                     class="code-btn"
-                    :disabled="smsCountdown > 0 || !!sendingCodeTarget"
+                    :disabled="smsCountdown > 0 || !!sendingCodeTarget || !!captchaVerifyingTarget"
                     @click="handleSendSmsCode('register')"
                   >
                     {{ smsButtonText('register') }}

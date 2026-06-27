@@ -634,6 +634,7 @@ export const phoneCodeLoginSchema = z.object({
 export const phoneSendCodeSchema = z.object({
   account: accountSchema,
   scene: z.enum(['login', 'register', 'reset-password']).optional(),
+  captchaToken: z.string().trim().min(1).max(512).optional(),
 });
 
 export const abnormalBehaviorReportSchema = z.object({

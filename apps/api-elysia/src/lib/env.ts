@@ -66,6 +66,8 @@ export const env = {
   authEmailSmtpPass: process.env.AUTH_EMAIL_SMTP_PASS?.trim() || '',
   authEmailFrom: process.env.AUTH_EMAIL_FROM?.trim() || '',
   authEmailCodeSubject: process.env.AUTH_EMAIL_CODE_SUBJECT?.trim() || '【小鸟英语】验证码',
+  capSecretKey: process.env.CAP_SECRET_KEY?.trim() || '',
+  capSiteverifyUrl: process.env.CAP_SITEVERIFY_URL?.trim() || '',
   courseRequestToEmail: process.env.COURSE_REQUEST_TO_EMAIL?.trim() || '',
   courseRequestSubject: process.env.COURSE_REQUEST_SUBJECT?.trim() || '【课程需求】新提交',
   sentenceFeedbackSubject: process.env.SENTENCE_FEEDBACK_SUBJECT?.trim() || '【句子反馈】新提交',

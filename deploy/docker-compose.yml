@@ -16,6 +16,36 @@ services:
     networks:
       - app_net
 
+  cap-valkey:
+    image: valkey/valkey:9-alpine
+    container_name: english-cap-valkey
+    restart: unless-stopped
+    command: ['sh', '-c', 'valkey-server --save 60 1 --loglevel warning --maxmemory-policy noeviction']
+    volumes:
+      - cap_valkey_data:/data
+    healthcheck:
+      test: ['CMD', 'valkey-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - app_net
+
+  cap:
+    image: tiago2/cap:latest
+    container_name: english-cap
+    restart: unless-stopped
+    environment:
+      ADMIN_KEY: ${CAP_ADMIN_KEY}
+      REDIS_URL: redis://cap-valkey:6379
+    depends_on:
+      cap-valkey:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${CAP_HOST_PORT:-3010}:3000'
+    networks:
+      - app_net
+
   api:
     build:
       context: ..
@@ -46,6 +76,7 @@ services:
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN}
         VITE_SENTRY_ENVIRONMENT: ${VITE_SENTRY_ENVIRONMENT}
         VITE_APP_RELEASE: ${VITE_APP_RELEASE}
+        VITE_CAP_API_ENDPOINT: ${VITE_CAP_API_ENDPOINT}
     image: english-nginx:${APP_VERSION:-latest}
     container_name: english-nginx
     restart: unless-stopped
@@ -60,6 +91,7 @@ services:
 
 volumes:
   redis_data:
+  cap_valkey_data:
 
 networks:
   app_net:

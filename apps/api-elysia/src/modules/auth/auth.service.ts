@@ -4,6 +4,7 @@ import {
   type AbnormalBehaviorReportInput,
   type LoginInput,
   type LegalConsentInput,
+  type PhoneSendCodeInput,
   type RegisterInput,
   type ResetPasswordByCodeInput,
   type UpdateProfileInput,
@@ -24,6 +25,7 @@ import {
   hashPhone,
   verifyPassword,
 } from '../../lib/auth';
+import { CapVerifyService } from './cap-verify.service';
 import { SmsService } from './sms.service';
 import { LegalDocumentsService } from '../legal-documents/legal-documents.service';
 
@@ -268,6 +270,7 @@ function publicUser(user: {
 export class AuthService {
   private mailTransporter: Transporter | null = null;
   private readonly smsService = new SmsService();
+  private readonly capVerifyService = new CapVerifyService();
   private readonly legalDocumentsService = new LegalDocumentsService();
 
   private buildAppConfig() {
@@ -583,10 +586,11 @@ export class AuthService {
     return createSessionToken();
   }
 
-  async sendSmsCode(dto: { account: string; scene?: 'login' | 'register' | 'reset-password' }) {
+  async sendSmsCode(dto: PhoneSendCodeInput) {
     const { account, accountType } = this.resolveAccount(dto.account);
     const scene = dto.scene || 'login';
     if (accountType === 'phone') {
+      await this.capVerifyService.verifyToken(dto.captchaToken || '');
       this.smsService.assertSmsSendReady();
     }
     const existingUser = await this.findUserByAccount(account);

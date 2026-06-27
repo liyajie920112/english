@@ -9,6 +9,7 @@
     "lint": "eslint \"src/**/*.{ts,vue}\""
   },
   "dependencies": {
+    "@cap.js/widget": "^0.1.56",
     "@english/schemas": "workspace:*",
     "@iconify/vue": "^5.0.0",
     "@sentry/browser": "^10.21.0",

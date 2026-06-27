@@ -25,6 +25,11 @@ if [ ! -f "$DEPLOY_DIR/env/api.env" ]; then
   echo "缺少 $DEPLOY_DIR/env/api.env"
   exit 1
 fi
+if ! grep -q '^CAP_ADMIN_KEY=.\{32,\}$' "$DEPLOY_DIR/.env"; then
+  echo "缺少或未正确配置 CAP_ADMIN_KEY（建议至少 32 位）"
+  echo "请在 $DEPLOY_DIR/.env 中配置 Cap dashboard 登录密钥。"
+  exit 1
+fi
 if ! grep -q '^DATABASE_URL=postgresql://' "$DEPLOY_DIR/env/api.env"; then
   echo "缺少或未正确配置 DATABASE_URL（需以 postgresql:// 开头）"
   echo "请在 $DEPLOY_DIR/env/api.env 中配置服务器 PostgreSQL 内网连接串。"
@@ -60,16 +65,17 @@ fi
 echo "[5/9] 构建容器镜像"
 docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" build
 
-echo "[6/9] 启动 Redis"
-docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" up -d redis
+echo "[6/9] 启动 Redis 与 Cap 依赖"
+docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" up -d redis cap-valkey
 
 echo "[7/9] 执行安全迁移（不会删除现有数据）"
 docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" run --rm api pnpm exec prisma migrate deploy
 
-echo "[8/9] 启动 api 与 nginx"
-docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" up -d api nginx
+echo "[8/9] 启动 cap、api 与 nginx"
+docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/docker-compose.yml" up -d cap api nginx
 
 echo "[9/9] 发布完成，请进行烟测"
 echo "- Web:   http://english.liyajie.cn"
 echo "- Admin: http://admin.liyajie.cn"
+echo "- Cap:   http://<服务器IP>:${CAP_HOST_PORT:-3010} （建议通过宿主机 Nginx 暴露独立域名）"
 echo "- API:   http://<服务器IP>/api/"

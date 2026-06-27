@@ -112,6 +112,7 @@ export interface GrammarUnit {
   text: string;
   chineseText?: string | null;
   explanation?: string | null;
+  occurrence?: number | null;
   order: number;
 }
 

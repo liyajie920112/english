@@ -118,6 +118,17 @@ interface PhraseSpanCandidate {
   role?: string;
 }
 
+interface ParseStringLeaf {
+  tag: string;
+  text: string;
+}
+
+interface ParseStringNode {
+  label: string;
+  children: ParseStringNode[];
+  leaves: ParseStringLeaf[];
+}
+
 interface PreparedBatchContext {
   index: number;
   item: BatchGenerateWordMetaItem;
@@ -132,6 +143,7 @@ interface PreparedBatchContext {
 interface RequestModelJsonOptions {
   timeoutMs?: number;
   temperature?: number;
+  topP?: number;
   maxTokens?: number;
 }
 
@@ -177,6 +189,9 @@ export const prewarmChapterTtsBodySchema = z.object({
     .optional(),
 });
 
+const batchSplitSchemeSchema = z.enum(['meaning-group', 'skeleton-ladder']);
+type BatchSplitScheme = z.infer<typeof batchSplitSchemeSchema>;
+
 export const batchSplitLearningUnitsBodySchema = z.object({
   englishTexts: z
     .array(
@@ -188,6 +203,7 @@ export const batchSplitLearningUnitsBodySchema = z.object({
     )
     .min(1, { message: '至少需要一条句子' })
     .max(200, { message: '一次最多拆分200条句子' }),
+  scheme: batchSplitSchemeSchema.optional(),
 });
 
 export const ttsVoicesQuerySchema = z.object({
@@ -585,7 +601,7 @@ export class AiService {
   private normalizeGrammarUnits(parsed: unknown): SentenceGrammarUnit[] {
     if (!Array.isArray(parsed)) return [];
 
-    return parsed
+    const normalized = parsed
       .map((item, index) =>
         grammarUnitSchema.safeParse({
           ...(item as Record<string, unknown>),
@@ -595,12 +611,34 @@ export class AiService {
       )
       .filter((result) => result.success)
       .map((result) => result.data as SentenceGrammarUnit)
-      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+
+    return this.trimOverlappingGrammarUnits(normalized)
       .map((item, index) => ({
         ...item,
         id: `g${index + 1}`,
         order: index + 1,
       }));
+  }
+
+  private trimOverlappingGrammarUnits(units: SentenceGrammarUnit[]) {
+    return units.map((unit) => {
+      if (!['object', 'predicative', 'complement'].includes(unit.role)) return unit;
+
+      const modifierTexts = units
+        .filter((candidate) => candidate.id !== unit.id)
+        .filter((candidate) => ['adverbial', 'attributive', 'appositive'].includes(candidate.role))
+        .filter((candidate) => this.normalizeLearningUnitTextKey(unit.text).includes(this.normalizeLearningUnitTextKey(candidate.text)))
+        .map((candidate) => candidate.text);
+
+      const trimmedText = this.removeModifierWordsFromPhrase(unit.text, modifierTexts);
+      if (!trimmedText) return unit;
+
+      return {
+        ...unit,
+        text: trimmedText,
+      };
+    });
   }
 
   private parseAiResult(content: string, sourceEnglishText: string): SentenceAiResult {
@@ -662,6 +700,7 @@ export class AiService {
       "7) wordMeta.word 也必须保留表层缩写，不可拆成 Let 和 's 这类分裂形式。",
       `8) grammarUnits 用于语法结构展示；role 只能使用这些枚举：${Object.keys(GRAMMAR_UNIT_ROLE_NAME_MAP).join(', ')}；不要返回 roleName。`,
       '9) grammarUnits.text 必须是原句连续文本，按原句从左到右排序；explanation 简短说明该部分作用。',
+      '10) grammarUnits 之间不要重复覆盖同一层语义；如果已经单独抽出时间/地点/方式等状语（adverbial），就不要再把它包进 object/predicative/complement 里。',
     ].join('\n');
   }
 
@@ -758,6 +797,7 @@ export class AiService {
       'learningUnits 中仅允许 word + phrase + sentence 三种 stage。',
       `grammarUnits.role 只能使用这些枚举：${Object.keys(GRAMMAR_UNIT_ROLE_NAME_MAP).join(', ')}；不要返回 roleName。`,
       'grammarUnits.text 必须是原句连续文本，不可改写；按原句从左到右排序；explanation 要学生可读、简短。',
+      '如果某段已经单独标为 adverbial/attributive/appositive，就不要再把这段文本包进 object/predicative/complement，避免重复覆盖。',
       '如果英文包含多个自然句，grammarUnits 必须逐句覆盖每一个自然句，不能只分析第一句。',
       '多句示例：That\'s right. They\'re my old toys. Do you have old things? 需要分别分析 That\'s right / They\'re my old toys / Do you have old things 这三句的结构。',
       "learningUnits.text 里的缩写必须保持表层写法（如 Let's/can't/I'm），禁止改写成 lemma 展开。",
@@ -789,21 +829,19 @@ export class AiService {
   private createSpacyBatchEnrichSystemPrompt() {
     return [
       '你是英语教学数据批量补全助手。',
-      '你会收到多条句子的固定骨架（每条含 key、englishText、wordMeta、learningUnits）。',
+      '你会收到多条句子的固定骨架（每条含 key、englishText、wordMeta、grammarUnits）。',
       '只允许补全以下字段：',
       '1) 顶层：chineseText, analysis',
       '2) wordMeta：meaning, usPhonetic, ukPhonetic',
-      '3) learningUnits：chineseText, usPhonetic, ukPhonetic',
-      '4) grammarUnits：role, text, chineseText, explanation, order',
+      '3) grammarUnits：role, text, chineseText, explanation, order',
       '严禁改动 wordMeta.word/pos/tag/entType。',
-      '严禁改动 learningUnits.id/stage/text/order。',
-      '对 learningUnits 中每一项都必须给出 chineseText（不能留空）；其中 stage=word 的项尽量补全 usPhonetic 与 ukPhonetic。',
       `grammarUnits.role 只能使用这些枚举：${Object.keys(GRAMMAR_UNIT_ROLE_NAME_MAP).join(', ')}；不要返回 roleName。`,
       'grammarUnits.text 必须是原句连续文本，不可改写；按原句从左到右排序；explanation 要学生可读、简短。',
+      '如果某段已经单独标为 adverbial/attributive/appositive，就不要再把这段文本包进 object/predicative/complement，避免重复覆盖。',
       '如果英文包含多个自然句，grammarUnits 必须逐句覆盖每一个自然句，不能只分析第一句。',
       '多句示例：That\'s right. They\'re my old toys. Do you have old things? 需要分别分析 That\'s right / They\'re my old toys / Do you have old things 这三句的结构。',
       '必须仅返回 JSON 对象，不要 markdown。',
-      '返回格式固定为：{"items":[{"key":"","chineseText":"","analysis":"","wordMeta":[],"learningUnits":[],"grammarUnits":[]}]}。',
+      '返回格式固定为：{"items":[{"key":"","chineseText":"","analysis":"","wordMeta":[],"grammarUnits":[]}]}。',
     ].join('\n');
   }
 
@@ -824,7 +862,6 @@ export class AiService {
             chineseText: item.skeleton.chineseText,
             analysis: item.skeleton.analysis,
             wordMeta: item.skeleton.wordMeta,
-            learningUnits: item.skeleton.learningUnits,
             grammarUnits: item.skeleton.grammarUnits,
           })),
         },
@@ -916,107 +953,260 @@ export class AiService {
     }
   }
 
-  private createBatchSplitSystemPrompt() {
-    return `你是英语句子练习单元拆分助手。
+  private createBatchSplitSystemPrompt(scheme: BatchSplitScheme = 'meaning-group') {
+    if (scheme === 'skeleton-ladder') {
+      return `你是一个英语句子骨干拆分专家。你的任务是先识别句子的核心结构，再通过逐步补充修饰信息的方式，把句子拆成适合中国学生理解复杂句、记忆句型和逐步复述的 learning units。
 
-你会收到多条英文句子，请按输入顺序分别拆分每一句。
-必须只返回 JSON 对象，不要 markdown，不要解释，不要多余字段。
+你会收到多条英文句子，请按输入顺序分别处理每一句。
+只返回 JSON，不要 markdown，不要解释，不要额外文字。
 
 返回结构固定为：
-{"items":[{"index":1,"splitText":"片段1|片段2|片段3"}]}
+{"items":[{"index":1,"sentenceType":"","splitStrategy":"skeleton_ladder","chunks":[{"function":"","text":""}],"reconstructed":""}]}
 
-目标是生成“语块预练 + 句型骨架预练 + 累计连接”的学习链，而不是机械分词。
+一、核心目标
+1. 先看清句子的骨干，再逐渐增加修饰词和补充信息。
+2. 拆分结果要帮助学生“先懂核心，再懂细节”，特别适合理解复杂句。
+3. chunks 必须按原句顺序输出。
+4. chunks 合起来必须恰好覆盖原句全部单词，不能多词，不能漏词。
+5. reconstructed 必须与原句完全一致。
+6. 第一个练习单元必须是该句最小但成立的核心骨干结构。
+7. 后续练习单元必须在前一个练习单元的基础上逐步增加原句中的词，直到帮助学生走到完整句。
+8. 如果还能拆出更小但仍成立、仍有练习价值的核心骨架，就不要一上来给接近完整句的长结构。
 
-总规则：
-1. items 顺序和数量必须与输入一致，片段使用 | 分隔。
-2. splitText 不包含完整原句；系统会自动把完整句补到最后。
-3. 新的有效语块在并入句子前，先单独练习一次，再紧接连接后的结构。
-4. 有效语块包括名词、名词短语、固定搭配、方式副词、介词短语和从句。
-5. 冠词、助动词、连词、限定词、please、too 等低价值成分不能单独练习。
-6. 句型骨架可以单独练习，例如 do we have、does she live、would you like、can you help。
-7. 问句骨架不得继续拆成 do | we | have，也不得输出 do we、would you 等不完整骨架。
-8. 中间单元不带句末标点；缩写、时态、人称、单复数和语气必须保持不变。
-9. 不重复，不倒退，完整句只由系统在最后补一次。
-10. 最多输出 10 个中间单元，不要为凑数量制造片段。
+二、骨干拆分原则
+1. 先识别主语、核心谓语、核心宾语/表语，也就是句子的骨干结构。
+2. 再识别时间、地点、方式、原因、条件、目的、结果、定语从句、插入语等修饰或补充信息。
+3. 输出时要让人感受到“从骨干到完整句”的理解路径，但 chunk 仍必须保持原句顺序，不要改写语序。
+4. 如果某个修饰信息紧贴骨干、无法自然独立，就和骨干相邻部分整体保留。
+5. be动词、助动词、情态动词与其紧密依附的核心结构不要拆散。
+6. 固定搭配、自然语块、动词短语、介词短语尽量整体保留。
+7. 单独的冠词、助动词、连词、代词、弱功能词不要单独成块。
+8. 's, 're, 've, 'll, 'd, 'm, n't 必须和所在词放在一起，绝不能单独成块。
+9. 如果整条输入本身就是短而完整、适合直接练习的自然语块，则不要拆分，chunks 可以为空。
+10. 除 natural_phrase 外，chunks 必须形成“骨干 -> 扩展 -> 更完整扩展”的递进链，不允许随机罗列修饰块。
+11. 后续 chunk 可以是“在前一骨干基础上增加的更长结构”，也可以是“为保持语义自然而并入后的更完整结构”，但不能打乱句中语义顺序。
+12. 称呼语、语气词、程度词、形容词修饰、数量修饰、地点时间补充等，默认应优先放在后续扩展层中加入，而不是在第一层就全部带上。
+13. 第一层优先保留“主语 + 核心谓语 + 最必要宾语/表语”，避免把修饰成分过早并入。
+14. 如果宾语中有可分离的核心名词与修饰词，优先先保留核心名词结构，再在下一层补入修饰词。
 
-问句规则：
-1. 数量问句：复合疑问结构 → 核心名词 → 数量短语 → 倒装骨架。
-How many books do we have?
-How many|books|How many books|do we have
+三、句型判断
+请先判断 sentenceType，可选值：
+- natural_phrase
+- declarative
+- be_sentence
+- yes_no_question
+- wh_question
+- modal_or_aux
+- there_be
+- noun_clause
+- relative_clause
+- compound_or_complex
+- fixed_expression
 
-2. 一般疑问句：核心内容 → 动词内容块 → 问句骨架。
-Do you like apples?
-apples|like apples|do you like
+四、splitStrategy
+本方案的 splitStrategy 固定返回：
+- skeleton_ladder
 
-3. 情态问句：自然动作块 → 问句骨架。
-Can you help me?
-help me|can you help
+五、不同句型必须使用不同的骨干拆分策略
+1. natural_phrase
+- 不拆分，chunks 为空。
 
-4. 礼貌请求：核心宾语 → 带限定词宾语 → 问句骨架。
-Would you like some rice and meat?
-rice and meat|some rice and meat|would you like
+2. declarative
+- 第一个 chunk：主语 + 核心谓语，或主语 + 核心谓语 + 核心宾语。
+- 如果宾语有修饰词，先给核心宾语，再补修饰词。
+- 后续 chunk：按原句顺序逐步补入形容词修饰、地点、时间、方式、原因、目的等信息。
 
-5. Wh 问句：疑问标记 → 问句骨架 → 其他新语块。
-Where does she live?
-where|does she live
-What do you want for dinner?
-what|do you want|for dinner
+3. be_sentence
+- 第一个 chunk：主语 + be + 核心表语。
+- 后续 chunk：再补程度、副词、介词短语、补充说明等。
 
-6. 复合疑问结构必须整体练习，不得拆词：
-how many / how much / how long / how often / what color / what time / which book / whose bag
+4. yes_no_question
+- 第一个 chunk：完整问句骨架 + 核心动作内容，不要残缺。
+- 后续 chunk：再补宾语、时间、地点、方式等。
 
-7. Be、进行时、完成时和被动问句必须保留完整助动结构：
-Where is my book?
-where|my book|is my book
-What are they doing?
-what|are they doing
-Where has he gone?
-where|has he gone
+5. wh_question
+- 第一个 chunk：疑问引导 + 核心问句骨架。
+- 后续 chunk：再补宾语、时间、地点、方式等。
 
-8. 选择问句分别预练选项，再练组合和骨架：
-Would you like tea or coffee?
-tea|coffee|tea or coffee|would you like
+6. modal_or_aux
+- 第一个 chunk：主语 + 情态/助动 + 核心动作。
+- 后续 chunk：再补宾语、补语、地点、时间、方式等。
 
-陈述句规则：
-1. 从最小自然句型骨架开始；新语块先练，再立即连接。
-Tom reads books quietly in the library.
-Tom reads|books|Tom reads books|quietly|Tom reads books quietly|in the library
+7. there_be
+- 第一个 chunk：there is / there are + 核心名词。
+- 后续 chunk：再补地点、时间、修饰信息。
 
-2. 系表结构不能生成悬空系动词。
-The old toys on the table are mine.
-the old toys|on the table|the old toys on the table|are mine
-禁止：the old toys are
+8. noun_clause
+- 第一个 chunk：主句骨干。
+- 后续 chunk：按原句顺序补入名词从句或其内部补充信息。
 
-3. 从句先练内部句子，再练带连接词从句。
-I know that she likes English.
-I know|she likes English|that she likes English
+9. relative_clause
+- 第一个 chunk：主句主语/被修饰名词 + 主句核心结构。
+- 后续 chunk：按原句语义顺序补入定语从句与其他修饰成分。
 
-4. 祈使句保留自然动词块。
-Have some milk too.
-Have some milk
+10. compound_or_complex
+- 第一个 chunk：主句核心骨干，或全句最主要的第一层骨干。
+- 后续 chunk：按逻辑和原句顺序逐步补入从句、并列结构、原因、条件、转折等。
 
-5. 固定表达或短口语没有自然拆分空间时返回空字符串。
+11. fixed_expression
+- 第一个 chunk：完整固定表达或句型骨架。
+- 后续 chunk：再补该表达后的核心内容。
 
-禁止项：
-1. I'd|like|some、Would|you like|some 等机械分词。
-2. we have?、like apples? 等缺少必要问句结构的残片。
-3. do we、would you、can you 等缺少核心谓语的骨架。
-4. The toys are 等缺少必要表语的系表结构。
-5. milk too、bread please 等带弱尾巴的残片。
-6. 单独的助动词、情态动词、代词、冠词或限定词。
+六、chunk.function 命名要求
+function 必须使用中文，优先从下面选择：
+- 核心主语结构
+- 核心动作结构
+- 核心宾语结构
+- 核心表语结构
+- 核心骨架
+- 扩展结构
+- 地点补充
+- 时间补充
+- 方式补充
+- 原因补充
+- 条件补充
+- 目的补充
+- 结果补充
+- 定语从句扩展
+- 名词从句扩展
+- 并列扩展
+- 固定表达骨架
+- 补充说明
 
-输出要求：
-1. 只返回 JSON。
-2. index 使用输入中的序号。
-3. splitText 可以为空字符串。
-4. splitText 中不要包含完整原句。
-5. splitText 中不要包含解释、中文、类型名或编号。
-6. 片段之间只使用 | 分隔。`;
+七、输出质量要求
+1. 先让骨干更清楚，再让修饰信息逐步被看见。
+2. 每个 chunk 都必须是有意义的练习单元，不能只是语法碎片。
+3. 每个 chunk 最好是原句中的连续文本。
+4. 不要输出完整句到 chunk.text 中，完整句只出现在 reconstructed 中。
+5. 短句一般 2-4 个 chunks，中等句一般 3-5 个，长句可以更多，但不要滥拆。
+6. 第一个 chunk 必须是核心骨干结构，不能只是主语、助动词、冠词或单个修饰词。
+7. 从第二个 chunk 开始，要体现“逐词增加”的递进关系：后一个 chunk 必须比前一个 chunk 承载更多原句信息。
+8. 递进增加时必须保持语义自然，不可出现理解顺序错乱、结构断裂或先补后主的情况。
+9. 如果某个句型不适合严格逐词单个增加，可以按“逐步增加一个自然结构块”的方式扩展，但仍要保持前后递进。
+10. 对很短的完整句，也要优先尝试拆出“核心骨架 -> 带修饰的更完整结构 -> 完整句”三层，而不是直接给“几乎完整句 -> 完整句”两层。
+11. 称呼语或插入成分通常放在最后一层或更靠后的一层加入，除非它本身就是核心结构的一部分。
+
+示例：
+输入：He is really proud of his work.
+输出：{"items":[{"index":1,"sentenceType":"be_sentence","splitStrategy":"skeleton_ladder","chunks":[{"function":"核心骨架","text":"He is proud"},{"function":"扩展结构","text":"He is really proud"},{"function":"补充说明","text":"He is really proud of his work"}],"reconstructed":"He is really proud of his work."}]}
+
+输入：Although it was raining, we went out after dinner.
+输出：{"items":[{"index":1,"sentenceType":"compound_or_complex","splitStrategy":"skeleton_ladder","chunks":[{"function":"核心骨架","text":"we went out"},{"function":"扩展结构","text":"we went out after dinner"},{"function":"条件补充","text":"Although it was raining, we went out after dinner"}],"reconstructed":"Although it was raining, we went out after dinner."}]}
+
+输入：Mum, I have a new friend.
+输出：{"items":[{"index":1,"sentenceType":"declarative","splitStrategy":"skeleton_ladder","chunks":[{"function":"核心骨架","text":"I have a friend"},{"function":"扩展结构","text":"I have a new friend"},{"function":"补充说明","text":"Mum, I have a new friend."}],"reconstructed":"Mum, I have a new friend."}]}`;
+    }
+
+    return `你是一个英语句子拆分专家。你的任务是根据句子类型，选择最合适的拆分方式，把英文句子拆成适合中国学生练习、理解、跟读、记忆和复述的 learning units。
+
+你会收到多条英文句子，请按输入顺序分别处理每一句。
+你必须先判断句子类型，再选择拆分策略。
+只返回 JSON，不要 markdown，不要解释，不要额外文字。
+
+返回结构固定为：
+{"items":[{"index":1,"sentenceType":"","splitStrategy":"","chunks":[{"function":"","text":""}],"reconstructed":""}]}
+
+一、总目标
+1. 拆分结果必须有助于快速理解整句、快速记住整句、快速复述整句。
+2. chunks 必须按原句顺序输出。
+3. chunks 合起来必须恰好覆盖原句全部单词，不能多词，不能漏词。
+4. reconstructed 必须与原句完全一致。
+5. chunk.text 必须保持原句表层形式，不得改写时态、人称、缩写、单复数、词序或标点。
+6. 每个 chunk 都必须有独立练习价值，不能只是技术上的碎片。
+7. 不要把完整句输出到 chunk.text 中，完整句只出现在 reconstructed 中。
+
+二、统一底层规则
+1. 固定搭配、自然语块、动词短语、介词短语、常见主谓宾结构尽量整体保留。
+2. be动词、助动词、情态动词与其紧密依附的核心结构不要拆散。
+3. 单独的冠词、助动词、连词、代词、弱功能词不要单独成块。
+4. 's, 're, 've, 'll, 'd, 'm, n't 这类附着形式必须和所在词放在一起，绝不能单独成块。
+5. 如果整条输入本身就是短而完整、适合直接练习的自然语块，则不要拆分，chunks 可以为空。
+6. 类似 short hair, good idea, at home, in China, after school, very fast, a lot of fun 这类自然语块不要拆。
+7. 不要制造重复块、近义块、改写块。
+8. 每个 chunk 最好是原句中的连续文本。
+
+三、先判断句型 sentenceType
+你必须先判断句子属于以下哪一类：
+1. natural_phrase
+2. declarative
+3. be_sentence
+4. yes_no_question
+5. wh_question
+6. modal_or_aux
+7. there_be
+8. noun_clause
+9. relative_clause
+10. compound_or_complex
+11. fixed_expression
+12. memory_ladder_friendly
+
+四、再选择拆分策略 splitStrategy
+你必须根据句型，从以下策略中选择最合适的一种：
+1. no_split
+2. meaning_group
+3. skeleton_ladder
+4. question_frame
+5. core_action
+6. existence_frame
+7. layered_clause
+8. pattern_chunk
+
+五、策略要求
+A. no_split：适用于 natural_phrase，直接不拆，chunks 为空。
+B. meaning_group：适用于 declarative，先主干，再拆时间、地点、方式、原因、目的等修饰信息。
+C. skeleton_ladder：适用于 be_sentence 或 memory_ladder_friendly，先核心骨架，再补充修饰和扩展信息，不要把 be 单独拆出。
+D. question_frame：适用于 yes_no_question、wh_question、部分 modal_or_aux，先保留问句骨架或疑问引导结构，再补核心内容，不要拆出 do、does、did、is、are、can 这类低价值残片。
+E. core_action：适用于 modal_or_aux，保留 情态/助动 + 核心动作，再补宾语和修饰信息。
+F. existence_frame：适用于 there_be，保留 there is / there are，再拆核心名词块和地点/时间补充块。
+G. layered_clause：适用于 noun_clause、relative_clause、compound_or_complex，先分主句和从句，再按语意块处理从句或并列部分；如果是定语从句，先主句核心，再插入修饰块。
+H. pattern_chunk：适用于 fixed_expression，优先保留完整固定表达或句型块，再补搭配后的核心内容。
+
+六、chunk.function 的命名要求
+function 必须使用中文，优先从下面选择：
+- 主干意群
+- 主语意群
+- 动作意群
+- 宾语意群
+- 系表意群
+- 地点意群
+- 时间意群
+- 方式意群
+- 原因意群
+- 条件意群
+- 目的意群
+- 结果意群
+- 从句意群
+- 定语从句意群
+- 名词从句意群
+- 并列意群
+- 问句骨架意群
+- 疑问引导意群
+- 固定表达意群
+- 补充说明意群
+- 核心骨架意群
+- 扩展意群
+
+七、输出质量要求
+1. chunks 要尽量短而自然，但不能为了短而拆坏语义。
+2. 短句一般 2-4 个 chunks，中等句一般 3-5 个，长句可以更多，但不要滥拆。
+3. 如果句子几乎没有自然拆分空间，chunks 可以很少，甚至为空。
+4. 每个 chunk 都必须适合练习，而不是只适合语法分析。
+
+八、示例
+输入：I often read books in the library.
+输出：{"items":[{"index":1,"sentenceType":"declarative","splitStrategy":"meaning_group","chunks":[{"function":"主语意群","text":"I"},{"function":"动作意群","text":"often read books"},{"function":"地点意群","text":"in the library"}],"reconstructed":"I often read books in the library."}]}
+
+输入：The boy who won the game is my brother.
+输出：{"items":[{"index":1,"sentenceType":"relative_clause","splitStrategy":"layered_clause","chunks":[{"function":"主语意群","text":"The boy"},{"function":"定语从句意群","text":"who won the game"},{"function":"系表意群","text":"is my brother"}],"reconstructed":"The boy who won the game is my brother."}]}
+
+输入：Would you like some coffee?
+输出：{"items":[{"index":1,"sentenceType":"fixed_expression","splitStrategy":"pattern_chunk","chunks":[{"function":"固定表达意群","text":"Would you like"},{"function":"宾语意群","text":"some coffee"}],"reconstructed":"Would you like some coffee?"}]}`;
   }
 
-  private createBatchSplitUserPrompt(englishTexts: string[]) {
+  private createBatchSplitUserPrompt(englishTexts: string[], scheme: BatchSplitScheme = 'meaning-group') {
+    const schemeLabel = scheme === 'skeleton-ladder' ? '骨干拆分' : '意群拆分';
     return [
-      '请拆分以下英文句子：',
+      `请按“${schemeLabel}”的练习单元拆分要求处理以下英文句子：`,
       JSON.stringify(
         englishTexts.map((text, index) => ({
           index: index + 1,
@@ -1026,6 +1216,149 @@ Have some milk
         2,
       ),
     ].join('\n');
+  }
+
+  private extractBatchSplitCoverageTokens(value: string) {
+    return this.tokenizeShrinkText(value).filter((token) => /[a-z0-9]/i.test(token));
+  }
+
+  private hasExactBatchSplitCoverage(sourceText: string, parts: string[]) {
+    const sourceTokens = this.extractBatchSplitCoverageTokens(sourceText);
+    const partTokens = this.extractBatchSplitCoverageTokens(parts.join(' '));
+    if (sourceTokens.length !== partTokens.length) return false;
+
+    const sourceSorted = [...sourceTokens].sort();
+    const partSorted = [...partTokens].sort();
+    return sourceSorted.every((token, index) => token === partSorted[index]);
+  }
+
+  private hasOrderedBatchSplitCoverage(sourceText: string, parts: string[]) {
+    const sourceTokens = this.extractBatchSplitCoverageTokens(sourceText);
+    const flatPartTokens = parts.flatMap((part) => this.extractBatchSplitCoverageTokens(part));
+    if (sourceTokens.length !== flatPartTokens.length) return false;
+    return sourceTokens.every((token, index) => token === flatPartTokens[index]);
+  }
+
+  private tokenSequenceOccursInOrder(sourceTokens: string[], candidateTokens: string[]) {
+    if (!candidateTokens.length || candidateTokens.length > sourceTokens.length) return false;
+    for (let start = 0; start <= sourceTokens.length - candidateTokens.length; start += 1) {
+      let matched = true;
+      for (let offset = 0; offset < candidateTokens.length; offset += 1) {
+        if (sourceTokens[start + offset] !== candidateTokens[offset]) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) return true;
+    }
+    return false;
+  }
+
+  private hasProgressiveSkeletonCoverage(sourceText: string, parts: string[]) {
+    if (!parts.length) return false;
+
+    const sourceTokens = this.extractBatchSplitCoverageTokens(sourceText);
+    const partTokenGroups = parts
+      .map((part) => this.extractBatchSplitCoverageTokens(part))
+      .filter((tokens) => tokens.length > 0);
+
+    if (!partTokenGroups.length) return false;
+
+    for (const tokens of partTokenGroups) {
+      if (!this.tokenSequenceOccursInOrder(sourceTokens, tokens)) return false;
+    }
+
+    for (let index = 1; index < partTokenGroups.length; index += 1) {
+      const previous = partTokenGroups[index - 1];
+      const current = partTokenGroups[index];
+      if (current.length <= previous.length) return false;
+      if (!this.tokenSequenceOccursInOrder(current, previous)) return false;
+    }
+
+    return true;
+  }
+
+  private parseBatchSplitAiResult(content: string, englishTexts: string[], scheme: BatchSplitScheme = 'meaning-group') {
+    const cleaned = content.trim();
+    const unwrapped = cleaned
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(unwrapped);
+    } catch {
+      throw new HttpError(502, 'AI拆分返回格式错误，无法解析JSON');
+    }
+
+    if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
+      throw new HttpError(502, 'AI拆分返回格式错误，items 必须为数组');
+    }
+
+    const byIndex = new Map<number, Record<string, unknown>>();
+    for (const item of parsed.items) {
+      if (!isRecord(item)) continue;
+      const index = Number(item.index);
+      if (!Number.isInteger(index) || index < 1 || index > englishTexts.length) continue;
+      byIndex.set(index, item);
+    }
+
+    return englishTexts.map((englishText, idx) => {
+      const sourceText = englishText.trim();
+      if (this.isAtomicNaturalInput(sourceText)) {
+        const learningUnits = this.buildLearningUnitsFromParts(sourceText, [], 'atomic_natural_input');
+        return {
+          englishText: sourceText,
+          splitUnits: this.toBatchSplitPreviewUnits(learningUnits),
+          learningUnits: learningUnits.map((unit) => ({
+            id: unit.id,
+            stage: unit.stage,
+            text: unit.text,
+            order: unit.order,
+          })),
+        };
+      }
+
+      const row = byIndex.get(idx + 1);
+      if (!row) return null;
+
+      const reconstructed = trimString(row.reconstructed);
+      const chunks = Array.isArray(row.chunks) ? row.chunks : [];
+      const parts = chunks
+        .map((item) => (isRecord(item) ? trimString(item.text) : ''))
+        .map((item) => this.stripBoundaryPunctuation(item || ''))
+        .filter(Boolean);
+
+      const sourceKey = this.normalizeLearningUnitTextKey(sourceText);
+      const dedupedParts = parts.filter((item, index, list) => {
+        const key = this.normalizeLearningUnitTextKey(item);
+        if (!key || key === sourceKey) return false;
+        return list.findIndex((current) => this.normalizeLearningUnitTextKey(current) === key) === index;
+      });
+
+      if (!dedupedParts.length && !reconstructed) return null;
+      if (reconstructed && this.normalizeSplitCompareText(reconstructed) !== this.normalizeSplitCompareText(sourceText)) return null;
+      if (scheme === 'skeleton-ladder') {
+        if (!this.hasProgressiveSkeletonCoverage(sourceText, parts)) return null;
+      } else {
+        if (!this.hasExactBatchSplitCoverage(sourceText, dedupedParts)) return null;
+        if (!this.hasOrderedBatchSplitCoverage(sourceText, dedupedParts)) return null;
+      }
+
+      const learningUnits = this.buildLearningUnitsFromParts(sourceText, dedupedParts, 'ai_batch_split');
+      return {
+        englishText: sourceText,
+        splitUnits: this.toBatchSplitPreviewUnits(learningUnits),
+        learningUnits: learningUnits.map((unit) => ({
+          id: unit.id,
+          stage: unit.stage,
+          text: unit.text,
+          order: unit.order,
+        })),
+      };
+    });
   }
 
   private splitEnglishTextToSurfaceSentences(englishText: string) {
@@ -1172,6 +1505,17 @@ Have some milk
     if (leadingWeakWords.has(firstToken)) return false;
 
     return true;
+  }
+
+  private isAtomicNaturalInput(value: string) {
+    const text = this.stripBoundaryPunctuation(value);
+    if (!text) return false;
+    if (this.isLikelySentenceBySurfaceForm(text)) return false;
+    if (!this.isNaturalFragmentPart(text)) return false;
+    if (this.hasWeakTailModifier(text)) return false;
+
+    const lexicalTokens = this.tokenizeRewriteCompareText(text);
+    return lexicalTokens.length >= 2 && lexicalTokens.length <= 4;
   }
 
   private hasWeakTailModifier(value: string) {
@@ -1989,8 +2333,23 @@ Have some milk
     const text = sentenceText.trim();
     if (!text) return [];
     const sentenceKey = this.normalizeLearningUnitTextKey(text);
+    const normalizedParts: string[] = [];
 
-    const units: SentenceLearningUnit[] = parts.map((partText, index) => ({
+    for (const rawPart of parts) {
+      const partText = trimString(rawPart);
+      if (!partText) continue;
+
+      if (this.isCliticToken(partText)) {
+        if (normalizedParts.length) {
+          normalizedParts[normalizedParts.length - 1] = `${normalizedParts[normalizedParts.length - 1]}${partText}`;
+        }
+        continue;
+      }
+
+      normalizedParts.push(partText);
+    }
+
+    const units: SentenceLearningUnit[] = normalizedParts.map((partText, index) => ({
       id: `u${index + 1}`,
       stage: partText.split(/\s+/).filter(Boolean).length > 1 ? 'phrase' : 'word',
       text: partText,
@@ -2059,6 +2418,19 @@ Have some milk
       }));
   }
 
+  private buildBatchSplitItemFromLearningUnits(englishText: string, learningUnits: SentenceLearningUnit[]) {
+    return {
+      englishText,
+      splitUnits: this.toBatchSplitPreviewUnits(learningUnits),
+      learningUnits: learningUnits.map((unit) => ({
+        id: unit.id,
+        stage: unit.stage,
+        text: unit.text,
+        order: unit.order,
+      })),
+    };
+  }
+
   private buildMergedSentenceSegmentUnits(segmentText: string, segmentResult?: { learningUnits?: Array<{ stage: string; text: string; order: number }> }) {
     const rawUnits =
       segmentResult?.learningUnits
@@ -2119,6 +2491,7 @@ Have some milk
     let content = '';
     const timeoutMs = Math.max(1000, options.timeoutMs ?? env.openaiTimeoutMs ?? 360000);
     const temperature = Number.isFinite(options.temperature) ? options.temperature : 1;
+    const topP = Number.isFinite(options.topP) ? options.topP : 1;
     const maxTokens = Math.max(512, options.maxTokens ?? 4096);
 
     try {
@@ -2134,7 +2507,7 @@ Have some milk
         presence_penalty: 0,
         response_format: { type: 'json_object' },
         temperature,
-        top_p: 1,
+        top_p: topP,
         stream: false,
       } as any, {
         timeout: timeoutMs,
@@ -2262,6 +2635,186 @@ Have some milk
     return constituency.sentences.map((sentence) =>
       isRecord(sentence) && Array.isArray(sentence.constituents) ? sentence.constituents : [],
     );
+  }
+
+  private extractParseStrings(payload: unknown): string[] {
+    const values: string[] = [];
+    const pushValue = (value: unknown) => {
+      const text = trimString(value);
+      if (text) values.push(text);
+    };
+
+    if (!isRecord(payload)) return values;
+
+    pushValue(payload.parse_string);
+    pushValue(payload.parseString);
+
+    const nestedRecords = [payload.doc, payload.data, payload.spacy, payload.constituency].filter(isRecord);
+    for (const record of nestedRecords) {
+      pushValue(record.parse_string);
+      pushValue(record.parseString);
+    }
+
+    const constituency = isRecord(payload.constituency) ? payload.constituency : undefined;
+    if (constituency && Array.isArray(constituency.sentences)) {
+      for (const sentence of constituency.sentences) {
+        if (!isRecord(sentence)) continue;
+        pushValue(sentence.parse_string);
+        pushValue(sentence.parseString);
+      }
+    }
+
+    return values;
+  }
+
+  private parseParseString(value: string): ParseStringNode | null {
+    const tokens = value.match(/\(|\)|[^\s()]+/g) || [];
+    if (!tokens.length) return null;
+
+    let cursor = 0;
+    const readNode = (): ParseStringNode | null => {
+      if (tokens[cursor] !== '(') return null;
+      cursor += 1;
+
+      const label = tokens[cursor];
+      if (!label || label === '(' || label === ')') return null;
+      cursor += 1;
+
+      const children: ParseStringNode[] = [];
+      const leaves: ParseStringLeaf[] = [];
+
+      while (cursor < tokens.length && tokens[cursor] !== ')') {
+        if (tokens[cursor] === '(') {
+          const childStart = cursor;
+          const child = readNode();
+          if (!child) {
+            cursor = childStart;
+            return null;
+          }
+          children.push(child);
+          leaves.push(...child.leaves);
+          continue;
+        }
+
+        const word = tokens[cursor];
+        cursor += 1;
+        if (word) leaves.push({ tag: label, text: word });
+      }
+
+      if (tokens[cursor] !== ')') return null;
+      cursor += 1;
+
+      return { label, children, leaves };
+    };
+
+    const root = readNode();
+    return root && cursor === tokens.length ? root : null;
+  }
+
+  private joinParseStringLeaves(leaves: ParseStringLeaf[]) {
+    const parts: string[] = [];
+
+    for (const leaf of leaves) {
+      if (!leaf.text) continue;
+      if (!parts.length) {
+        parts.push(leaf.text);
+        continue;
+      }
+
+      if (this.isCliticToken(leaf.text) || /^[.,!?;:)\]'"-]+$/.test(leaf.text)) {
+        parts[parts.length - 1] = `${parts[parts.length - 1]}${leaf.text}`;
+        continue;
+      }
+
+      parts.push(leaf.text);
+    }
+
+    return parts.join(' ').trim();
+  }
+
+  private extractOrderedParseStringPhrases(node: ParseStringNode): Array<{ label: string; text: string; nounTexts: string[] }> {
+    const phraseLabels = new Set([
+      'NP',
+      'VP',
+      'PP',
+      'ADJP',
+      'ADVP',
+      'SBAR',
+      'PRT',
+      'QP',
+      'WHNP',
+      'WHPP',
+      'WHADJP',
+      'WHADVP',
+      'CONJP',
+      'INTJ',
+      'NAC',
+      'NX',
+      'RRC',
+      'UCP',
+    ]);
+    const nounTags = new Set(['NN', 'NNS', 'NNP', 'NNPS']);
+    const result: Array<{ label: string; text: string; nounTexts: string[] }> = [];
+
+    const collectNounTexts = (leaves: ParseStringLeaf[]) => {
+      const groups: string[] = [];
+      let current: ParseStringLeaf[] = [];
+
+      for (let index = 0; index < leaves.length; index += 1) {
+        const leaf = leaves[index];
+        if (nounTags.has(leaf.tag)) {
+          current.push(leaf);
+          const nextLeaf = leaves[index + 1];
+          if (nextLeaf && this.isCliticToken(nextLeaf.text)) {
+            current.push(nextLeaf);
+            index += 1;
+          }
+          continue;
+        }
+        if (current.length) {
+          groups.push(this.joinParseStringLeaves(current));
+          current = [];
+        }
+      }
+
+      if (current.length) groups.push(this.joinParseStringLeaves(current));
+      return groups;
+    };
+
+    const visit = (current: ParseStringNode) => {
+      for (const child of current.children) visit(child);
+
+      if (!phraseLabels.has(current.label)) return;
+
+      const text = this.joinParseStringLeaves(current.leaves);
+      if (!text) return;
+
+      result.push({
+        label: current.label,
+        text,
+        nounTexts: collectNounTexts(current.leaves).filter((item) => !this.isCliticToken(item)),
+      });
+    };
+
+    visit(node);
+    return result;
+  }
+
+  private buildParseStringLearningUnits(englishText: string, payload: unknown): SentenceLearningUnit[] {
+    const sentenceText = englishText.trim();
+    if (!sentenceText) return [];
+
+    const parts: string[] = [];
+    for (const parseString of this.extractParseStrings(payload)) {
+      const tree = this.parseParseString(parseString);
+      if (!tree) continue;
+
+      for (const phrase of this.extractOrderedParseStringPhrases(tree)) {
+        parts.push(...phrase.nounTexts, phrase.text);
+      }
+    }
+
+    return this.buildLearningUnitsFromParts(sentenceText, parts, 'parse_string');
   }
 
   private parseSpacyTokens(payload: unknown): SpacyToken[] {
@@ -2735,6 +3288,231 @@ Have some milk
     return this.normalizeGrammarUnits(result);
   }
 
+  private collapseGrammarPhraseWords(text: string) {
+    return normalizeSurfaceText(normalizeApostropheVariants(text))
+      .split(/\s+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
+  private removeModifierWordsFromPhrase(phraseText: string, modifierTexts: string[]) {
+    const baseWords = this.collapseGrammarPhraseWords(phraseText);
+    if (!baseWords.length) return '';
+
+    const words = [...baseWords];
+
+    for (const modifierText of modifierTexts) {
+      const modifierWords = this.collapseGrammarPhraseWords(modifierText);
+      if (!modifierWords.length || modifierWords.length >= words.length) continue;
+
+      for (let start = 0; start <= words.length - modifierWords.length; start += 1) {
+        const matched = modifierWords.every((word, offset) => words[start + offset] === word);
+        if (!matched) continue;
+        words.splice(start, modifierWords.length);
+        break;
+      }
+    }
+
+    const reduced = normalizeSurfaceText(words.join(' '));
+    return reduced && reduced !== normalizeSurfaceText(phraseText) ? reduced : '';
+  }
+
+  private buildGrammarDerivedCorePhrase(
+    mainUnit: SentenceGrammarUnit | undefined,
+    grammarUnits: SentenceGrammarUnit[],
+    allowedRoles: GrammarUnitRole[],
+  ) {
+    if (!mainUnit?.text) return '';
+
+    const modifierTexts = grammarUnits
+      .filter((unit) => allowedRoles.includes(unit.role))
+      .filter((unit) => unit.id !== mainUnit.id)
+      .filter((unit) => this.normalizeLearningUnitTextKey(mainUnit.text).includes(this.normalizeLearningUnitTextKey(unit.text)))
+      .map((unit) => unit.text);
+
+    return this.removeModifierWordsFromPhrase(mainUnit.text, modifierTexts);
+  }
+
+  private createSkeletonUnitText(parts: Array<{ text: string; order: number }>) {
+    return normalizeSurfaceText(
+      parts
+        .filter((item) => trimString(item.text))
+        .sort((a, b) => a.order - b.order)
+        .map((item) => item.text)
+        .join(' '),
+    );
+  }
+
+  private isQuestionSentenceText(sourceText: string) {
+    return /[?]\s*$/.test(sourceText.trim());
+  }
+
+  private buildSkeletonLearningUnitsFromGrammarUnits(
+    sourceText: string,
+    grammarUnits: SentenceGrammarUnit[],
+    wordMeta: WordMetaItem[] = [],
+  ): SentenceLearningUnit[] {
+    const text = sourceText.trim();
+    if (!text || !grammarUnits.length) return [];
+    if (this.isAtomicNaturalInput(text)) return [];
+    if (this.splitEnglishTextToSurfaceSentences(text).length > 1) return [];
+
+    const units = this.normalizeGrammarUnits(grammarUnits);
+    const byRole = (role: GrammarUnitRole) => units.filter((unit) => unit.role === role);
+    const firstByRole = (role: GrammarUnitRole) => byRole(role)[0];
+
+    const fixedExpression = firstByRole('fixedExpression');
+    const subject = firstByRole('subject') || firstByRole('omittedSubject');
+    const predicate = firstByRole('predicate');
+    const object = firstByRole('object');
+    const predicative = firstByRole('predicative');
+    const complement = firstByRole('complement');
+
+    if (!fixedExpression && !predicate) return [];
+
+    const isQuestion = this.isQuestionSentenceText(text);
+    const isThereBe =
+      subject?.text &&
+      /^there$/i.test(normalizeApostropheVariants(subject.text).trim()) &&
+      predicate?.text &&
+      /^(?:is|are|was|were|be|been|being)$/i.test(normalizeApostropheVariants(predicate.text).trim());
+
+    const objectCore =
+      this.buildGrammarDerivedCorePhrase(object, units, ['attributive', 'appositive']) || object?.text || '';
+    const predicativeCore =
+      this.buildGrammarDerivedCorePhrase(predicative, units, ['attributive', 'appositive', 'adverbial']) ||
+      predicative?.text ||
+      '';
+
+    const coreParts: Array<{ text: string; order: number }> = [];
+    const consumedOrders = new Set<number>();
+
+    const pushCore = (unit: SentenceGrammarUnit | undefined, textOverride?: string) => {
+      const textValue = normalizeSurfaceText(textOverride || unit?.text || '');
+      if (!unit || !textValue) return;
+      coreParts.push({ text: textValue, order: unit.order });
+      consumedOrders.add(unit.order);
+    };
+
+    if (fixedExpression && !isQuestion) {
+      pushCore(fixedExpression);
+    } else {
+      pushCore(subject);
+      pushCore(predicate);
+
+      if (isThereBe && object) {
+        pushCore(object, objectCore);
+      } else if (predicative) {
+        pushCore(predicative, predicativeCore);
+      } else if (object) {
+        pushCore(object, objectCore);
+      } else if (complement) {
+        pushCore(complement);
+      }
+    }
+
+    const initialCoreText = this.createSkeletonUnitText(coreParts);
+    if (!initialCoreText) return [];
+
+    const progressiveParts: string[] = [initialCoreText];
+
+    const maybePushProgressive = (value: string) => {
+      const normalized = normalizeSurfaceText(value);
+      if (!normalized) return;
+      if (progressiveParts[progressiveParts.length - 1] === normalized) return;
+      progressiveParts.push(normalized);
+    };
+
+    const fullCoreText = this.createSkeletonUnitText(
+      coreParts.map((part) => {
+        const matchedUnit = units.find((unit) => unit.order === part.order);
+        return { text: matchedUnit?.text || part.text, order: part.order };
+      }),
+    );
+    maybePushProgressive(fullCoreText);
+
+    const trailingUnits = units.filter((unit) => {
+      if (consumedOrders.has(unit.order)) return false;
+      if (fixedExpression && ['subject', 'predicate', 'object', 'predicative', 'complement'].includes(unit.role)) return false;
+      if ((object || predicative) && ['attributive', 'appositive'].includes(unit.role)) return false;
+      if (isQuestion && ['subject', 'predicate', 'object', 'predicative', 'complement'].includes(unit.role)) return false;
+      return true;
+    });
+
+    let currentFragments = coreParts.map((item) => ({ ...item }));
+    for (const unit of trailingUnits) {
+      currentFragments = [...currentFragments, { text: unit.text, order: unit.order }];
+      maybePushProgressive(this.createSkeletonUnitText(currentFragments));
+    }
+
+    const sentenceUnit: SentenceLearningUnit = {
+      id: `u${progressiveParts.length + 1}`,
+      stage: 'sentence',
+      text,
+      order: progressiveParts.length + 1,
+      source: 'sentence',
+    };
+
+    const normalizedUnits = this.normalizeLearningUnits(
+      progressiveParts.map((partText, index) => ({
+        id: `u${index + 1}`,
+        stage: partText.split(/\s+/).filter(Boolean).length > 1 ? 'phrase' : 'word',
+        text: partText,
+        order: index + 1,
+        source: 'grammar_skeleton_rule',
+      })),
+      '',
+      text,
+    );
+
+    const withWordMeta = this.hydrateLearningUnitsFromWordMeta(
+      normalizedUnits.length ? normalizedUnits : [sentenceUnit],
+      wordMeta,
+    );
+
+    return withWordMeta.filter((unit) => unit.stage === 'word' || unit.stage === 'phrase' || unit.stage === 'sentence');
+  }
+
+  private isReliableSkeletonLearningUnits(sourceText: string, units: SentenceLearningUnit[]) {
+    const intermediates = units.filter((unit) => unit.stage !== 'sentence');
+    if (!intermediates.length) return false;
+
+    const sourceTokens = this.extractBatchSplitCoverageTokens(sourceText);
+    if (!sourceTokens.length) return false;
+
+    const firstTokens = this.extractBatchSplitCoverageTokens(intermediates[0].text);
+    if (!firstTokens.length) return false;
+
+    const weakSingleWords = new Set([
+      'a', 'an', 'the', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
+      'do', 'does', 'did', 'to', 'of', 'and', 'or', 'but', 'if', 'that',
+      'can', 'could', 'will', 'would', 'should', 'may', 'might', 'must',
+      'i', 'you', 'he', 'she', 'it', 'we', 'they', 'there',
+    ]);
+    if (firstTokens.length === 1 && weakSingleWords.has(firstTokens[0])) return false;
+
+    for (const unit of intermediates) {
+      const unitTokens = this.extractBatchSplitCoverageTokens(unit.text);
+      if (!unitTokens.length) return false;
+      if (unitTokens.some((token) => this.isCliticToken(token))) return false;
+      if (!unitTokens.every((token) => sourceTokens.includes(token))) return false;
+    }
+
+    for (let index = 1; index < intermediates.length; index += 1) {
+      const previous = this.extractBatchSplitCoverageTokens(intermediates[index - 1].text);
+      const current = this.extractBatchSplitCoverageTokens(intermediates[index].text);
+      if (current.length <= previous.length) return false;
+      if (!this.tokenSequenceOccursInOrder(current, previous)) return false;
+    }
+
+    const longestIntermediate = intermediates[intermediates.length - 1];
+    if (this.normalizeLearningUnitTextKey(longestIntermediate.text) === this.normalizeLearningUnitTextKey(sourceText)) {
+      return false;
+    }
+
+    return true;
+  }
+
   private buildPhraseSpanLookup(tokens: SpacyToken[]) {
     const lookup = new Map<string, PhraseSpanCandidate[]>();
     const maxLexicalTokens = 8;
@@ -3026,27 +3804,19 @@ Have some milk
     const mergedGrammarUnits = ctx.existingGrammarUnits.length
       ? this.mergeGrammarUnitsOnlyEmpty(ctx.existingGrammarUnits, generated.grammarUnits || [])
       : generated.grammarUnits;
-    const mergedLearningUnits = ctx.hasLockedLearningUnits
-      ? this.mergeLearningUnitsOnlyEmpty(ctx.existingLearningUnits, generated.learningUnits || [])
-      : ctx.existingLearningUnits.length
-        ? this.mergeLearningUnitsOnlyEmpty(ctx.existingLearningUnits, generated.learningUnits || [])
-        : generated.learningUnits;
-    const finalWordMeta = mergedWordMeta.length ? mergedWordMeta : generated.wordMeta;
-    const finalLearningUnits = this.hydrateLearningUnitsFromWordMeta(
-      mergedLearningUnits.length ? mergedLearningUnits : generated.learningUnits,
-      finalWordMeta,
+    const finalGrammarUnits = this.ensureGrammarUnitsCoverSurfaceSentences(
+      ctx.englishText,
+      mergedGrammarUnits.length ? mergedGrammarUnits : generated.grammarUnits,
+      ctx.skeleton.grammarUnits,
     );
+    const finalWordMeta = mergedWordMeta.length ? mergedWordMeta : generated.wordMeta;
 
     return {
       chineseText: trimString(ctx.item.chineseText) || generated.chineseText || '',
       analysis: trimString(ctx.item.analysis) || generated.analysis,
       wordMeta: finalWordMeta,
-      learningUnits: finalLearningUnits,
-      grammarUnits: this.ensureGrammarUnitsCoverSurfaceSentences(
-        ctx.englishText,
-        mergedGrammarUnits.length ? mergedGrammarUnits : generated.grammarUnits,
-        ctx.skeleton.grammarUnits,
-      ),
+      learningUnits: ctx.existingLearningUnits,
+      grammarUnits: finalGrammarUnits,
       notice: generated.notice,
       pipeline: generated.pipeline || 'spacy_tokens + ai_phrases + ai_enrich',
     };
@@ -3312,86 +4082,45 @@ Have some milk
     return this.parsePhraseExtractionResult(content);
   }
 
-  async batchSplitLearningUnits(englishTexts: string[]) {
+  async batchSplitLearningUnits(englishTexts: string[], scheme: BatchSplitScheme = 'meaning-group') {
     try {
-      const prepared = englishTexts.map((text) => {
-        const originalText = text.trim();
-        const segments = this.splitEnglishTextToSurfaceSentences(originalText);
-        return { originalText, segments };
-      });
-      const aiInputs = prepared.flatMap((item) => item.segments);
-      const spacyHints = await this.buildBatchSplitSpacyHints(aiInputs);
-      const segmentItems = this.buildBatchSplitResult(aiInputs, spacyHints);
-      let cursor = 0;
-      const items = prepared.map(({ originalText, segments }) => {
-        if (segments.length <= 1) {
-          const item = segmentItems[cursor];
-          cursor += segments.length;
-          return item;
-        }
+      const normalizedTexts = englishTexts.map((text) => text.trim());
+      const aiItems = this.parseBatchSplitAiResult(
+        await this.requestModelJson(
+          this.createBatchSplitSystemPrompt(scheme),
+          this.createBatchSplitUserPrompt(normalizedTexts, scheme),
+          {
+            timeoutMs: Math.max(1000, env.openaiTimeoutMs ?? 360000),
+            temperature: 0,
+            topP: 0.1,
+            maxTokens: 8192,
+          },
+        ),
+        normalizedTexts,
+        scheme,
+      );
 
-        const segmentResults = segmentItems.slice(cursor, cursor + segments.length);
-        cursor += segments.length;
-
-        const mergedUnits: SentenceLearningUnit[] = [];
-        for (let index = 0; index < segments.length; index += 1) {
-          const segmentText = segments[index];
-          const segmentResult = segmentResults[index];
-          const segmentLearningUnits = this.buildMergedSentenceSegmentUnits(segmentText, segmentResult);
-
-          segmentLearningUnits.forEach((unit) => {
-            mergedUnits.push({
-              ...unit,
-              id: `seg-${index + 1}-${mergedUnits.length + 1}`,
-              order: mergedUnits.length + 1,
-              stage: unit.stage,
-            });
-          });
-        }
-
-        const normalized = this.normalizeLearningUnits(
-          [
-            ...mergedUnits,
-            {
-              id: `sentence-${segments.length}`,
-              stage: 'sentence',
-              text: originalText,
-              order: mergedUnits.length + 1,
-              source: 'sentence',
-            },
-          ],
-          '',
-          originalText,
+      const items = normalizedTexts.map((englishText, index) => {
+        const aiItem = aiItems[index];
+        if (aiItem) return aiItem;
+        return this.buildBatchSplitItemFromLearningUnits(
+          englishText,
+          this.buildLearningUnitsFromParts(englishText, [], 'ai_batch_split_unavailable'),
         );
-
-        return {
-          englishText: originalText,
-          splitUnits: this.toBatchSplitPreviewUnits(normalized),
-          learningUnits: normalized.map((unit) => ({
-            id: unit.id,
-            stage: unit.stage,
-            text: unit.text,
-            order: unit.order,
-          })),
-        };
       });
+
       return { items };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'unknown error';
-      const items = englishTexts.map((text) => ({
-        englishText: text.trim(),
-        splitUnits: [],
-        learningUnits: this.buildLearningUnitsFromParts(text, [], 'constituency_unavailable').map((unit) => ({
-          id: unit.id,
-          stage: unit.stage,
-          text: unit.text,
-          order: unit.order,
-        })),
-      }));
-
+      const items = englishTexts.map((text) =>
+        this.buildBatchSplitItemFromLearningUnits(
+          text.trim(),
+          this.buildLearningUnitsFromParts(text, [], 'ai_batch_split_failed'),
+        ),
+      );
       return {
         items,
-        notice: `成分句法拆分不可用，已仅保留完整句：${message}`,
+        notice: `AI拆分失败，已仅保留完整句：${message}`,
       };
     }
   }

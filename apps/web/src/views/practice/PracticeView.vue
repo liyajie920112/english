@@ -2333,6 +2333,7 @@ onBeforeUnmount(() => {
       :threshold-options="practiceThresholdOptions"
       :font-family="fontFamily"
       :progress-percent="progressPercent"
+      :show-segmented-setting="false"
       @open-exit="openExitPrompt"
       @switch-mode="requestPracticeModeSwitch"
       @open-content="openLearningContent"

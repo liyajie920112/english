@@ -8,6 +8,10 @@ function normalizeApostrophes(value: string) {
 }
 
 function isWordCharacter(value: string | undefined) {
+  return Boolean(value && /[\p{L}\p{N}]/u.test(value));
+}
+
+function isTokenCharacter(value: string | undefined) {
   return Boolean(value && /[\p{L}\p{N}']/u.test(value));
 }
 
@@ -55,4 +59,31 @@ export function findFlexibleTextRange(source: string, needle: string, start = 0)
     }
   }
   return null;
+}
+
+export function findAllFlexibleTextRanges(source: string, needle: string) {
+  const ranges: TextRange[] = [];
+  let cursor = 0;
+
+  while (cursor <= source.length) {
+    const range = findFlexibleTextRange(source, needle, cursor);
+    if (!range) break;
+    ranges.push(range);
+    cursor = Math.max(range.end, cursor + 1);
+  }
+
+  return ranges;
+}
+
+export function hasStrictTokenBoundaries(source: string, needle: string, range: TextRange) {
+  const normalizedSource = normalizeApostrophes(source);
+  const normalizedNeedle = normalizeApostrophes(needle).trim();
+  const first = normalizedNeedle[0];
+  const last = normalizedNeedle[normalizedNeedle.length - 1];
+  const requiresStartBoundary = Boolean(first && /[\p{L}\p{N}]/u.test(first));
+  const requiresEndBoundary = Boolean(last && /[\p{L}\p{N}]/u.test(last));
+
+  if (requiresStartBoundary && isTokenCharacter(normalizedSource[range.start - 1])) return false;
+  if (requiresEndBoundary && isTokenCharacter(normalizedSource[range.end])) return false;
+  return true;
 }

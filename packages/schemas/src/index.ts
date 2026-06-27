@@ -487,6 +487,7 @@ export const grammarUnitSchema = z
     text: requiredString('文本', 500),
     chineseText: optionalTrimmedString('中文释义', 500),
     explanation: optionalTrimmedString('说明', 1000),
+    occurrence: nonNegativeInt('出现次数序号').optional(),
     order: nonNegativeInt('排序'),
   })
   .strict();

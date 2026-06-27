@@ -16,6 +16,7 @@ function createUnit(): GrammarUnit {
     text: '',
     chineseText: '',
     explanation: '',
+    occurrence: undefined,
     order,
   };
 }
@@ -50,6 +51,41 @@ function moveRow(index: number, direction: -1 | 1) {
   next.splice(targetIndex, 0, row);
   normalizeOrders(next);
 }
+
+function normalizeText(value?: string | null) {
+  return String(value || '')
+    .trim()
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+const duplicateCountMap = computed(() => {
+  const map = new Map<string, number>();
+  rows.value.forEach((item) => {
+    const key = normalizeText(item.text);
+    if (!key) return;
+    map.set(key, (map.get(key) || 0) + 1);
+  });
+  return map;
+});
+
+function isDuplicateText(text?: string | null) {
+  const key = normalizeText(text);
+  return Boolean(key && (duplicateCountMap.value.get(key) || 0) > 1);
+}
+
+function suggestedOccurrence(index: number) {
+  const current = rows.value[index];
+  const key = normalizeText(current?.text);
+  if (!key) return null;
+
+  let occurrence = 0;
+  for (let i = 0; i <= index; i += 1) {
+    if (normalizeText(rows.value[i]?.text) === key) occurrence += 1;
+  }
+  return occurrence || null;
+}
 </script>
 
 <template>
@@ -79,10 +115,22 @@ function moveRow(index: number, direction: -1 | 1) {
             <NFormItem label="英文片段">
               <NInput v-model:value="item.text" placeholder="必须是原句中的连续文本" />
             </NFormItem>
+            <NFormItem label="第几次出现">
+              <NInputNumber
+                v-model:value="item.occurrence"
+                :min="1"
+                clearable
+                placeholder="留空时按顺序匹配"
+              />
+            </NFormItem>
             <NFormItem label="中文含义">
               <NInput v-model:value="item.chineseText" placeholder="中文含义" />
             </NFormItem>
           </div>
+          <p v-if="isDuplicateText(item.text)" class="grammar-occurrence-hint">
+            当前文本在句中重复出现，建议填写“第几次出现”。
+            <span v-if="suggestedOccurrence(index)">按当前顺序可先填 {{ suggestedOccurrence(index) }}。</span>
+          </p>
           <NFormItem label="教学说明">
             <NInput v-model:value="item.explanation" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" placeholder="简短说明该结构在句中的作用" />
           </NFormItem>
@@ -115,7 +163,8 @@ function moveRow(index: number, direction: -1 | 1) {
 .grammar-order span { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 11px; background: #eaf4ff; color: var(--admin-blue); font-weight: 800; }
 .grammar-order b { color: var(--admin-muted); font-size: 12px; font-weight: 600; line-height: 1.35; }
 .grammar-fields { display: grid; gap: 10px; }
-.grammar-top-grid { display: grid; grid-template-columns: 170px minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 10px; }
+.grammar-top-grid { display: grid; grid-template-columns: 170px minmax(0, 1fr) 160px minmax(0, 0.9fr); gap: 10px; }
+.grammar-occurrence-hint { margin: -4px 0 0; color: var(--admin-muted); font-size: 12px; line-height: 1.5; }
 .row-actions { position: absolute; top: 12px; right: 12px; display: flex; gap: 4px; }
 .visual-empty { display: grid; min-height: 260px; place-items: center; align-content: center; gap: 10px; border-radius: 14px; background: var(--admin-surface-soft); color: var(--admin-muted); text-align: center; }
 .visual-empty p { margin: 0; }

@@ -35,6 +35,8 @@ interface EditorState {
   grammarUnits: GrammarUnit[];
 }
 
+type BatchSplitScheme = 'meaning-group' | 'skeleton-ladder';
+
 const route = useRoute();
 const message = useMessage();
 const queryClient = useQueryClient();
@@ -45,6 +47,7 @@ const batchVisible = ref(false);
 const batchInput = ref('');
 const batchSplitTexts = ref<string[]>([]);
 const batchSplitting = ref(false);
+const batchSplitScheme = ref<BatchSplitScheme>('meaning-group');
 const batchInputScrollTop = ref(0);
 const selectedBatchGroupIndexes = ref<number[]>([]);
 const selectedSentenceGroupIndexes = ref<number[]>([]);
@@ -142,6 +145,22 @@ const batchGroups = computed(() => {
   }
   return groups;
 });
+const batchSplitSchemeOptions: Array<{
+  value: BatchSplitScheme;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'meaning-group',
+    label: '意群拆分',
+    description: '按自然语意块断句，适合理解、跟读和顺序复述。',
+  },
+  {
+    value: 'skeleton-ladder',
+    label: '骨干拆分',
+    description: '先识别句子核心结构，再逐步补充修饰信息，适合理解复杂句。',
+  },
+];
 const ttsPrewarmRows = computed(() => {
   const rows: Array<{
     key: string;
@@ -283,6 +302,7 @@ function cleanGrammarUnits(value: GrammarUnit[]) {
       text: item.text.trim(),
       chineseText: trimOptional(item.chineseText),
       explanation: trimOptional(item.explanation),
+      occurrence: item.occurrence && item.occurrence > 0 ? item.occurrence : undefined,
       order: index + 1,
     }))
     .filter((item) => item.text);
@@ -700,7 +720,6 @@ const aiBatchMutation = useMutation({
         chineseText: item.chineseText || '',
         analysis: item.analysis || '',
         wordMeta: item.wordMeta || [],
-        learningUnits: cleanLearningUnitsForAiRefresh(item.learningUnits || []),
         grammarUnits: item.grammarUnits || [],
       }));
 
@@ -712,7 +731,6 @@ const aiBatchMutation = useMutation({
             chineseText: item.data?.chineseText,
             analysis: item.data?.analysis,
             wordMeta: item.data?.wordMeta,
-            learningUnits: item.data?.learningUnits,
             grammarUnits: item.data?.grammarUnits,
           }),
         ),
@@ -911,7 +929,7 @@ async function runBatchSplit() {
       const lines = group.lineIndexes.map((index) => batchLines.value[index]).filter(Boolean);
       if (!lines.length) continue;
 
-      const result = await aiApi.batchSplitLearningUnits(lines);
+      const result = await aiApi.batchSplitLearningUnits(lines, batchSplitScheme.value);
       group.lineIndexes.forEach((sourceIndex, targetIndex) => {
         const line = batchLines.value[sourceIndex];
         const item = result.items[targetIndex];
@@ -1146,6 +1164,25 @@ watch(
     </div>
 
     <NModal v-model:show="batchVisible" preset="card" title="批量录入句子" class="batch-modal">
+      <div class="batch-scheme-panel">
+        <div class="batch-scheme-header">
+          <span class="batch-group-label">拆分方案</span>
+          <small>选择 AI 拆句方式后，再对勾选分组执行拆分。</small>
+        </div>
+        <div class="batch-scheme-list">
+          <button
+            v-for="option in batchSplitSchemeOptions"
+            :key="option.value"
+            type="button"
+            class="batch-scheme-card"
+            :class="{ active: batchSplitScheme === option.value }"
+            @click="batchSplitScheme = option.value"
+          >
+            <strong>{{ option.label }}</strong>
+            <p>{{ option.description }}</p>
+          </button>
+        </div>
+      </div>
       <div class="batch-group-toolbar">
         <div class="batch-group-toolbar-left">
           <span class="batch-group-label">AI拆分分组（每组5句）</span>
@@ -1381,6 +1418,57 @@ watch(
   background: var(--admin-surface);
 }
 .batch-modal { width: min(1080px, 94vw); }
+.batch-scheme-panel {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--admin-border);
+  border-radius: 12px;
+  background: var(--admin-surface-soft);
+}
+.batch-scheme-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.batch-scheme-header small {
+  color: var(--admin-muted);
+  font-size: 12px;
+}
+.batch-scheme-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.batch-scheme-card {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  border: 1px solid var(--admin-border);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--admin-text);
+  padding: 12px 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+}
+.batch-scheme-card strong { font-size: 14px; }
+.batch-scheme-card p {
+  margin: 0;
+  color: var(--admin-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.batch-scheme-card:hover {
+  border-color: color-mix(in srgb, var(--admin-blue) 44%, var(--admin-border));
+}
+.batch-scheme-card.active {
+  border-color: var(--admin-blue);
+  background: #f2f9ff;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--admin-blue) 10%, transparent);
+}
 .batch-group-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .batch-group-toolbar-left { display: flex; align-items: center; gap: 10px; }
 .batch-group-label { color: var(--admin-muted); font-size: 12px; font-weight: 600; }
@@ -1485,7 +1573,7 @@ watch(
 .tts-select-type { color: var(--admin-blue); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .tts-select-head small { color: var(--admin-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tts-select-content p { margin: 4px 0 0; line-height: 1.45; word-break: break-word; }
-@media (max-width: 1180px) { .workspace, .tab-grid, .batch-layout { grid-template-columns: 1fr; } .batch-center { justify-content: center; } }
+@media (max-width: 1180px) { .workspace, .tab-grid, .batch-layout, .batch-scheme-list { grid-template-columns: 1fr; } .batch-center { justify-content: center; } }
 @media (max-width: 760px) {
   .tts-config-grid { grid-template-columns: 1fr; }
 }

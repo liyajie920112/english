@@ -5,7 +5,7 @@ import type { CSSProperties } from 'vue';
 import type { GrammarUnit } from '../../../api/types';
 import type { PracticeAnswerDisplayStyle } from '../../../composables/usePracticeSettings';
 import { resolveGrammarRoleName, resolveGrammarRoleStyle } from '../../../config/linguistics';
-import { findFlexibleTextRange } from '../utils/grammarTextRange';
+import { buildGrammarRanges, type GrammarRange } from '../utils/grammarRanges';
 
 interface AnswerCardItem {
   word: string;
@@ -38,14 +38,6 @@ interface AnswerGroup {
   roleName?: string;
   description?: string;
   style?: CSSProperties;
-}
-
-interface GrammarRange {
-  start: number;
-  end: number;
-  unit: GrammarUnit;
-  priority: number;
-  length: number;
 }
 
 interface PreviewGrammarGroup {
@@ -164,26 +156,6 @@ function buildTokenRanges(sentenceText: string, items: AnswerCardItem[]) {
   return ranges;
 }
 
-function buildGrammarRanges(sentenceText: string, grammarUnits: GrammarUnit[]) {
-  const ranges: GrammarRange[] = [];
-  const occurrenceCursorByText = new Map<string, number>();
-
-  for (const unit of [...grammarUnits].filter((item) => item.text?.trim()).sort((a, b) => a.order - b.order)) {
-    const key = normalizeGrammarMatchKey(unit.text);
-    const match = findFlexibleTextRange(sentenceText, unit.text, occurrenceCursorByText.get(key) || 0);
-    if (!match || match.end <= match.start) continue;
-    ranges.push({
-      ...match,
-      unit,
-      priority: grammarRangePriority(unit.role),
-      length: match.end - match.start,
-    });
-    occurrenceCursorByText.set(key, match.end);
-  }
-
-  return ranges.sort((a, b) => b.priority - a.priority || b.length - a.length || a.unit.order - b.unit.order);
-}
-
 function buildTokenSegments(
   item: AnswerCardItem,
   tokenRange: { start: number; end: number },
@@ -280,11 +252,6 @@ function normalizeGrammarMatchKey(value: string) {
     .replace(/\s+/g, ' ')
     .replace(/[.,!?;:，。！？；：]+$/g, '')
     .toLowerCase();
-}
-
-function grammarRangePriority(role: GrammarUnit['role']) {
-  if (role === 'clause' || role === 'other') return 0;
-  return 1;
 }
 
 function toggleGrammarGroup(id: string) {

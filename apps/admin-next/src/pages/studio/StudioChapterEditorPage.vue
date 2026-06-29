@@ -35,8 +35,6 @@ interface EditorState {
   grammarUnits: GrammarUnit[];
 }
 
-type BatchSplitScheme = 'meaning-group' | 'skeleton-ladder';
-
 const route = useRoute();
 const message = useMessage();
 const queryClient = useQueryClient();
@@ -47,7 +45,6 @@ const batchVisible = ref(false);
 const batchInput = ref('');
 const batchSplitTexts = ref<string[]>([]);
 const batchSplitting = ref(false);
-const batchSplitScheme = ref<BatchSplitScheme>('meaning-group');
 const batchInputScrollTop = ref(0);
 const selectedBatchGroupIndexes = ref<number[]>([]);
 const selectedSentenceGroupIndexes = ref<number[]>([]);
@@ -145,29 +142,36 @@ const batchGroups = computed(() => {
   }
   return groups;
 });
-const batchSplitSchemeOptions: Array<{
-  value: BatchSplitScheme;
-  label: string;
-  description: string;
-}> = [
-  {
-    value: 'meaning-group',
-    label: '意群拆分',
-    description: '按自然语意块断句，适合理解、跟读和顺序复述。',
-  },
-  {
-    value: 'skeleton-ladder',
-    label: '骨干拆分',
-    description: '先识别句子核心结构，再逐步补充修饰信息，适合理解复杂句。',
-  },
-];
+type LearningUnitKind = 'word' | 'phrase' | 'sentence';
+
+function normalizeText(value: string) {
+  return value.trim().replace(/[’‘]/g, "'").replace(/[.,!?]/g, '').replace(/\s+/g, ' ').toLowerCase();
+}
+
+function isWordUnit(value: string) {
+  return /^[A-Za-z]+(?:['’][A-Za-z]+)?$/.test(value.trim());
+}
+
+function inferLearningUnitKind(text: string, sentenceText = ''): LearningUnitKind {
+  const normalizedText = normalizeText(text);
+  const normalizedSentence = normalizeText(sentenceText);
+  if (normalizedText && normalizedSentence && normalizedText === normalizedSentence) return 'sentence';
+  return isWordUnit(text) ? 'word' : 'phrase';
+}
+
+function learningUnitKindLabel(kind: LearningUnitKind) {
+  if (kind === 'sentence') return '整句';
+  if (kind === 'word') return '单词';
+  return '短语';
+}
+
 const ttsPrewarmRows = computed(() => {
   const rows: Array<{
     key: string;
     type: 'sentence' | 'unit';
     sentenceText: string;
     text: string;
-    stage?: string;
+    stage?: LearningUnitKind;
     checked: boolean;
   }> = [];
   const seen = new Set<string>();
@@ -188,10 +192,10 @@ const ttsPrewarmRows = computed(() => {
     }
     const units = Array.isArray(sentence.learningUnits) ? sentence.learningUnits : [];
     for (const unit of units) {
-      const stage = String(unit.stage || '').toLowerCase();
-      if (!stage || stage === 'sentence') continue;
       const text = String(unit.text || '').trim();
       if (!text) continue;
+      const stage = inferLearningUnitKind(text, sentenceText);
+      if (stage === 'sentence') continue;
       const unitId = String(unit.id || '').trim() || `idx-${rows.length + 1}`;
       const key = `u:${sentenceKeySeed}:${unitId}`;
       if (seen.has(key)) continue;
@@ -273,14 +277,9 @@ function cleanLearningUnits(value: LearningUnit[]) {
   return value
     .map((item, index) => ({
       id: item.id || `u${index + 1}`,
-      stage: item.stage,
       text: item.text.trim(),
       chineseText: trimOptional(item.chineseText),
-      usPhonetic: trimOptional(item.usPhonetic),
-      ukPhonetic: trimOptional(item.ukPhonetic),
       order: index + 1,
-      source: trimOptional(item.source),
-      role: trimOptional(item.role),
     }))
     .filter((item) => item.text);
 }
@@ -289,8 +288,6 @@ function cleanLearningUnitsForAiRefresh(value: LearningUnit[]) {
   return cleanLearningUnits(value).map((item) => ({
     ...item,
     chineseText: undefined,
-    usPhonetic: undefined,
-    ukPhonetic: undefined,
   }));
 }
 
@@ -340,20 +337,12 @@ function loadSentence(sentence: Sentence | null) {
   });
 }
 
-function normalizeText(value: string) {
-  return value.trim().replace(/[’‘]/g, "'").replace(/[.,!?]/g, '').replace(/\s+/g, ' ').toLowerCase();
-}
-
 function parsePipeSplitText(value: string) {
   return value.split('|').map((part) => part.trim()).filter(Boolean);
 }
 
 function parseBatchInputLines(value: string) {
   return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-}
-
-function isWordUnit(value: string) {
-  return /^[A-Za-z]+(?:['’][A-Za-z]+)?$/.test(value.trim());
 }
 
 function pipeTextToLearningUnits(englishText: string, splitText: string): LearningUnit[] {
@@ -365,27 +354,13 @@ function pipeTextToLearningUnits(englishText: string, splitText: string): Learni
     const key = normalizeText(text);
     if (!text || !key || seen.has(key) || key === sentenceKey) continue;
     seen.add(key);
-    const isWord = isWordUnit(text);
     rows.push({
       id: `u${rows.length + 1}`,
-      stage: isWord ? 'word' : 'phrase',
       text,
       chineseText: '',
       order: rows.length + 1,
-      source: '手动拆分',
-      role: isWord ? 'WORD' : 'PHRASE',
     });
   }
-
-  rows.push({
-    id: `u${rows.length + 1}`,
-    stage: 'sentence',
-    text: englishText,
-    chineseText: '',
-    order: rows.length + 1,
-    source: '完整句',
-    role: 'SENTENCE',
-  });
 
   return rows;
 }
@@ -720,6 +695,7 @@ const aiBatchMutation = useMutation({
         chineseText: item.chineseText || '',
         analysis: item.analysis || '',
         wordMeta: item.wordMeta || [],
+        learningUnits: item.learningUnits || [],
         grammarUnits: item.grammarUnits || [],
       }));
 
@@ -750,6 +726,51 @@ const aiBatchMutation = useMutation({
   },
   onSuccess: async (summary) => {
     message.success(`批量补全完成（${summary.groupCount}组）：成功 ${summary.success} 条，失败 ${summary.failed} 条`);
+    selectedSentenceGroupIndexes.value = [];
+    await queryClient.invalidateQueries({ queryKey: sentencesQueryKey.value });
+  },
+  onError: (error) => message.error(resolveApiError(error)),
+});
+
+const splitLearningUnitsBatchMutation = useMutation({
+  mutationFn: async () => {
+    if (!selectedSentenceGroupIndexes.value.length) {
+      throw new Error('请先勾选需要拆分的分组');
+    }
+
+    let totalSuccess = 0;
+    let totalFailed = 0;
+    let totalCount = 0;
+    const selectedGroups = sentenceGroups.value.filter((group) => selectedSentenceGroupIndexes.value.includes(group.index));
+
+    for (const group of selectedGroups) {
+      const groupSentences = sortedSentences.value.filter((item) => group.sentenceIds.includes(item.id));
+      if (!groupSentences.length) continue;
+
+      const result = await aiApi.batchSplitLearningUnits(groupSentences.map((item) => item.englishText));
+      await Promise.all(
+        groupSentences.map((sentence, index) => {
+          const splitItem = result.items[index];
+          const learningUnits = splitItem?.learningUnits?.length
+            ? splitItem.learningUnits
+            : pipeTextToLearningUnits(sentence.englishText, sentence.englishText);
+          return sentenceApi.update(sentence.id, { learningUnits });
+        }),
+      );
+
+      totalCount += groupSentences.length;
+      totalSuccess += groupSentences.length;
+    }
+
+    return {
+      total: totalCount,
+      success: totalSuccess,
+      failed: totalFailed,
+      groupCount: selectedGroups.length,
+    };
+  },
+  onSuccess: async (summary) => {
+    message.success(`批量拆分完成（${summary.groupCount}组）：成功 ${summary.success} 条`);
     selectedSentenceGroupIndexes.value = [];
     await queryClient.invalidateQueries({ queryKey: sentencesQueryKey.value });
   },
@@ -929,7 +950,7 @@ async function runBatchSplit() {
       const lines = group.lineIndexes.map((index) => batchLines.value[index]).filter(Boolean);
       if (!lines.length) continue;
 
-      const result = await aiApi.batchSplitLearningUnits(lines, batchSplitScheme.value);
+      const result = await aiApi.batchSplitLearningUnits(lines);
       group.lineIndexes.forEach((sourceIndex, targetIndex) => {
         const line = batchLines.value[sourceIndex];
         const item = result.items[targetIndex];
@@ -1048,6 +1069,7 @@ watch(
         <NButton secondary :disabled="!canEditChapterSentences" @click="batchVisible = true"><template #icon><Icon icon="lucide:list-plus" /></template>批量录入</NButton>
         <NButton secondary :disabled="!canEditChapterSentences" @click="openTtsPrewarmModal"><template #icon><Icon icon="lucide:audio-lines" /></template>批量生成TTS</NButton>
         <NButton secondary :disabled="!canEditChapterSentences" :loading="publishSecurePayloadMutation.isPending.value" @click="publishSecurePayloadMutation.mutate()"><template #icon><Icon icon="lucide:shield-check" /></template>发布章节密文</NButton>
+        <NButton secondary :disabled="!canEditChapterSentences" :loading="splitLearningUnitsBatchMutation.isPending.value" @click="splitLearningUnitsBatchMutation.mutate()"><template #icon><Icon icon="lucide:split" /></template>批量拆分练习单元（已选 {{ selectedSentenceGroupIndexes.length }} 组）</NButton>
         <NButton type="primary" :disabled="!canEditChapterSentences" :loading="aiBatchMutation.isPending.value" @click="aiBatchMutation.mutate()"><template #icon><Icon icon="lucide:sparkles" /></template>批量 AI 补全（已选 {{ selectedSentenceGroupIndexes.length }} 组）</NButton>
       </div>
     </header>
@@ -1164,25 +1186,6 @@ watch(
     </div>
 
     <NModal v-model:show="batchVisible" preset="card" title="批量录入句子" class="batch-modal">
-      <div class="batch-scheme-panel">
-        <div class="batch-scheme-header">
-          <span class="batch-group-label">拆分方案</span>
-          <small>选择 AI 拆句方式后，再对勾选分组执行拆分。</small>
-        </div>
-        <div class="batch-scheme-list">
-          <button
-            v-for="option in batchSplitSchemeOptions"
-            :key="option.value"
-            type="button"
-            class="batch-scheme-card"
-            :class="{ active: batchSplitScheme === option.value }"
-            @click="batchSplitScheme = option.value"
-          >
-            <strong>{{ option.label }}</strong>
-            <p>{{ option.description }}</p>
-          </button>
-        </div>
-      </div>
       <div class="batch-group-toolbar">
         <div class="batch-group-toolbar-left">
           <span class="batch-group-label">AI拆分分组（每组5句）</span>
@@ -1342,7 +1345,7 @@ watch(
           />
           <div class="tts-select-content">
             <div class="tts-select-head">
-              <span class="tts-select-type">{{ item.type === 'sentence' ? '整句' : `练习单元 · ${item.stage}` }}</span>
+              <span class="tts-select-type">{{ item.type === 'sentence' ? '整句' : `练习单元 · ${learningUnitKindLabel(item.stage || 'phrase')}` }}</span>
               <small>{{ item.sentenceText }}</small>
             </div>
             <p>{{ item.text }}</p>

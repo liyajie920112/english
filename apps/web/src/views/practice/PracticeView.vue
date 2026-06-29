@@ -277,8 +277,6 @@ interface PracticeItem {
   chineseText: string;
   sourceSentence: Sentence;
   wordMeta: SentenceWordMeta[];
-  usPhonetic?: string;
-  ukPhonetic?: string;
 }
 
 interface ReadyPromptSentenceItem {
@@ -304,6 +302,17 @@ function canonicalizePracticeText(value: string) {
     .toLowerCase();
 }
 
+function isWordPracticeUnit(value: string) {
+  return /^[A-Za-z]+(?:['’][A-Za-z]+)?$/.test(value.trim());
+}
+
+function inferLearningUnitKind(unit: LearningUnit, sentence: Sentence): 'word' | 'phrase' | 'sentence' {
+  const unitText = canonicalizePracticeText(unit.text || '');
+  const sentenceText = canonicalizePracticeText(sentence.englishText || '');
+  if (unitText && sentenceText && unitText === sentenceText) return 'sentence';
+  return isWordPracticeUnit(unit.text || '') ? 'word' : 'phrase';
+}
+
 const practiceItems = computed<PracticeItem[]>(() => {
   const items: PracticeItem[] = [];
   const segmentedEnabled =
@@ -311,23 +320,24 @@ const practiceItems = computed<PracticeItem[]>(() => {
 
   for (const sentence of sentences.value) {
     const normalizedUnits = (sentence.learningUnits || [])
-      .filter((unit): unit is LearningUnit => !!unit && !!unit.stage && !!unit.text)
+      .filter((unit): unit is LearningUnit => !!unit && !!unit.text)
       .sort((a, b) => a.order - b.order);
     const fallbackUnit: LearningUnit = {
       id: `sentence-${sentence.publicId}-0`,
-      stage: 'sentence',
       text: sentence.englishText,
       order: 0,
       chineseText: sentence.chineseText || '',
     };
-    const sourceUnits = normalizedUnits.some((unit) => unit.stage === 'sentence') ? normalizedUnits : [fallbackUnit, ...normalizedUnits];
+    const hasSentenceUnit = normalizedUnits.some((unit) => inferLearningUnitKind(unit, sentence) === 'sentence');
+    const sourceUnits = hasSentenceUnit ? normalizedUnits : [...normalizedUnits, fallbackUnit];
     const unitsToRender = segmentedEnabled
       ? buildSegmentedPracticeUnits(sourceUnits, sentence)
-      : buildSentenceOnlyUnits(sourceUnits);
+      : buildSentenceOnlyUnits(sourceUnits, sentence);
 
     for (const unit of unitsToRender) {
       const answerText = (unit.text || '').trim();
       if (!answerText) continue;
+      const stage = inferLearningUnitKind(unit, sentence);
       const lowercaseWords = answerText
         .split(/\s+/)
         .map((word) => word.replace(/[.,!?]/g, '').toLowerCase())
@@ -336,18 +346,16 @@ const practiceItems = computed<PracticeItem[]>(() => {
         lowercaseWords.includes(item.word.trim().toLowerCase()),
       );
       items.push({
-        key: `${sentence.publicId}-${unit.stage}-${unit.order}`,
+        key: `${sentence.publicId}-${stage}-${unit.order}`,
         sentencePublicId: sentence.publicId,
         chapterPublicId: sentence.chapterPublicId,
-        type: toPracticeUnitType(unit),
-        stage: unit.stage,
+        type: toPracticeUnitType(stage),
+        stage,
         promptText: answerText,
         answerText,
         chineseText: unit.chineseText?.trim() || sentence.chineseText || '',
         sourceSentence: sentence,
         wordMeta: unitWordMeta.length ? unitWordMeta : sentence.wordMeta || [],
-        usPhonetic: unit.usPhonetic || undefined,
-        ukPhonetic: unit.ukPhonetic || undefined,
       });
     }
   }
@@ -355,14 +363,14 @@ const practiceItems = computed<PracticeItem[]>(() => {
   return items;
 });
 
-function toPracticeUnitType(unit: LearningUnit): PracticeItemType {
-  if (unit.stage === 'sentence') return 'sentence';
-  if (unit.stage === 'word') return 'phrase_word';
+function toPracticeUnitType(stage: PracticeItem['stage']): PracticeItemType {
+  if (stage === 'sentence') return 'sentence';
+  if (stage === 'word') return 'phrase_word';
   return 'chunk';
 }
 
-function buildSentenceOnlyUnits(sourceUnits: LearningUnit[]) {
-  const sentenceUnits = sourceUnits.filter((unit) => unit.stage === 'sentence');
+function buildSentenceOnlyUnits(sourceUnits: LearningUnit[], sentence: Sentence) {
+  const sentenceUnits = sourceUnits.filter((unit) => inferLearningUnitKind(unit, sentence) === 'sentence');
   const dedupedUnits: LearningUnit[] = [];
   const seenByCanonical = new Map<string, number>();
 
@@ -376,11 +384,6 @@ function buildSentenceOnlyUnits(sourceUnits: LearningUnit[]) {
       seenByCanonical.set(canonical, dedupedUnits.length - 1);
       continue;
     }
-
-    const existingUnit = dedupedUnits[existingIndex];
-    if (unit.stage === 'sentence' && existingUnit.stage !== 'sentence') {
-      dedupedUnits[existingIndex] = unit;
-    }
   }
 
   return dedupedUnits;
@@ -389,7 +392,7 @@ function buildSentenceOnlyUnits(sourceUnits: LearningUnit[]) {
 function buildSegmentedPracticeUnits(sourceUnits: LearningUnit[], sentence: Sentence): LearningUnit[] {
   const dedupeMap = new Set<string>();
   const segmentedCandidates: SegmentedUnitCandidate[] = [];
-  const sentenceUnits = buildSentenceOnlyUnits(sourceUnits);
+  const sentenceUnits = buildSentenceOnlyUnits(sourceUnits, sentence);
   const sentenceCanonicalSet = new Set(
     sentenceUnits
       .map((unit) => canonicalizePracticeText(unit.text || ''))
@@ -398,12 +401,13 @@ function buildSegmentedPracticeUnits(sourceUnits: LearningUnit[], sentence: Sent
 
   for (const unit of sourceUnits) {
     const answerText = (unit.text || '').trim();
-    if (!answerText || unit.stage === 'sentence') continue;
+    const unitKind = inferLearningUnitKind(unit, sentence);
+    if (!answerText || unitKind === 'sentence') continue;
 
     const normalizedAnswer = answerText.replace(/\s+/g, ' ').trim();
-    const stage: 'word' | 'phrase' = unit.stage === 'word' ? 'word' : 'phrase';
+    const stage: 'word' | 'phrase' = unitKind === 'word' ? 'word' : 'phrase';
     const candidate: SegmentedUnitCandidate = {
-      key: `${unit.stage}-${unit.order}-${normalizedAnswer}`,
+      key: `${unitKind}-${unit.order}-${normalizedAnswer}`,
       stage,
       text: normalizedAnswer,
       chineseText: unit.chineseText?.trim() || sentence.chineseText || '',
@@ -426,7 +430,6 @@ function buildSegmentedPracticeUnits(sourceUnits: LearningUnit[], sentence: Sent
   const learningUnits: LearningUnit[] = [
     ...sortedCandidates.map((candidate, index) => ({
       id: `seg-${candidate.stage}-${index}`,
-      stage: candidate.stage,
       text: candidate.text,
       chineseText: candidate.chineseText,
       order: index,

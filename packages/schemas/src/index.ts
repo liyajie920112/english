@@ -469,14 +469,9 @@ export const spacyEntTypeCodeSchema = z.enum(
 export const learningUnitSchema = z
   .object({
     id: requiredString('ID', 120),
-    stage: learningUnitStageSchema,
     text: requiredString('文本', 500),
     chineseText: optionalTrimmedString('中文释义', 500),
-    usPhonetic: optionalTrimmedString('美式音标', 120),
-    ukPhonetic: optionalTrimmedString('英式音标', 120),
     order: nonNegativeInt('排序'),
-    source: optionalTrimmedString('来源', 80),
-    role: optionalTrimmedString('角色', 120),
   })
   .strict();
 

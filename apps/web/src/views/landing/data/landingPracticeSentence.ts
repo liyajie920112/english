@@ -78,7 +78,6 @@ const LANDING_GRAMMAR_UNITS: GrammarUnit[] = [
 const LANDING_LEARNING_UNITS: LandingPracticeUnit[] = [
   {
     id: 'landing-coffee-phrase-1',
-    stage: 'phrase',
     text: 'I like to drink',
     chineseText: '我喜欢喝',
     order: 1,
@@ -86,7 +85,6 @@ const LANDING_LEARNING_UNITS: LandingPracticeUnit[] = [
   },
   {
     id: 'landing-coffee-phrase-2',
-    stage: 'phrase',
     text: 'a cup of coffee',
     chineseText: '一杯咖啡',
     order: 2,
@@ -94,7 +92,6 @@ const LANDING_LEARNING_UNITS: LandingPracticeUnit[] = [
   },
   {
     id: 'landing-coffee-phrase-3',
-    stage: 'phrase',
     text: 'every day',
     chineseText: '每天',
     order: 3,
@@ -102,7 +99,6 @@ const LANDING_LEARNING_UNITS: LandingPracticeUnit[] = [
   },
   {
     id: 'landing-coffee-sentence',
-    stage: 'sentence',
     text: 'I like to drink a cup of coffee every day.',
     chineseText: '我每天喜欢喝一杯咖啡。',
     order: 4,

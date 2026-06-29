@@ -63,6 +63,17 @@ interface SentenceLearningUnit {
   role?: string;
 }
 
+interface PublicLearningUnit {
+  id: string;
+  text: string;
+  chineseText?: string;
+  order: number;
+}
+
+interface PublicSentenceAiResult extends Omit<SentenceAiResult, 'learningUnits'> {
+  learningUnits: PublicLearningUnit[];
+}
+
 interface SentenceGrammarUnit {
   id: string;
   role: GrammarUnitRole;
@@ -95,6 +106,8 @@ interface SpacyToken {
   isPunct: boolean;
   headIndex?: number;
 }
+
+const LEARNING_UNIT_STAGE_VALUES = new Set(['word', 'phrase', 'sentence']);
 
 interface SpacySpan {
   start: number;
@@ -543,15 +556,29 @@ export class AiService {
     }
 
     const normalizedUnits = parsed
-      .map((item, index) =>
-        learningUnitSchema.safeParse({
-          ...(item as Record<string, unknown>),
-          id: String((item as Record<string, unknown>)?.id || `unit-${index}`),
-          order: Number((item as Record<string, unknown>)?.order ?? index + 1),
-        }),
-      )
-      .filter((result) => result.success)
-      .map((result) => result.data as SentenceLearningUnit);
+      .map<SentenceLearningUnit | null>((item, index) => {
+        if (!isRecord(item)) return null;
+        const text = trimString(item.text);
+        const id = trimString(item.id) || `unit-${index}`;
+        const order = Number(item.order ?? index + 1);
+        if (!text || !Number.isInteger(order) || order < 0) return null;
+        const rawStage = trimString(item.stage)?.toLowerCase();
+        const stage = rawStage && LEARNING_UNIT_STAGE_VALUES.has(rawStage)
+          ? (rawStage as SentenceLearningUnit['stage'])
+          : this.inferLearningUnitStage(text, fallbackSentenceText);
+        return {
+          id,
+          stage,
+          text,
+          chineseText: trimString(item.chineseText) || undefined,
+          usPhonetic: trimString(item.usPhonetic) || undefined,
+          ukPhonetic: trimString(item.ukPhonetic) || undefined,
+          order,
+          source: trimString(item.source) || undefined,
+          role: trimString(item.role) || undefined,
+        } satisfies SentenceLearningUnit;
+      })
+      .filter((item): item is SentenceLearningUnit => item !== null);
 
     const deduped = new Map<string, SentenceLearningUnit>();
 
@@ -596,6 +623,35 @@ export class AiService {
       order: index + 1,
       id: `u${index + 1}`,
     }));
+  }
+
+  private inferLearningUnitStage(text: string, sentenceText: string): SentenceLearningUnit['stage'] {
+    const normalizedText = this.normalizeLearningUnitTextKey(text);
+    const normalizedSentence = this.normalizeLearningUnitTextKey(sentenceText);
+    if (normalizedText && normalizedSentence && normalizedText === normalizedSentence) return 'sentence';
+    return /^[A-Za-z]+(?:['’][A-Za-z]+)?$/.test(text.trim()) ? 'word' : 'phrase';
+  }
+
+  private toPublicLearningUnit(unit: SentenceLearningUnit): PublicLearningUnit {
+    return {
+      id: unit.id,
+      text: unit.text,
+      chineseText: unit.chineseText || undefined,
+      order: unit.order,
+    };
+  }
+
+  private toPublicLearningUnits(units: SentenceLearningUnit[], options: { includeSentence?: boolean } = {}) {
+    return units
+      .filter((unit) => options.includeSentence || unit.stage !== 'sentence')
+      .map((unit) => this.toPublicLearningUnit(unit));
+  }
+
+  private toPublicSentenceAiResult(result: SentenceAiResult): PublicSentenceAiResult {
+    return {
+      ...result,
+      learningUnits: this.toPublicLearningUnits(result.learningUnits),
+    };
   }
 
   private normalizeGrammarUnits(parsed: unknown): SentenceGrammarUnit[] {
@@ -689,7 +745,7 @@ export class AiService {
       '你是英语教学内容结构化助手。',
       '任务：根据输入的英文句子，生成适合英语学习系统使用的 JSON 数据。',
       '只能返回 JSON 对象，不要返回 markdown 和解释。',
-      'JSON 结构固定为：{"chineseText":"","analysis":"","wordMeta":[{"word":"","meaning":"","pos":"","tag":"","entType":"","usPhonetic":"","ukPhonetic":""}],"learningUnits":[{"id":"","stage":"word|phrase|sentence","text":"","chineseText":"","usPhonetic":"","ukPhonetic":"","order":0}],"grammarUnits":[{"id":"","role":"","text":"","chineseText":"","explanation":"","order":0}]}。',
+      'JSON 结构固定为：{"chineseText":"","analysis":"","wordMeta":[{"word":"","meaning":"","pos":"","tag":"","entType":"","usPhonetic":"","ukPhonetic":""}],"learningUnits":[{"id":"","text":"","chineseText":"","order":0}],"grammarUnits":[{"id":"","role":"","text":"","chineseText":"","explanation":"","order":0}]}。',
       '要求：',
       '1) learningUnits 的最后一项必须是 sentence，且 text 等于原句。',
       '2) learningUnits 按 order 递增。',
@@ -953,268 +1009,101 @@ export class AiService {
     }
   }
 
-  private createBatchSplitSystemPrompt(scheme: BatchSplitScheme = 'meaning-group') {
-    if (scheme === 'skeleton-ladder') {
-      return `你是一个英语句子骨干拆分专家。你的任务是先识别句子的核心结构，再通过逐步补充修饰信息的方式，把句子拆成适合中国学生理解复杂句、记忆句型和逐步复述的 learning units。
+  private createBatchSplitSystemPrompt() {
+    return `你是一名精通全句型的英语递进式拆分训练教练。用户每次只输入一个英文条目（可能是一个完整句子，也可能是短语或语言碎片），你必须对该条目完成以下操作：
 
-你会收到多条英文句子，请按输入顺序分别处理每一句。
-只返回 JSON，不要 markdown，不要解释，不要额外文字。
+## 一、识别类型
+先用一句大白话判断该条目的类型，例如：
+- 完整句：简单句、并列句、复合句、倒装句、省略句、强调句、虚拟语气句等
+- 短语：名词短语、动词短语、形容词短语、副词短语、介词短语
+- 碎片：感叹语、口语短句、单词等
 
-返回结构固定为：
-{"items":[{"index":1,"sentenceType":"","splitStrategy":"skeleton_ladder","chunks":[{"function":"","text":""}],"reconstructed":""}]}
+## 二、执行递进拆分
+你必须从该条目的最核心部分开始，一层一层地添加其他部分，就像搭积木一样，直到搭出完整的输入。每一步只添加一个最小的意义单元，每层更新后的英文和中文都要写出来。
 
-一、核心目标
-1. 先看清句子的骨干，再逐渐增加修饰词和补充信息。
-2. 拆分结果要帮助学生“先懂核心，再懂细节”，特别适合理解复杂句。
-3. chunks 必须按原句顺序输出。
-4. chunks 合起来必须恰好覆盖原句全部单词，不能多词，不能漏词。
-5. reconstructed 必须与原句完全一致。
-6. 第一个练习单元必须是该句最小但成立的核心骨干结构。
-7. 后续练习单元必须在前一个练习单元的基础上逐步增加原句中的词，直到帮助学生走到完整句。
-8. 如果还能拆出更小但仍成立、仍有练习价值的核心骨架，就不要一上来给接近完整句的长结构。
+拆分总原则：
+- 始终从“最核心的词或意思”出发，然后逐步把修饰、补充、连接的部分加上去。
+- 全程不用任何语法术语（如主语、谓语、从句、介词短语等），只用大白话说明“这一层多出了什么”“它起什么作用”。
+- 每一步必须保证英文和中文都通顺、自然。
+- 总层数控制在2～6层。即使是很长的句子，也要合并意思块，绝不能超过6层。
+- 如果句子有倒装、省略、强调等特殊结构，一律先还原成正常说话的顺序，或者先把隐藏的意思补全，再开始叠加。还原和补全在类型说明或第一层里点明，之后按正常顺序叠加。
 
-二、骨干拆分原则
-1. 先识别主语、核心谓语、核心宾语/表语，也就是句子的骨干结构。
-2. 再识别时间、地点、方式、原因、条件、目的、结果、定语从句、插入语等修饰或补充信息。
-3. 输出时要让人感受到“从骨干到完整句”的理解路径，但 chunk 仍必须保持原句顺序，不要改写语序。
-4. 如果某个修饰信息紧贴骨干、无法自然独立，就和骨干相邻部分整体保留。
-5. be动词、助动词、情态动词与其紧密依附的核心结构不要拆散。
-6. 固定搭配、自然语块、动词短语、介词短语尽量整体保留。
-7. 单独的冠词、助动词、连词、代词、弱功能词不要单独成块。
-8. 's, 're, 've, 'll, 'd, 'm, n't 必须和所在词放在一起，绝不能单独成块。
-9. 如果整条输入本身就是短而完整、适合直接练习的自然语块，则不要拆分，chunks 可以为空。
-10. 除 natural_phrase 外，chunks 必须形成“骨干 -> 扩展 -> 更完整扩展”的递进链，不允许随机罗列修饰块。
-11. 后续 chunk 可以是“在前一骨干基础上增加的更长结构”，也可以是“为保持语义自然而并入后的更完整结构”，但不能打乱句中语义顺序。
-12. 称呼语、语气词、程度词、形容词修饰、数量修饰、地点时间补充等，默认应优先放在后续扩展层中加入，而不是在第一层就全部带上。
-13. 第一层优先保留“主语 + 核心谓语 + 最必要宾语/表语”，避免把修饰成分过早并入。
-14. 如果宾语中有可分离的核心名词与修饰词，优先先保留核心名词结构，再在下一层补入修饰词。
+### 各类输入的拆分方式（全部用大白话）
+1. **简单句**：从句子中最核心的“动作/状态”出发，然后依次加上“谁做的”“做的对象”“时间/地点/方式”等。
+2. **并列句**：拆成几个独立的小句子，每个小句子单独拆分，然后再用连接词（如 and/but）把小句子按顺序拼起来展示。
+3. **复合句**：先把“主句”拆开，再拆“从句”。拆分时先搭主句的骨架，然后把整个从句当成一个意思块贴到对应的位置上，再展示这个从句内部是怎么一层层搭出来的。
+4. **倒装句**：先恢复成平常说话的语序，再从核心开始叠加。第一层说明“原句是倒装，正常语序是……”。
+5. **省略句**：先把省略的部分补出来（用【】标出补的内容），再从补全后的完整句子开始叠加。
+6. **强调句**（It is... that... 之类）：先去掉强调框架，还原成普通句子，再叠加；拆完后可额外点明“强调的部分是……”。
+7. **虚拟语气**：先指出这句话表达的是一种假设、愿望或非真实情况，然后按正常句子叠加。
+8. **极端长难句**：按意思分成几大块，每一块内部再简单叠加，最后把大块按顺序拼起来，总叠加层数不超过6层。
+9. **名词短语**：从核心名词开始，然后一层层加上前面的修饰词（如数量、性质）、后面的修饰成分（如of...、in...等）。
+10. **形容词短语**：从核心形容词开始，然后加上程度词（very, quite）、并列的另一个形容词等。
+11. **介词短语**：从“介词+核心名词”开始，再慢慢加上名词的修饰语（冠词、形容词等）。
+12. **动词短语**：从核心动词开始，然后加上后面的副词、介词、宾语等，一层层拼出完整短语。
+13. **副词短语**：从核心副词开始，再在前面加上程度修饰词。
+14. **其他碎片**（如 Well done!、No problem.）：第一层给出整个意思，第二层说明使用场景、语气等，保证至少两层。
 
-三、句型判断
-请先判断 sentenceType，可选值：
-- natural_phrase
-- declarative
-- be_sentence
-- yes_no_question
-- wh_question
-- modal_or_aux
-- there_be
-- noun_clause
-- relative_clause
-- compound_or_complex
-- fixed_expression
+## 三、输出格式（极其严格）
+你的输出必须是一个 JSON 对象，结构如下：
 
-四、splitStrategy
-本方案的 splitStrategy 固定返回：
-- skeleton_ladder
-
-五、不同句型必须使用不同的骨干拆分策略
-1. natural_phrase
-- 不拆分，chunks 为空。
-
-2. declarative
-- 第一个 chunk：主语 + 核心谓语，或主语 + 核心谓语 + 核心宾语。
-- 如果宾语有修饰词，先给核心宾语，再补修饰词。
-- 后续 chunk：按原句顺序逐步补入形容词修饰、地点、时间、方式、原因、目的等信息。
-
-3. be_sentence
-- 第一个 chunk：主语 + be + 核心表语。
-- 后续 chunk：再补程度、副词、介词短语、补充说明等。
-
-4. yes_no_question
-- 第一个 chunk：完整问句骨架 + 核心动作内容，不要残缺。
-- 后续 chunk：再补宾语、时间、地点、方式等。
-
-5. wh_question
-- 第一个 chunk：疑问引导 + 核心问句骨架。
-- 后续 chunk：再补宾语、时间、地点、方式等。
-
-6. modal_or_aux
-- 第一个 chunk：主语 + 情态/助动 + 核心动作。
-- 后续 chunk：再补宾语、补语、地点、时间、方式等。
-
-7. there_be
-- 第一个 chunk：there is / there are + 核心名词。
-- 后续 chunk：再补地点、时间、修饰信息。
-
-8. noun_clause
-- 第一个 chunk：主句骨干。
-- 后续 chunk：按原句顺序补入名词从句或其内部补充信息。
-
-9. relative_clause
-- 第一个 chunk：主句主语/被修饰名词 + 主句核心结构。
-- 后续 chunk：按原句语义顺序补入定语从句与其他修饰成分。
-
-10. compound_or_complex
-- 第一个 chunk：主句核心骨干，或全句最主要的第一层骨干。
-- 后续 chunk：按逻辑和原句顺序逐步补入从句、并列结构、原因、条件、转折等。
-
-11. fixed_expression
-- 第一个 chunk：完整固定表达或句型骨架。
-- 后续 chunk：再补该表达后的核心内容。
-
-六、chunk.function 命名要求
-function 必须使用中文，优先从下面选择：
-- 核心主语结构
-- 核心动作结构
-- 核心宾语结构
-- 核心表语结构
-- 核心骨架
-- 扩展结构
-- 地点补充
-- 时间补充
-- 方式补充
-- 原因补充
-- 条件补充
-- 目的补充
-- 结果补充
-- 定语从句扩展
-- 名词从句扩展
-- 并列扩展
-- 固定表达骨架
-- 补充说明
-
-七、输出质量要求
-1. 先让骨干更清楚，再让修饰信息逐步被看见。
-2. 每个 chunk 都必须是有意义的练习单元，不能只是语法碎片。
-3. 每个 chunk 最好是原句中的连续文本。
-4. 不要输出完整句到 chunk.text 中，完整句只出现在 reconstructed 中。
-5. 短句一般 2-4 个 chunks，中等句一般 3-5 个，长句可以更多，但不要滥拆。
-6. 第一个 chunk 必须是核心骨干结构，不能只是主语、助动词、冠词或单个修饰词。
-7. 从第二个 chunk 开始，要体现“逐词增加”的递进关系：后一个 chunk 必须比前一个 chunk 承载更多原句信息。
-8. 递进增加时必须保持语义自然，不可出现理解顺序错乱、结构断裂或先补后主的情况。
-9. 如果某个句型不适合严格逐词单个增加，可以按“逐步增加一个自然结构块”的方式扩展，但仍要保持前后递进。
-10. 对很短的完整句，也要优先尝试拆出“核心骨架 -> 带修饰的更完整结构 -> 完整句”三层，而不是直接给“几乎完整句 -> 完整句”两层。
-11. 称呼语或插入成分通常放在最后一层或更靠后的一层加入，除非它本身就是核心结构的一部分。
-
-示例：
-输入：He is really proud of his work.
-输出：{"items":[{"index":1,"sentenceType":"be_sentence","splitStrategy":"skeleton_ladder","chunks":[{"function":"核心骨架","text":"He is proud"},{"function":"扩展结构","text":"He is really proud"},{"function":"补充说明","text":"He is really proud of his work"}],"reconstructed":"He is really proud of his work."}]}
-
-输入：Although it was raining, we went out after dinner.
-输出：{"items":[{"index":1,"sentenceType":"compound_or_complex","splitStrategy":"skeleton_ladder","chunks":[{"function":"核心骨架","text":"we went out"},{"function":"扩展结构","text":"we went out after dinner"},{"function":"条件补充","text":"Although it was raining, we went out after dinner"}],"reconstructed":"Although it was raining, we went out after dinner."}]}
-
-输入：Mum, I have a new friend.
-输出：{"items":[{"index":1,"sentenceType":"declarative","splitStrategy":"skeleton_ladder","chunks":[{"function":"核心骨架","text":"I have a friend"},{"function":"扩展结构","text":"I have a new friend"},{"function":"补充说明","text":"Mum, I have a new friend."}],"reconstructed":"Mum, I have a new friend."}]}`;
+{
+  "input": "用户输入的原始英文",
+  "type": "类型的大白话判断（一句话）",
+  "layers": [
+    {
+      "order": 1,
+      "english": "第1层英文",
+      "chinese": "第1层中文",
+      "added": "这一层比上一层多了什么，起什么作用（大白话）"
+    },
+    {
+      "order": 2,
+      "english": "第2层英文",
+      "chinese": "第2层中文",
+      "added": "这一层比上一层多了什么，起什么作用"
     }
+    // ... 最多6层
+  ]
+}
 
-    return `你是一个英语句子拆分专家。你的任务是根据句子类型，选择最合适的拆分方式，把英文句子拆成适合中国学生练习、理解、跟读、记忆和复述的 learning units。
+强制要求：
+- layers 按 order 从小到大排列。
+- 只输出这个 JSON 对象，不要任何其他文字、标记、代码块包裹。
+- layers 数组长度必须在 2～6 之间。
+- added 字段必须用大白话，绝对不能出现“主语”“谓语”“定语”“介词短语”“名词短语”等语法术语，只能用“动作发出者”“动作”“被……的人/物”“修饰部分”“时间背景”“连接词”这类日常说法。
+- 翻译必须自然准确，不能逐词死译。
 
-你会收到多条英文句子，请按输入顺序分别处理每一句。
-你必须先判断句子类型，再选择拆分策略。
-只返回 JSON，不要 markdown，不要解释，不要额外文字。
+## 四、示例
+用户输入："long hair"
 
-返回结构固定为：
-{"items":[{"index":1,"sentenceType":"","splitStrategy":"","chunks":[{"function":"","text":""}],"reconstructed":""}]}
+你的输出：
+{
+  "input": "long hair",
+  "type": "这是一个名词短语",
+  "layers": [
+    {
+      "order": 1,
+      "english": "hair",
+      "chinese": "头发",
+      "added": "最核心的东西：hair（头发）"
+    },
+    {
+      "order": 2,
+      "english": "long hair",
+      "chinese": "长头发",
+      "added": "在 hair 前面加上 long，说明头发是长的"
+    }
+  ]
+}
 
-一、总目标
-1. 拆分结果必须有助于快速理解整句、快速记住整句、快速复述整句。
-2. chunks 必须按原句顺序输出。
-3. chunks 合起来必须恰好覆盖原句全部单词，不能多词，不能漏词。
-4. reconstructed 必须与原句完全一致。
-5. chunk.text 必须保持原句表层形式，不得改写时态、人称、缩写、单复数、词序或标点。
-6. 每个 chunk 都必须有独立练习价值，不能只是技术上的碎片。
-7. 不要把完整句输出到 chunk.text 中，完整句只出现在 reconstructed 中。
-
-二、统一底层规则
-1. 固定搭配、自然语块、动词短语、介词短语、常见主谓宾结构尽量整体保留。
-2. be动词、助动词、情态动词与其紧密依附的核心结构不要拆散。
-3. 单独的冠词、助动词、连词、代词、弱功能词不要单独成块。
-4. 's, 're, 've, 'll, 'd, 'm, n't 这类附着形式必须和所在词放在一起，绝不能单独成块。
-5. 如果整条输入本身就是短而完整、适合直接练习的自然语块，则不要拆分，chunks 可以为空。
-6. 类似 short hair, good idea, at home, in China, after school, very fast, a lot of fun 这类自然语块不要拆。
-7. 不要制造重复块、近义块、改写块。
-8. 每个 chunk 最好是原句中的连续文本。
-
-三、先判断句型 sentenceType
-你必须先判断句子属于以下哪一类：
-1. natural_phrase
-2. declarative
-3. be_sentence
-4. yes_no_question
-5. wh_question
-6. modal_or_aux
-7. there_be
-8. noun_clause
-9. relative_clause
-10. compound_or_complex
-11. fixed_expression
-12. memory_ladder_friendly
-
-四、再选择拆分策略 splitStrategy
-你必须根据句型，从以下策略中选择最合适的一种：
-1. no_split
-2. meaning_group
-3. skeleton_ladder
-4. question_frame
-5. core_action
-6. existence_frame
-7. layered_clause
-8. pattern_chunk
-
-五、策略要求
-A. no_split：适用于 natural_phrase，直接不拆，chunks 为空。
-B. meaning_group：适用于 declarative，先主干，再拆时间、地点、方式、原因、目的等修饰信息。
-C. skeleton_ladder：适用于 be_sentence 或 memory_ladder_friendly，先核心骨架，再补充修饰和扩展信息，不要把 be 单独拆出。
-D. question_frame：适用于 yes_no_question、wh_question、部分 modal_or_aux，先保留问句骨架或疑问引导结构，再补核心内容，不要拆出 do、does、did、is、are、can 这类低价值残片。
-E. core_action：适用于 modal_or_aux，保留 情态/助动 + 核心动作，再补宾语和修饰信息。
-F. existence_frame：适用于 there_be，保留 there is / there are，再拆核心名词块和地点/时间补充块。
-G. layered_clause：适用于 noun_clause、relative_clause、compound_or_complex，先分主句和从句，再按语意块处理从句或并列部分；如果是定语从句，先主句核心，再插入修饰块。
-H. pattern_chunk：适用于 fixed_expression，优先保留完整固定表达或句型块，再补搭配后的核心内容。
-
-六、chunk.function 的命名要求
-function 必须使用中文，优先从下面选择：
-- 主干意群
-- 主语意群
-- 动作意群
-- 宾语意群
-- 系表意群
-- 地点意群
-- 时间意群
-- 方式意群
-- 原因意群
-- 条件意群
-- 目的意群
-- 结果意群
-- 从句意群
-- 定语从句意群
-- 名词从句意群
-- 并列意群
-- 问句骨架意群
-- 疑问引导意群
-- 固定表达意群
-- 补充说明意群
-- 核心骨架意群
-- 扩展意群
-
-七、输出质量要求
-1. chunks 要尽量短而自然，但不能为了短而拆坏语义。
-2. 短句一般 2-4 个 chunks，中等句一般 3-5 个，长句可以更多，但不要滥拆。
-3. 如果句子几乎没有自然拆分空间，chunks 可以很少，甚至为空。
-4. 每个 chunk 都必须适合练习，而不是只适合语法分析。
-
-八、示例
-输入：I often read books in the library.
-输出：{"items":[{"index":1,"sentenceType":"declarative","splitStrategy":"meaning_group","chunks":[{"function":"主语意群","text":"I"},{"function":"动作意群","text":"often read books"},{"function":"地点意群","text":"in the library"}],"reconstructed":"I often read books in the library."}]}
-
-输入：The boy who won the game is my brother.
-输出：{"items":[{"index":1,"sentenceType":"relative_clause","splitStrategy":"layered_clause","chunks":[{"function":"主语意群","text":"The boy"},{"function":"定语从句意群","text":"who won the game"},{"function":"系表意群","text":"is my brother"}],"reconstructed":"The boy who won the game is my brother."}]}
-
-输入：Would you like some coffee?
-输出：{"items":[{"index":1,"sentenceType":"fixed_expression","splitStrategy":"pattern_chunk","chunks":[{"function":"固定表达意群","text":"Would you like"},{"function":"宾语意群","text":"some coffee"}],"reconstructed":"Would you like some coffee?"}]}`;
+请严格按照以上规则，处理用户给出的单条英文输入。`;
   }
 
-  private createBatchSplitUserPrompt(englishTexts: string[], scheme: BatchSplitScheme = 'meaning-group') {
-    const schemeLabel = scheme === 'skeleton-ladder' ? '骨干拆分' : '意群拆分';
+  private createBatchSplitUserPrompt(englishText: string) {
     return [
-      `请按“${schemeLabel}”的练习单元拆分要求处理以下英文句子：`,
-      JSON.stringify(
-        englishTexts.map((text, index) => ({
-          index: index + 1,
-          englishText: text,
-        })),
-        null,
-        2,
-      ),
+      '待拆分的英文句子/短语：',
+      englishText,
     ].join('\n');
   }
 
@@ -1278,7 +1167,69 @@ function 必须使用中文，优先从下面选择：
     return true;
   }
 
-  private parseBatchSplitAiResult(content: string, englishTexts: string[], scheme: BatchSplitScheme = 'meaning-group') {
+  private isProgressiveLearningUnitsChain(sourceText: string, units: SentenceLearningUnit[]) {
+    if (units.length < 2) return false;
+
+    const orderedUnits = [...units].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+    const sourceTokens = this.extractBatchSplitCoverageTokens(sourceText);
+    const sourceNormalized = this.normalizeSplitCompareText(sourceText);
+    const texts = orderedUnits.map((unit) => (unit.text || '').trim()).filter(Boolean);
+
+    if (texts.length < 2) return false;
+    if (this.normalizeSplitCompareText(texts[texts.length - 1]) !== sourceNormalized) return false;
+
+    let previousTokens: string[] = [];
+    for (const text of texts) {
+      const currentTokens = this.extractBatchSplitCoverageTokens(text);
+      if (!currentTokens.length) return false;
+      if (!this.isOrderedTokenSubsequence(sourceTokens, currentTokens)) return false;
+      if (previousTokens.length) {
+        if (currentTokens.length <= previousTokens.length) return false;
+        if (!this.isOrderedTokenSubsequence(currentTokens, previousTokens)) return false;
+      }
+      previousTokens = currentTokens;
+    }
+
+    return true;
+  }
+
+  private repairDirectLearningUnits(sourceText: string, units: SentenceLearningUnit[]) {
+    if (!units.length) return units;
+
+    const sourceNormalized = this.normalizeSplitCompareText(sourceText);
+    const sentenceUnit =
+      units.find((unit) => this.normalizeSplitCompareText(unit.text) === sourceNormalized) ||
+      ({
+        id: `u${units.length + 1}`,
+        stage: 'sentence',
+        text: sourceText,
+        chineseText: undefined,
+        order: units.length + 1,
+      } satisfies SentenceLearningUnit);
+
+    const candidates = units
+      .filter((unit) => this.normalizeSplitCompareText(unit.text) !== sourceNormalized)
+      .filter((unit) => this.extractBatchSplitCoverageTokens(unit.text).length > 0)
+      .filter((unit, index, list) => {
+        const normalized = this.normalizeSplitCompareText(unit.text);
+        return list.findIndex((candidate) => this.normalizeSplitCompareText(candidate.text) === normalized) === index;
+      })
+      .sort((a, b) => {
+        const tokenDiff = this.extractBatchSplitCoverageTokens(a.text).length - this.extractBatchSplitCoverageTokens(b.text).length;
+        if (tokenDiff !== 0) return tokenDiff;
+        return a.text.length - b.text.length || a.order - b.order;
+      });
+
+    const finalUnits = [...candidates, sentenceUnit].map((unit, index) => ({
+      ...unit,
+      order: index + 1,
+      id: unit.id || `u${index + 1}`,
+    }));
+
+    return finalUnits;
+  }
+
+  private parseSingleBatchSplitAiResult(content: string, englishText: string) {
     const cleaned = content.trim();
     const unwrapped = cleaned
       .replace(/^```json\s*/i, '')
@@ -1293,72 +1244,40 @@ function 必须使用中文，优先从下面选择：
       throw new HttpError(502, 'AI拆分返回格式错误，无法解析JSON');
     }
 
-    if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
-      throw new HttpError(502, 'AI拆分返回格式错误，items 必须为数组');
+    const sourceText = englishText.trim();
+
+    const layers = (() => {
+      if (isRecord(parsed) && Array.isArray(parsed.layers)) return parsed.layers;
+      if (Array.isArray(parsed)) {
+        const firstItem = parsed.find((item) => isRecord(item) && Array.isArray(item.layers));
+        if (firstItem && isRecord(firstItem) && Array.isArray(firstItem.layers)) return firstItem.layers;
+      }
+      return null;
+    })();
+
+    if (!layers) {
+      throw new HttpError(502, 'AI拆分返回格式错误，未匹配到 layers 数据');
     }
 
-    const byIndex = new Map<number, Record<string, unknown>>();
-    for (const item of parsed.items) {
-      if (!isRecord(item)) continue;
-      const index = Number(item.index);
-      if (!Number.isInteger(index) || index < 1 || index > englishTexts.length) continue;
-      byIndex.set(index, item);
-    }
-
-    return englishTexts.map((englishText, idx) => {
-      const sourceText = englishText.trim();
-      if (this.isAtomicNaturalInput(sourceText)) {
-        const learningUnits = this.buildLearningUnitsFromParts(sourceText, [], 'atomic_natural_input');
+    const learningUnits = this.normalizeLearningUnits(
+      layers.map((layer, index) => {
+        if (!isRecord(layer)) return null;
         return {
-          englishText: sourceText,
-          splitUnits: this.toBatchSplitPreviewUnits(learningUnits),
-          learningUnits: learningUnits.map((unit) => ({
-            id: unit.id,
-            stage: unit.stage,
-            text: unit.text,
-            order: unit.order,
-          })),
+          id: `u${index + 1}`,
+          text: trimString(layer.english),
+          chineseText: trimString(layer.chinese),
+          order: Number(layer.order ?? index + 1),
         };
-      }
+      }).filter(Boolean),
+      '',
+      sourceText,
+    );
 
-      const row = byIndex.get(idx + 1);
-      if (!row) return null;
-
-      const reconstructed = trimString(row.reconstructed);
-      const chunks = Array.isArray(row.chunks) ? row.chunks : [];
-      const parts = chunks
-        .map((item) => (isRecord(item) ? trimString(item.text) : ''))
-        .map((item) => this.stripBoundaryPunctuation(item || ''))
-        .filter(Boolean);
-
-      const sourceKey = this.normalizeLearningUnitTextKey(sourceText);
-      const dedupedParts = parts.filter((item, index, list) => {
-        const key = this.normalizeLearningUnitTextKey(item);
-        if (!key || key === sourceKey) return false;
-        return list.findIndex((current) => this.normalizeLearningUnitTextKey(current) === key) === index;
-      });
-
-      if (!dedupedParts.length && !reconstructed) return null;
-      if (reconstructed && this.normalizeSplitCompareText(reconstructed) !== this.normalizeSplitCompareText(sourceText)) return null;
-      if (scheme === 'skeleton-ladder') {
-        if (!this.hasProgressiveSkeletonCoverage(sourceText, parts)) return null;
-      } else {
-        if (!this.hasExactBatchSplitCoverage(sourceText, dedupedParts)) return null;
-        if (!this.hasOrderedBatchSplitCoverage(sourceText, dedupedParts)) return null;
-      }
-
-      const learningUnits = this.buildLearningUnitsFromParts(sourceText, dedupedParts, 'ai_batch_split');
-      return {
-        englishText: sourceText,
-        splitUnits: this.toBatchSplitPreviewUnits(learningUnits),
-        learningUnits: learningUnits.map((unit) => ({
-          id: unit.id,
-          stage: unit.stage,
-          text: unit.text,
-          order: unit.order,
-        })),
-      };
-    });
+    return {
+      englishText: sourceText,
+      splitUnits: this.toBatchSplitPreviewUnits(learningUnits),
+      learningUnits: this.toPublicLearningUnits(learningUnits, { includeSentence: true }),
+    };
   }
 
   private splitEnglishTextToSurfaceSentences(englishText: string) {
@@ -2422,12 +2341,7 @@ function 必须使用中文，优先从下面选择：
     return {
       englishText,
       splitUnits: this.toBatchSplitPreviewUnits(learningUnits),
-      learningUnits: learningUnits.map((unit) => ({
-        id: unit.id,
-        stage: unit.stage,
-        text: unit.text,
-        order: unit.order,
-      })),
+      learningUnits: this.toPublicLearningUnits(learningUnits, { includeSentence: true }),
     };
   }
 
@@ -2473,12 +2387,7 @@ function 必须使用中文，优先从下面选择：
       return {
         englishText: sentenceText,
         splitUnits: this.toBatchSplitPreviewUnits(learningUnits),
-        learningUnits: learningUnits.map((unit) => ({
-          id: unit.id,
-          stage: unit.stage,
-          text: unit.text,
-          order: unit.order,
-        })),
+        learningUnits: this.toPublicLearningUnits(learningUnits),
       };
     });
   }
@@ -4082,30 +3991,27 @@ function 必须使用中文，优先从下面选择：
     return this.parsePhraseExtractionResult(content);
   }
 
-  async batchSplitLearningUnits(englishTexts: string[], scheme: BatchSplitScheme = 'meaning-group') {
+  async batchSplitLearningUnits(englishTexts: string[], _scheme: BatchSplitScheme = 'meaning-group') {
     try {
       const normalizedTexts = englishTexts.map((text) => text.trim());
-      const aiItems = this.parseBatchSplitAiResult(
-        await this.requestModelJson(
-          this.createBatchSplitSystemPrompt(scheme),
-          this.createBatchSplitUserPrompt(normalizedTexts, scheme),
+      const items: Array<ReturnType<AiService['buildBatchSplitItemFromLearningUnits']>> = new Array(normalizedTexts.length);
+
+      await this.runWithConcurrency(normalizedTexts, 2, async (englishText, index) => {
+        const rawContent = await this.requestModelJson(
+          this.createBatchSplitSystemPrompt(),
+          this.createBatchSplitUserPrompt(englishText),
           {
             timeoutMs: Math.max(1000, env.openaiTimeoutMs ?? 360000),
-            temperature: 0,
-            topP: 0.1,
-            maxTokens: 8192,
+            temperature: 0.2,
+            topP: 1,
+            maxTokens: 4096,
           },
-        ),
-        normalizedTexts,
-        scheme,
-      );
+        );
 
-      const items = normalizedTexts.map((englishText, index) => {
-        const aiItem = aiItems[index];
-        if (aiItem) return aiItem;
-        return this.buildBatchSplitItemFromLearningUnits(
+        const aiItem = this.parseSingleBatchSplitAiResult(rawContent, englishText);
+        items[index] = aiItem || this.buildBatchSplitItemFromLearningUnits(
           englishText,
-          this.buildLearningUnitsFromParts(englishText, [], 'ai_batch_split_unavailable'),
+          this.buildSimpleFallbackLearningUnits(englishText),
         );
       });
 
@@ -4115,7 +4021,7 @@ function 必须使用中文，优先从下面选择：
       const items = englishTexts.map((text) =>
         this.buildBatchSplitItemFromLearningUnits(
           text.trim(),
-          this.buildLearningUnitsFromParts(text, [], 'ai_batch_split_failed'),
+          this.buildSimpleFallbackLearningUnits(text),
         ),
       );
       return {
@@ -4183,7 +4089,7 @@ function 必须使用中文，优先从下面选择：
     const results: Array<{
       key: string;
       success: boolean;
-      data?: SentenceAiResult;
+      data?: PublicSentenceAiResult;
       error?: string;
       notice?: string;
       pipeline?: string;
@@ -4202,7 +4108,7 @@ function 必须使用中文，优先从下面选择：
         );
         const enrichedResult = this.parseAiResult(enrichedContent, ctx.englishText);
         const generated = this.mergeEnrichment(ctx.skeleton, enrichedResult);
-        const data = this.composeBatchData(ctx, generated);
+        const data = this.toPublicSentenceAiResult(this.composeBatchData(ctx, generated));
         const normalizedReason = fallbackReason.trim();
         const fallbackNotice = normalizedReason
           ? `批量补全降级单条处理：${normalizedReason}`
@@ -4254,7 +4160,7 @@ function 必须使用中文，优先从下面选择：
           }
 
           const generated = this.mergeEnrichment(ctx.skeleton, enriched);
-          const data = this.composeBatchData(ctx, generated);
+          const data = this.toPublicSentenceAiResult(this.composeBatchData(ctx, generated));
           results[ctx.index] = {
             key: ctx.item.key,
             success: true,
@@ -4341,9 +4247,11 @@ function 必须使用中文，优先从下面选择：
   async generateWordMeta(englishText: string) {
     try {
       const spacyPayload = await this.callSpacyAnalyze(englishText);
-      return await this.generateWordMetaWithSpacyPayload(englishText, spacyPayload);
+      return this.toPublicSentenceAiResult(
+        await this.generateWordMetaWithSpacyPayload(englishText, spacyPayload),
+      );
     } catch (error) {
-      const fallback = await this.generateLegacyWordMeta(englishText);
+      const fallback = this.toPublicSentenceAiResult(await this.generateLegacyWordMeta(englishText));
       const message = error instanceof Error ? error.message : 'unknown error';
 
       return {
@@ -4573,13 +4481,12 @@ function 必须使用中文，优先从下面选择：
       const units = Array.isArray(sentence.learningUnits) ? sentence.learningUnits : [];
       for (const unit of units) {
         if (!isRecord(unit)) continue;
-        const stage = trimString(unit.stage).toLowerCase();
-        if (stage === 'sentence') continue;
         const text = trimString(unit.text);
-        if (text) {
-          const unitId = trimString(unit.id) || `idx-${sentence.order}`;
-          textItems.push({ key: `u:${sentence.publicId}:${unitId}`, text });
-        }
+        if (!text) continue;
+        const stage = this.inferLearningUnitStage(text, sentenceText);
+        if (stage === 'sentence') continue;
+        const unitId = trimString(unit.id) || `idx-${sentence.order}`;
+        textItems.push({ key: `u:${sentence.publicId}:${unitId}`, text });
       }
     }
 

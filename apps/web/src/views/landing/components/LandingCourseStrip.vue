@@ -121,7 +121,7 @@ defineEmits<{
 }
 
 .course-strip__course figure {
-  height: 150px;
+  aspect-ratio: 16 / 9;
   margin: 0;
   overflow: hidden;
   background: #edf5ff;

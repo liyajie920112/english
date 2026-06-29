@@ -1,4 +1,4 @@
-import { GRAMMAR_UNIT_ROLE_NAME_MAP, type GrammarUnitRole, type LearningUnitStage } from '@english/schemas';
+import { GRAMMAR_UNIT_ROLE_NAME_MAP, type GrammarUnitRole } from '@english/schemas';
 
 export interface SentenceWordMetaItem {
   word: string;
@@ -42,14 +42,17 @@ interface SentenceLike {
 
 interface SentenceLearningUnit {
   id: string;
-  stage: LearningUnitStage;
+  stage: 'word' | 'phrase' | 'sentence';
   text: string;
   chineseText?: string;
-  usPhonetic?: string;
-  ukPhonetic?: string;
   order: number;
-  source?: string;
-  role?: string;
+}
+
+interface PublicSentenceLearningUnit {
+  id: string;
+  text: string;
+  chineseText?: string;
+  order: number;
 }
 
 interface SentenceGrammarUnit {
@@ -95,30 +98,43 @@ function normalizeWordMeta(value: unknown): SentenceWordMetaItem[] {
   });
 }
 
-function normalizeLearningUnits(value: unknown): SentenceLearningUnit[] {
+function normalizeLearningUnits(value: unknown, sentenceText = ''): SentenceLearningUnit[] {
   if (!Array.isArray(value)) return [];
   return value
     .map((item) => {
       if (!isRecord(item)) return null;
       const id = normalizeString(item.id);
-      const stage = normalizeString(item.stage) as LearningUnitStage | undefined;
       const text = normalizeString(item.text);
       const order = Number(item.order);
-      if (!id || !stage || !text || !Number.isInteger(order) || order < 0) return null;
+      if (!id || !text || !Number.isInteger(order) || order < 0) return null;
       return {
         id,
-        stage,
+        stage: inferLearningUnitStage(text, sentenceText),
         text,
         ...(normalizeString(item.chineseText) ? { chineseText: normalizeString(item.chineseText) } : {}),
-        ...(normalizeString(item.usPhonetic) ? { usPhonetic: normalizeString(item.usPhonetic) } : {}),
-        ...(normalizeString(item.ukPhonetic) ? { ukPhonetic: normalizeString(item.ukPhonetic) } : {}),
         order,
-        ...(normalizeString(item.source) ? { source: normalizeString(item.source) } : {}),
-        ...(normalizeString(item.role) ? { role: normalizeString(item.role) } : {}),
       } satisfies SentenceLearningUnit;
     })
     .filter((item): item is SentenceLearningUnit => !!item)
     .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+}
+
+function inferLearningUnitStage(text: string, sentenceText = ''): SentenceLearningUnit['stage'] {
+  const normalizedText = normalizeString(text)?.replace(/[’‘]/g, "'").replace(/[.,!?]/g, '').replace(/\s+/g, ' ').toLowerCase();
+  const normalizedSentence = normalizeString(sentenceText)?.replace(/[’‘]/g, "'").replace(/[.,!?]/g, '').replace(/\s+/g, ' ').toLowerCase();
+  if (normalizedText && normalizedSentence && normalizedText === normalizedSentence) return 'sentence';
+  return /^[A-Za-z]+(?:['’][A-Za-z]+)?$/.test(text.trim()) ? 'word' : 'phrase';
+}
+
+function toPublicLearningUnits(units: SentenceLearningUnit[]): PublicSentenceLearningUnit[] {
+  return units
+    .filter((unit) => unit.stage !== 'sentence')
+    .map((unit) => ({
+      id: unit.id,
+      text: unit.text,
+      ...(unit.chineseText ? { chineseText: unit.chineseText } : {}),
+      order: unit.order,
+    }));
 }
 
 function normalizeGrammarUnits(value: unknown): SentenceGrammarUnit[] {
@@ -153,7 +169,7 @@ export function toLearningSentence(sentence: SentenceLike) {
     audioUrl: sentence.audioUrl ?? null,
     analysis: normalizeString(sentence.analysis) ?? null,
     wordMeta: normalizeWordMeta(sentence.wordMeta),
-    learningUnits: normalizeLearningUnits(sentence.learningUnits),
+    learningUnits: toPublicLearningUnits(normalizeLearningUnits(sentence.learningUnits, sentence.englishText)),
     grammarUnits: normalizeGrammarUnits(sentence.grammarUnits),
     ...('order' in sentence ? { order: sentence.order ?? 0 } : {}),
     ...('chapterId' in sentence ? { chapterId: sentence.chapterId } : {}),

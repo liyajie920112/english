@@ -8,32 +8,15 @@ const emits = defineEmits<{
   aiSplit: [];
 }>();
 
-const stageOptions = [
-  { label: '单词', value: 'word' },
-  { label: '短语 / 语块', value: 'phrase' },
-  { label: '完整句', value: 'sentence' },
-];
-
-const stageLabelMap: Record<LearningUnit['stage'], string> = {
-  word: '单词',
-  phrase: '短语',
-  sentence: '完整句',
-};
-
 const hasRows = computed(() => rows.value.length > 0);
 
-function createUnit(stage: LearningUnit['stage'] = 'phrase'): LearningUnit {
+function createUnit(): LearningUnit {
   const order = rows.value.length + 1;
   return {
     id: `u${order}`,
-    stage,
     text: '',
     chineseText: '',
-    usPhonetic: '',
-    ukPhonetic: '',
     order,
-    source: '',
-    role: '',
   };
 }
 
@@ -45,8 +28,8 @@ function normalizeOrders(nextRows = rows.value) {
   }));
 }
 
-function addRow(stage: LearningUnit['stage'] = 'phrase') {
-  normalizeOrders([...rows.value, createUnit(stage)]);
+function addRow() {
+  normalizeOrders([...rows.value, createUnit()]);
 }
 
 function removeRow(index: number) {
@@ -81,9 +64,7 @@ function moveRow(index: number, direction: -1 | 1) {
           <template #icon><Icon icon="lucide:sparkles" /></template>
           AI拆分并补全
         </NButton>
-        <NButton secondary @click="addRow('word')">加单词</NButton>
-        <NButton secondary @click="addRow('phrase')">加短语</NButton>
-        <NButton type="primary" secondary @click="addRow('sentence')">加整句</NButton>
+        <NButton type="primary" secondary @click="addRow()">加练习单元</NButton>
       </div>
     </header>
 
@@ -91,32 +72,15 @@ function moveRow(index: number, direction: -1 | 1) {
       <article v-for="(item, index) in rows" :key="`${item.id || 'unit'}-${index}`" class="unit-row">
         <div class="unit-order">
           <span>{{ index + 1 }}</span>
-          <b>{{ stageLabelMap[item.stage] }}</b>
+          <b>练习单元</b>
         </div>
         <div class="unit-fields">
           <div class="unit-top-grid">
-            <NFormItem label="类型">
-              <NSelect v-model:value="item.stage" :options="stageOptions" />
-            </NFormItem>
             <NFormItem label="英文内容">
               <NInput v-model:value="item.text" placeholder="练习内容" />
             </NFormItem>
             <NFormItem label="中文提示">
               <NInput v-model:value="item.chineseText" placeholder="中文提示" />
-            </NFormItem>
-          </div>
-          <div class="unit-bottom-grid">
-            <NFormItem label="美音">
-              <NInput v-model:value="item.usPhonetic" placeholder="/ ... /" />
-            </NFormItem>
-            <NFormItem label="英音">
-              <NInput v-model:value="item.ukPhonetic" placeholder="/ ... /" />
-            </NFormItem>
-            <NFormItem label="来源">
-              <NInput v-model:value="item.source" placeholder="source" />
-            </NFormItem>
-            <NFormItem label="角色">
-              <NInput v-model:value="item.role" placeholder="role" />
             </NFormItem>
           </div>
         </div>
@@ -137,9 +101,7 @@ function moveRow(index: number, direction: -1 | 1) {
           <template #icon><Icon icon="lucide:sparkles" /></template>
           AI拆分并补全
         </NButton>
-        <NButton secondary @click="addRow('word')">加单词</NButton>
-        <NButton type="primary" secondary @click="addRow('phrase')">加短语</NButton>
-        <NButton secondary @click="addRow('sentence')">加整句</NButton>
+        <NButton secondary @click="addRow()">加练习单元</NButton>
       </div>
     </div>
   </section>

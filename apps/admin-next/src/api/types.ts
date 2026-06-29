@@ -80,14 +80,9 @@ export interface SentenceWordMeta {
 
 export interface LearningUnit {
   id: string;
-  stage: 'word' | 'phrase' | 'sentence';
   text: string;
   chineseText?: string | null;
-  usPhonetic?: string | null;
-  ukPhonetic?: string | null;
   order: number;
-  source?: string | null;
-  role?: string | null;
 }
 
 export type GrammarUnitRole =
